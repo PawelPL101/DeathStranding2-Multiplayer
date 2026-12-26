@@ -6,6 +6,8 @@
 
 *Proof that this really works: two PCs, one world, recorded in the real game.*
 
+**[Join the Discord](https://discord.gg/Yw6zgAzrBh)** for news, bug reports and to find people to play with.
+
 A fan-made co-op mod for **Death Stranding 2: On the Beach** on PC. It is unfinished, a lot of it is broken, and it can crash.
 
 This is the source code only. **There is no download to play yet.**
