@@ -1,0 +1,21 @@
+# What a build makes
+build/
+dist/
+__pycache__/
+*.exe
+*.dll
+*.pdb
+*.obj
+*.zip
+!installer/res/app.ico
+
+# Never game files, saves or logs
+*.core
+*.stream
+*.bin
+*.sav
+*.dmp
+*.log
+saves/
+installer/build/
+payload.*

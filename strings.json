@@ -1,0 +1,74 @@
+{
+  "magellan_look_host_only": {
+    "en": "Only the host can change the DHV Magellan's look.",
+    "where": "Guest opens the DHV Magellan look option; the option is greyed out."
+  },
+  "magellan_land_prompt": {
+    "en": "Land DHV Magellan",
+    "where": "Co-op only: second prompt near the floating DHV Magellan, next to the game's own \"Board DHV Magellan\". Lands the ship with its real slow animation and opens the door."
+  },
+  "magellan_land_key": {
+    "en": "Hold %c: Land DHV Magellan",
+    "where": "Co-op only: the mod's line in the game's feed near the floating DHV Magellan. %c: the key that is free, L if nothing uses it."
+  },
+  "magellan_land_under": {
+    "en": "The DHV Magellan cannot land while someone is under it.",
+    "where": "Co-op only: the game's feed on both PCs, once for each landing that has to wait because a player stands under the ship."
+  },
+  "disconnect_will_save": {
+    "en": "Your progress will be saved, and you will return to the title screen.",
+    "where": "Pause menu, the question after Disconnect, when the game can save."
+  },
+  "disconnect_heading": {
+    "en": "Connection lost",
+    "where": "Main menu after a lost co-op connection. Heading of the message."
+  },
+  "disconnect_steam_down": {
+    "en": "Steam's servers cannot be reached. Your progress has been saved.",
+    "where": "Main menu after a lost co-op connection. Reason: Steam itself. The second sentence only when the save finished."
+  },
+  "disconnect_partner_timeout": {
+    "en": "Your partner's connection timed out. Your progress has been saved.",
+    "where": "Main menu after a lost co-op connection. Reason: the partner's connection stopped answering. The second sentence only when the save finished."
+  },
+  "disconnect_partner_lost": {
+    "en": "The connection to your partner was lost. Your progress has been saved.",
+    "where": "Main menu after a lost co-op connection. Reason: any other loss of the connection. The second sentence only when the save finished."
+  },
+  "disconnect_lan_pc": {
+    "en": "The other PC stopped responding. Your progress has been saved.",
+    "where": "Main menu after a lost co-op connection. LAN reason: the other PC stopped answering. The second sentence only when the save finished."
+  },
+  "disconnect_lan_network": {
+    "en": "The local network connection was lost. Your progress has been saved.",
+    "where": "Main menu after a lost co-op connection. LAN reason: this PC's network went down. The second sentence only when the save finished."
+  },
+  "disconnect_wait_steam": {
+    "en": "Co-op will be available again once Steam is back online.",
+    "where": "Main menu after a lost co-op connection. Added only when Steam itself is the reason."
+  },
+  "disconnect_steam_back": {
+    "en": "Steam is back online. Co-op is available again.",
+    "where": "Main menu after a lost co-op connection. Shown on the main menu as soon as Steam can be reached again."
+  },
+  "disconnect_not_saved": {
+    "en": "Your progress could not be saved. Your last save is kept.",
+    "where": "Main menu after a lost co-op connection. Follows the reason in place of \"Your progress has been saved.\" when the save did not finish (a full disk, a broken drive)."
+  },
+  "magellan_course_ask": {
+    "en": "%s wants to set a course for the DHV Magellan. Hold the map button to agree.",
+    "where": "The other player's PC, when somebody has set a course for the ship. %s: the asking player's name. Asked again if the key changes."
+  },
+  "magellan_course_wait": {
+    "en": "Waiting for %s to agree to the course.",
+    "where": "The asker's PC, until the other player has answered."
+  },
+  "magellan_course_no": {
+    "en": "%s did not agree to the course.",
+    "where": "The asker's PC: the other player did not agree, or gave no answer in time."
+  },
+  "magellan_course_not_now": {
+    "en": "%s cannot answer right now.",
+    "where": "The asker's PC: the other player is in a scene, a room or loading."
+  }
+}

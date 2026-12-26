@@ -1,0 +1,96 @@
+#pragma once
+
+namespace ds2coop {
+
+constexpr uint32_t kRoomTable = 0x32A6E38;
+constexpr int kRoomState = 4, kRoomLeaves = 5, kNoStep = 0xFFFF;
+constexpr int kArriveFor = 15, kArriveStarts = 3;
+constexpr int kRoomLines = 60;
+
+struct Arriving {
+    bool way = false, out = false;
+    LONG64 since = 0;
+};
+inline bool Arrives(Arriving& a, LONG64 bits, int room_step, LONG64 now) {
+    constexpr LONG64 room = 1ll << 3, scene = 1ll << 6, travels = 1ll << 13, busy = travels | 1ll << 24 | 1ll << 31;
+    const LONG64 leave = bits & kLeaveBits;
+    if (leave & busy) {
+        a.way = a.way || (leave & travels), a.since = 0;
+        return false;
+    }
+    if (leave & ~(room | scene)) return a = Arriving{}, false;
+    if (leave & room) {
+        if (room_step != kRoomLeaves) return a = Arriving{}, false;
+        if (!a.out) a = Arriving{}, a.out = true;
+    }
+    if (!a.way && !a.out) return false;
+    if (!a.since) a.since = now;
+    const LONG64 took = now - a.since;
+    if (took > kArriveFor * g_echo.freq || (!leave && took > kArriveStarts * g_echo.freq)) {
+        if (leave & room) return false;
+        return a = Arriving{}, false;
+    }
+    return leave != 0;
+}
+
+struct RoomWatch {
+    LONG64 bits = 0, told = 0;
+    int step = kNoStep, next = kNoStep, lines = 0;
+};
+inline Arriving g_arrive;
+inline RoomWatch g_room_watch;
+inline volatile LONG g_arrive_dead = 0;
+inline bool g_arrive_on = false;
+
+inline const BYTE* RoomState() {
+    const BYTE* const m = Global(kStates);
+    const BYTE* const list = m && Rd<int>(m, 0x30) > kRoomState ? Rd<BYTE*>(m, 0x38) : nullptr;
+    const BYTE* const s = list ? Rd<BYTE*>(list, kRoomState * 8) : nullptr;
+    return s && Rd<BYTE*>(s, 0) == g_echo.base + kRoomTable ? s : nullptr;
+}
+inline const char* StepText(char (&out)[16], int step) {
+    if (step == kNoStep) return "none";
+    return _snprintf_s(out, _TRUNCATE, "%d", step), out;
+}
+inline void WatchRoom(RoomWatch& w, const BYTE* sam, LONG64 bits, int step, int next, LONG64 now) {
+    constexpr LONG64 looked = kLeaveBits | 1ll << 32 | 1ll << 38;
+    bits &= looked;
+    const bool changed = bits != w.bits || step != w.step || next != w.next;
+    const bool moves = (step != kNoStep && step != 3) || g_arriving;
+    if (!changed && !(moves && w.lines < kRoomLines && now - w.told > g_echo.freq)) return;
+    if (!bits && step == kNoStep) w.lines = 0;
+    else ++w.lines;
+    const BYTE* const co = Global(kAreaCoordinator);
+    char is[16], will[16], place[80] = "not in the world";
+    if (sam) _snprintf_s(place, _TRUNCATE, "%.1f %.1f %.1f", Rd<double>(sam, 0xE8), Rd<double>(sam, 0xF0), Rd<double>(sam, 0xF8));
+    w.bits = bits, w.step = step, w.next = next, w.told = now;
+    Event("room: step %s, next %s, states %llX, region change %d (reason %d) in region %u | Sam %s | the other PC %s", StepText(is, step), StepText(will, next), bits, co ? Rd<int>(co, 0x30) : -1, co ? co[0xA0] : -1,
+          co && co[0xA8] ? Rd<uint16_t>(co, 0x50) : 0u, place, g_arriving ? "sees this scene" : bits & kLeaveBits ? "does not see me" : "sees me");
+}
+inline void ArriveStep(const BYTE* sam) {
+    const BYTE* const s = RoomState();
+    const int step = s ? Rd<int>(s, 0x60) : kNoStep, next = s ? Rd<int>(s, 0x68) : kNoStep;
+    const LONG64 now = Now();
+    g_arriving = Arrives(g_arrive, g_echo.s.bits0, step, now) && g_two_pcs;
+    WatchRoom(g_room_watch, sam, g_echo.s.bits0, step, next, now);
+}
+inline void ArriveTick(const BYTE* sam) {
+    if (g_echo.on_title) g_arrive = Arriving{};
+    g_arriving = false;
+    if (g_arrive_on) Guarded(&g_arrive_dead, "the arrival as the other PC sees it", [&] { ArriveStep(sam); });
+    if (g_arrive_dead) g_arriving = false;
+}
+inline void PrepareArrive() {
+    static const struct { uint32_t at; BYTE n, bytes[8]; } known[] = {
+        {0x13CE0B4, 7, {0xC7, 0x46, 0x60, 0xFF, 0xFF, 0x00, 0x00}},
+        {0x13CE7EB, 7, {0xC7, 0x45, 0x60, 0x01, 0x00, 0x00, 0x00}},
+        {0x13CE9E8, 7, {0xC7, 0x43, 0x60, 0x03, 0x00, 0x00, 0x00}},
+        {0x13CEA10, 5, {0x48, 0x83, 0xEC, 0x38, 0x48}},
+    };
+    g_arrive_on = false;
+    for (const auto& k : known)
+        if (memcmp(g_echo.base + k.at, k.bytes, k.n)) return Event("room: the game's code differs at %X: the other PC does not see my arrival", k.at);
+    g_arrive_on = true;
+}
+
+}
