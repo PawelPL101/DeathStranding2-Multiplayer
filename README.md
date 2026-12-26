@@ -2,9 +2,9 @@
 
 # ⚠️ EARLY ALPHA. EXPECT A LOT OF BUGS.
 
-[![Two players in one world](media/two-players.webp)](media/two-players.mp4)
+![Two players in one world](media/two-players.webp)
 
-*Proof that this really works: two PCs, one world, recorded in the real game. Click it for the longer clip.*
+*Proof that this really works: two PCs, one world, recorded in the real game.*
 
 A fan-made co-op mod for **Death Stranding 2: On the Beach** on PC. It is unfinished, a lot of it is broken, and it can crash.
 
