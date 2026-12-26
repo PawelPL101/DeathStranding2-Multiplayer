@@ -2,6 +2,10 @@
 
 # ⚠️ EARLY ALPHA. EXPECT A LOT OF BUGS.
 
+[![Two players in one world](media/two-players.webp)](media/two-players.mp4)
+
+*Proof that this really works: two PCs, one world, recorded in the real game. Click it for the longer clip.*
+
 A fan-made co-op mod for **Death Stranding 2: On the Beach** on PC. It is unfinished, a lot of it is broken, and it can crash.
 
 This is the source code only. **There is no download to play yet.**
@@ -26,6 +30,9 @@ This is the source code only. **There is no download to play yet.**
 - Many hits of the second player on enemies don't count
 - Parked vehicles of the other player don't show up
 - Cargo of the other player doesn't show up
+- Safe houses and some other buildings of the other player don't show up
+- Some roads have a different level for each player
+- A part of the mod's pause menu code can fail and then stays off until the game is restarted
 - And more. This list is not complete.
 
 ## Not done
