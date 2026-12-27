@@ -195,8 +195,8 @@ inline Build* TellBuild(Builds& b, BYTE* o, const BuildIn& in) {
     if (RopeLed(o)) return e;
     if (told && !level && e->rest) return e;
     if (!Rd<void*>(o, 0x38)) return e;
-    static Build x;
-    x = *e, ReadBuild(o, x.record);
+    Build x = *e;
+    ReadBuild(o, x.record);
     KindTell(b, x.record);
     StandingRecord(x.record);
     if (!GoodBuild(x)) {
@@ -225,8 +225,7 @@ inline Build* TellBuild(Builds& b, BYTE* o, const BuildIn& in) {
 }
 inline void TellBuilds(Builds& b, BYTE* m, const BuildIn& in) {
     const int n = FindBuilt(b, m);
-    static bool still[kBuilds];
-    memset(still, 0, sizeof(still));
+    bool still[kBuilds] = {};
     b.other_kind = b.no_room = 0, b.may_tell = kTellMost;
     for (int i = 0; i < n; ++i) {
         BYTE* const o = b.found[i];
