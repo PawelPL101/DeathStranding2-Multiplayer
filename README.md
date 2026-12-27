@@ -12,30 +12,70 @@ A fan-made co-op mod for **Death Stranding 2: On the Beach** on PC. It is unfini
 
 This is the source code only. **There is no download to play yet.**
 
-*As of December 25, 2026*
+*As of December 26, 2026*
 
 ## Works, tested in the real game with two PCs
 
+**Playing together**
+
+- The mod starts, and the Multiplayer menu shows in the game
 - Joining over LAN
+- 84 minutes together without a full crash or a lost connection
+- "NAME has connected" shows on the screen
+- Disconnect, which also saves the game
+
+**The other player**
+
+- A second Sam in your world, who moves live
 - Seeing each other and walking around together
+- Their own outfit, boots and gear, which change when theirs change
+- Footprints, splashes and effects on their body
+- Their feet follow the ground
+- You bump into each other instead of walking through (mostly)
+- Their icon and name on the map
+
+**The world**
+
 - Same time of day and weather
-- Some shared buildings
-- Traveling together on the DHV Magellan
-- The Multiplayer menu
-- Saving with Disconnect
+- Many of the other player's buildings, and the ladders they place
+- Likes, both ways
+- Traveling together on the DHV Magellan, when both say yes
 
 ## Broken right now
 
-- You can't hear the other player
-- You can't see the other player from far away
+**The other player**
+
+- You can't hear them. A possible fix is in the code, but it has not been tested in the real game yet
+- You can't see them from far away
+- While they are dead and in the Seam, you see their body floating in the air
+
+**Enemies**
+
 - Enemies are not in the same places for both players, and fights don't match
 - Many hits of the second player on enemies don't count
+
+**Buildings, vehicles and cargo**
+
 - Parked vehicles of the other player don't show up
 - Cargo of the other player doesn't show up
 - Safe houses and some other buildings of the other player don't show up
+- Some of their buildings, like the Timefall Shelter, have no name and can't be liked
+- Their Porter Grade, stars and connection level are missing on their buildings
+- The building animation doesn't play when they build something with a PCC
 - Some roads have a different level for each player
+
+**Ladders**
+
+- The ladder animation disappears
+- When both use the same ladder, the other player can clip below you and a second ladder appears
+
+**Menus and joining**
+
+- Nothing on the screen says what is happening while a player joins
+- The camera still moves while you answer the question about the flight
 - A part of the mod's pause menu code can fail and then stays off until the game is restarted
-- And more. This list is not complete.
+
+And more. This list is not complete.
 
 ## Not done
 
@@ -51,7 +91,7 @@ This is the source code only. **There is no download to play yet.**
 
 ## Building it yourself
 
-You need Visual Studio 2022 with the C++ tools, Python 3, and your own copy of the game.
+You need Visual Studio 2022 with the C++ tools, Python 3 with the `capstone` package (`pip install capstone`), and your own copy of the game.
 
 ```
 mod\build.bat
