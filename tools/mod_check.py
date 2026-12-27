@@ -237,6 +237,13 @@ def main():
     coop += ['      ' + w for w in wrong[:20]]
     coop.append('%s  release: no log text that the short log keeps holds a place, and every rule of it still fits a text (%d wrong)' % ('FAIL' if wrong else 'ok  ', len(wrong)))
     coop.append('%s  release: the finished file writes the short log in the pretend game, and the test build the long one' % ('ok  ' if writes_short() else 'FAIL'))
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import check_hooks
+    told = []
+    clean = check_hooks.check(game, os.path.join(MOD, 'src'), told.append)
+    coop += ['      ' + w for w in told[:20]]
+    coop.append('%s  hooks: the bytes each one moves can be moved (%s)' % ('ok  ' if clean else 'FAIL', told[-1] if told else 'nothing said'))
+    coop.append('%s  hooks: the same look finds places of the game that can not' % ('ok  ' if check_hooks.finds_bad(game) else 'FAIL'))
     said = ['---- the version for everybody (build/release-test, build/release-coop)'] + [('release | ' + x if x.strip() == 'ALL OK' else x) for x in coop] + ['---- the test build'] + said
     with open(os.path.join(MOD, 'build', 'tests.log'), 'w', errors='replace') as f:
         f.write('\n'.join(said) + '\n')
