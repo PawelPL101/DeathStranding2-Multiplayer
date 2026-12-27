@@ -227,8 +227,8 @@ static void VersionsRehearsal() {
     g_versions = {}, g_lan = lan_was, g_pair = pair_was, g_two_pcs = two_was, g_apart = apart_was, g_net.started = started_was, g_show.mode = mode_was, g_show.lag = lag_was;
 
     v = {}, g_vr_n = 0;
-    for (int i = 0; i < 50; ++i) VersionsStep(v, true, 3, kVersionWordsApproved, &VrShow);
-    const bool silent = !g_vr_n && !kVersionWordsApproved;
+    for (int i = 0; i < 50; ++i) VersionsStep(v, true, 3, false, &VrShow);
+    const bool silent = !g_vr_n && kVersionWordsApproved;
     VersionsStep(v, false, 3, true, &VrShow);
     g_vr_feed = false, VersionsStep(v, true, 3, true, &VrShow);
     const bool waits = !g_vr_n && !v.said;
@@ -236,7 +236,7 @@ static void VersionsRehearsal() {
     for (int i = 0; i < 50; ++i) VersionsStep(v, true, 3, true, &VrShow);
     const bool once = g_vr_n == 1 && !strcmp(g_vr_said[0], kOtherModWords);
     VersionsStep(v, true, 0, true, &VrShow), VersionsStep(v, true, 2, true, &VrShow);
-    Check(silent && waits && once && g_vr_n == 2 && !strcmp(g_vr_said[1], kOtherGameWords), "versions: the screen says nothing while the words are off; then once for each meeting, in the world, with the right reason");
+    Check(silent && waits && once && g_vr_n == 2 && !strcmp(g_vr_said[1], kOtherGameWords), "versions: the screen says nothing with the words switched off, and they are on in this build; then once for each meeting, in the world, with the right reason");
 
     void *const model_was = g_echo.sam_model, *const sam_was = g_echo.sam_entity;
     const LONG64 bits_was = g_echo.s.bits0;

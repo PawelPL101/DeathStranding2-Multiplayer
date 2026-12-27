@@ -2,9 +2,9 @@
 
 namespace ds2coop {
 
-constexpr bool kVersionWordsApproved = false;
-constexpr char kOtherModWords[] = "The other player has another version of the mod.";
-constexpr char kOtherGameWords[] = "The other player has another version of the game.";
+constexpr bool kVersionWordsApproved = true;
+constexpr char kOtherModWords[] = "The other player has a different version of the mod. Both of you need the same one.";
+constexpr char kOtherGameWords[] = "The other player has a different version of the game. Both of you need the same one.";
 
 struct VersionsMet {
     uint64_t told[kLanGames] = {};
