@@ -645,10 +645,11 @@ static void PairGameRehearsal(void (*record)(void*, int), void* with) {
     his.word = kWordHere | 200, he_steps = true;
     const bool called = he_calls(0x5001, kModBuild);
     run(6000, [&] { return g_pair.gone == Gone::No && PairWants(); });
+    constexpr uint32_t kPlaceBits = (1u << kWordEarsShift) - 1;
     const double first_apart = g_pair.apart;
     if (!(first_apart > 2 && first_apart < 6)) printf("      (apart %.2f)\n", first_apart);
     Check(called && mine_state() == LineState::Open && g_pair.gone == Gone::No && PairWants() && !PairAway() && g_looks.look.known && first_apart > 2 && first_apart < 6 && PairNear() && g_echo.ring_count >= 3 &&
-              g_pair.word == (kWordHere | 200u) && g_net.meetings == 1 && his.shown > 10 && PrHisWord(&his) == (kWordHere | 200u),
+              (g_pair.word & kPlaceBits) == (kWordHere | 200u) && g_net.meetings == 1 && his.shown > 10 && (PrHisWord(&his) & kPlaceBits) == (kWordHere | 200u) && PrHisWord(&his) >> kWordEarsShift,
           "two PCs: the other PC calls and says where its Sam is: a second later he may be made here, 5 m from my Sam, and the other PC has my Sam too");
 
     his.mine.looks->look.known = false;

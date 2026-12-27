@@ -434,6 +434,34 @@ inline uint32_t MyWord(bool in_world, bool scene) {
     if (in_world && (g_echo.s.bits0 & kStandBits)) word |= kWordStands;
     return word;
 }
+enum : BYTE { kEarsListen = 1, kEarsDeaf = 2, kEarsRecDead = 4, kEarsHeard = 8, kEarsKept = 16, kEarsMoves = 32, kEarsCases = 64, kEarsPlays = 128 };
+inline uint32_t EarsWord(int64_t micro) {
+    const uint32_t which = static_cast<uint32_t>(micro / (kSecond / 2) % 7) + 1, at = static_cast<uint32_t>(g_ears.fault_at);
+    uint32_t value = 0;
+    if (which == 1)
+        value = (Listening() ? kEarsListen : 0) | (g_ears.deaf ? kEarsDeaf : 0) | (g_voices.rec_dead ? kEarsRecDead : 0) | (g_ears.written ? kEarsHeard : 0) | (g_voices.kept ? kEarsKept : 0) |
+                (g_fx.noted ? kEarsMoves : 0) | (g_shots.noted ? kEarsCases : 0) | (g_voices.played ? kEarsPlays : 0);
+    else if (which == 2) value = g_ears.faults < 255 ? static_cast<uint32_t>(g_ears.faults) : 255;
+    else if (which < 7) value = at >> (which - 3) * 8 & 0xFF;
+    else value = static_cast<uint32_t>(g_ears.fault_place) & 0xFF;
+    return (which | value << 3) << kWordEarsShift;
+}
+struct HisEars {
+    BYTE value[8] = {}, known = 0;
+};
+inline HisEars g_his_ears;
+inline void TakeEars(HisEars& e, uint32_t word) {
+    const uint32_t which = word >> kWordEarsShift & 7;
+    if (which) e.value[which] = static_cast<BYTE>(word >> (kWordEarsShift + 3)), e.known |= static_cast<BYTE>(1u << which);
+}
+template <class F> inline void LogEars(const HisEars& e, F log) {
+    if (e.known != 0xFE) return log("his PC's listener: not told yet");
+    const BYTE w = e.value[1];
+    const uint32_t at = e.value[3] | e.value[4] << 8 | e.value[5] << 16 | static_cast<uint32_t>(e.value[6]) << 24;
+    log("his PC's listener: %s%s | heard %s, sounds noted for me %s, move effects %s, empty cases %s | plays mine %s | faults %d%s, the first at %s+%X, place %d", w & kEarsDeaf ? "OFF AFTER FAULTS" : w & kEarsListen ? "on" : "NOT LISTENING",
+        w & kEarsRecDead ? ", HIS NOTES ARE OFF AFTER A FAULT" : "", w & kEarsHeard ? "yes" : "NOTHING", w & kEarsKept ? "yes" : "NONE", w & kEarsMoves ? "yes" : "none", w & kEarsCases ? "yes" : "none", w & kEarsPlays ? "yes" : "none",
+        e.value[2], e.value[2] == 255 ? " or more" : "", e.value[7] & kFaultInMod ? "the mod" : "DS2.exe", at, e.value[7] & 0x7F);
+}
 
 struct PairGlue {
     PairFile file = PairFile::None;
@@ -568,10 +596,11 @@ inline void PairStep(bool world, BYTE* sam) {
         }
         if (mine && !has && now - g.moment_out > kStillEvery && StillMoment(&fresh, now)) has = true, ++g.stills;
         if (has) g.moment_out = now;
-        l->my_word = g.word = MyWord(world && sam, scene);
+        l->my_word = g.word = MyWord(world && sam, scene) | EarsWord(now);
         StepLine(l, now, has ? &fresh : nullptr);
         if (w.pair.steam) StepSteamDelay(w.pair.steam, l, now);
         ReadLine(l, now, [](const PackedMoment& m, int64_t when) { ShowMoment(m, when); });
+        if (g.seen != LineState::Open && l->state == LineState::Open) g_his_ears = {};
         if (g.seen != LineState::Open && l->state == LineState::Open) g.version_told = false, Event("line: open with the other PC (meeting %d)", a.meetings);
         g.seen = l->state;
         if (w.misfits != g.misfits_seen) {
@@ -590,6 +619,7 @@ inline void PairStep(bool world, BYTE* sam) {
         if (l->own_hello && !g.own_told) g.own_told = true, Event("line: my own hello came back: the address in coop.txt is this PC itself");
         if (w.both_join && !g.both_told) g.both_told = true, Event("line: the other PC has chosen Join as well, so nobody would be the host: no line. One of the two has to choose Host");
         p.open = l->state == LineState::Open && l->ready, p.his = l->his_word, p.word_at = l->his_word_at, p.now = now;
+        if (p.open) TakeEars(g_his_ears, l->his_word);
     } __finally {
         ReleaseSRWLockExclusive(&w.lock);
     }
@@ -649,6 +679,7 @@ template <class F> inline void LogPair(F log) {
     else if (l.state == LineState::Calling && g.hinted)
         log("pair: STILL CALLING, nobody has answered for %d s. Is the other PC's game running with the mod, does its coop.txt name this PC, and may the game use the private network in Windows Firewall on both PCs?",
             static_cast<int>((ToMicro(now) - g.calling_since) / kSecond));
+    if (l.state == LineState::Open) LogEars(g_his_ears, log);
     const LONG64* b = l.mine.bits;
     log("line, lists in KB: names %.1f, steps %.1f, sounds %.1f, effects %.1f, trails %.1f, items %.1f, lamps %.1f, look %.1f, shader numbers %.1f, lamp colours %.1f, sound numbers %.1f, scanners %.1f, empty cases %.1f, places %.1f | "
         "refused %d (taken up again %d), passed over %d, no room %ld, look without an id %ld, waiting for an answer %u",

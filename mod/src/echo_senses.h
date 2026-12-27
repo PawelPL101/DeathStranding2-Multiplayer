@@ -3,6 +3,7 @@
 #include <initializer_list>
 #include <intrin.h>
 
+extern "C" IMAGE_DOS_HEADER __ImageBase;
 namespace ds2coop {
 
 constexpr uint32_t kLampVtable = 0x319E9F0;
@@ -153,6 +154,8 @@ struct Heard {
 struct Listener {
     Heard queue[kHeardQueue] = {};
     volatile LONG written = 0, lost = 0, started = 0, stopped = 0, deaf = 0;
+    volatile LONG faults = 0, fault_place = 0, fault_code = 0;
+    volatile LONG64 fault_at = 0;
     LONG read = 0;
     Heard known[kHeardKinds] = {};
     int times[kHeardKinds] = {}, count = 0;
@@ -268,15 +271,19 @@ inline void KeepRideLoop(void* inst, BYTE* ride, BYTE* owner, BYTE* sound, const
     float turn[9];
     if (None(named) || !inst) return;
     Relative(ride + 0xE8, owner + 0xE8, at, turn);
+    void* const handle = Rd<void*>(static_cast<BYTE*>(inst), 0x178);
+    const BYTE who = static_cast<BYTE>(Rd<uint32_t>(wrapper, 0x40) & 6);
+    BYTE shape[0x14];
+    memcpy(shape, wrapper + 0x20, sizeof(shape));
     AcquireSRWLockExclusive(&g_ride_lock);
     RideLoop* to = nullptr;
     for (RideLoop& r : g_ride_loop)
         if (r.inst == inst || (!r.inst && !to)) to = &r;
     if (to) {
         if (to->inst && to->noted) EndSound(inst);
-        to->handle = Rd<void*>(static_cast<BYTE*>(inst), 0x178), to->ride = ride, to->sound = named, to->noted = false;
-        memset(to->shape, 0, sizeof(to->shape)), memcpy(to->shape, wrapper + 0x20, 0x14);
-        to->who = static_cast<BYTE>(Rd<uint32_t>(wrapper, 0x40) & 6);
+        to->handle = handle, to->ride = ride, to->sound = named, to->noted = false;
+        memset(to->shape, 0, sizeof(to->shape)), memcpy(to->shape, shape, sizeof(shape));
+        to->who = who;
         for (int i = 0; i < 3; ++i) to->at[i] = static_cast<float>(at[i]);
         to->inst = inst;
         InterlockedIncrement(&g_ride_loops);
@@ -362,7 +369,18 @@ inline void NoteTalk(BYTE* comp, BYTE* msg) {
         if (h.allowed) KeepVoice(Rd<BYTE*>(s, 0x38));
     }
 }
-inline void ListenFault() { InterlockedExchange(&g_ears.deaf, 1); }
+constexpr LONG kMostListenFaults = 200, kFaultInMod = 0x80;
+inline int ListenFault(const EXCEPTION_POINTERS* x, int place) {
+    const BYTE* const at = static_cast<const BYTE*>(x->ExceptionRecord->ExceptionAddress);
+    const bool game = at >= g_echo.base && at < g_echo.base + g_echo.size;
+    const LONG64 from = at - (game ? g_echo.base : reinterpret_cast<const BYTE*>(&__ImageBase));
+    const LONG code = static_cast<LONG>(x->ExceptionRecord->ExceptionCode), n = InterlockedIncrement(&g_ears.faults);
+    if (n == 1) g_ears.fault_at = from, g_ears.fault_code = code, InterlockedExchange(&g_ears.fault_place, place | (game ? 0 : kFaultInMod));
+    if (n >= kMostListenFaults) InterlockedExchange(&g_ears.deaf, 1);
+    if (n <= 5 || n == kMostListenFaults)
+        Event("FAULT %08lX at %s+%llX in: the listener for sounds, place %d, number %ld. %s", code, game ? "DS2.exe" : "the mod", from, place, n, n >= kMostListenFaults ? "Too many: it is switched off." : "Only this sound is left out.");
+    return EXCEPTION_EXECUTE_HANDLER;
+}
 inline bool Listening() { return !g_echo.off && !g_ears.deaf && g_echo.sam_entity; }
 
 constexpr uint32_t kByPlayer = 2, kByMe = 8;
@@ -406,8 +424,7 @@ inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
             loop = !ride && (whose == 0 || whose == 1) && lasts;
             if (sound && !loop) KeepSound(wrapper, sound, owner, whose, nullptr);
             if (sound && loop) Hold(sound);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            ListenFault();
+        } __except (ListenFault(GetExceptionInformation(), 1)) {
             sound = nullptr;
         }
     const bool shot = whose == 2 && (Rd<uint32_t>(wrapper, 0x40) & (kByPlayer | kByThing)) && !(Rd<uint32_t>(wrapper, 0x40) & kByMe);
@@ -417,8 +434,7 @@ inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
     t_his_shot = false, t_for_him = false;
     if (on) __try {
             if (void* inst = Rd<void*>(wrapper, 8)) Stopped(inst);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            ListenFault();
+        } __except (ListenFault(GetExceptionInformation(), 2)) {
         }
     if (his) __try {
             if (shot && Rd<BYTE*>(wrapper, 8) && !MarkShot(Rd<BYTE*>(wrapper, 8))) InterlockedIncrement(&g_ears.marks_full);
@@ -426,22 +442,19 @@ inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
             t_for_him = true;
             if (BYTE* inst = Rd<BYTE*>(wrapper, 8)) FadeHis(inst, true, owner && owner == g_body.entity ? wrapper + 0x70 : nullptr);
             t_for_him = false;
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        } __except (ListenFault(GetExceptionInformation(), 3)) {
             t_for_him = false;
-            ListenFault();
         }
     if (rides) __try {
             KeepRideLoop(Rd<void*>(wrapper, 8), ride, owner, rides, wrapper);
             Call<void>(kRelease, rides);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            ListenFault();
+        } __except (ListenFault(GetExceptionInformation(), 4)) {
         }
     if (loop) __try {
             if (void* inst = Rd<void*>(wrapper, 8); inst && TrackLoop(inst) && sound && !(whose == 1 && IsThrown(owner) && FliesWith(static_cast<BYTE*>(inst), owner, wrapper)))
                 KeepSound(wrapper, sound, owner, whose, inst);
             if (sound) Call<void>(kRelease, sound);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            ListenFault();
+        } __except (ListenFault(GetExceptionInformation(), 5)) {
         }
 }
 inline void StartTalkHook(BYTE* comp, BYTE* msg) {
@@ -449,8 +462,7 @@ inline void StartTalkHook(BYTE* comp, BYTE* msg) {
     reinterpret_cast<void (*)(BYTE*, BYTE*)>(g_ears.talk.call_original)(comp, msg);
     if (fresh) __try {
             if (msg[0x90]) NoteTalk(comp, msg);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            ListenFault();
+        } __except (ListenFault(GetExceptionInformation(), 6)) {
         }
 }
 inline void Stopped(void* inst) {

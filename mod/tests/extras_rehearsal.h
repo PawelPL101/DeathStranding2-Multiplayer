@@ -785,6 +785,31 @@ static void SoundRehearsal() {
         const bool quiet = Xs("");
         InterlockedExchange(&g_ears.deaf, 0);
         Check(runs && stopped && quiet, "faults: once the listener is off, his lasting sounds are stopped and nothing more of his is played");
+        {
+            const auto fault = [] {
+                __try {
+                    *reinterpret_cast<volatile int*>(8) = 1;
+                } __except (ListenFault(GetExceptionInformation(), 3)) {
+                }
+            };
+            g_ears.faults = 0;
+            fault();
+            HisEars told;
+            for (int i = 0; i < 7; ++i) TakeEars(told, 100u | kWordHere | EarsWord(i * (kSecond / 2)));
+            const uint32_t at = told.value[3] | told.value[4] << 8 | told.value[5] << 16 | static_cast<uint32_t>(told.value[6]) << 24;
+            const bool lives = Listening() && g_ears.faults == 1 && told.known == 0xFE && (told.value[1] & kEarsListen) && !(told.value[1] & kEarsDeaf) && told.value[2] == 1 &&
+                               at == static_cast<uint32_t>(g_ears.fault_at) && at && (told.value[7] & 0x7F) == 3;
+            const bool where = ((100u | kWordHere | EarsWord(0)) & 0x1FFFFF) == (100u | kWordHere);
+            step(Clock()), g_x[0] = 0;
+            const int noted = g_ears.written;
+            play(g_tsam.e, 1, 0x3B, inst[0]);
+            const bool hears = g_ears.written > noted;
+            for (int i = 1; i < kMostListenFaults; ++i) fault();
+            const bool ends = g_ears.deaf && !Listening();
+            g_ears.faults = 0, g_ears.fault_place = 0, g_ears.fault_code = 0, g_ears.fault_at = 0, g_ears.deaf = 0;
+            Check(lives && where && hears && ends, "faults: one fault in the listener costs one sound, the other PC learns where it was, and only two hundred switch it off");
+            step(Clock()), g_x[0] = 0;
+        }
         retire(), StopSoundHookB(inst[1], 0), step(Clock() + 10), g_x[0] = 0;
         static BYTE left[0x200];
         g_show.at[0] = 498.5, step(Clock());

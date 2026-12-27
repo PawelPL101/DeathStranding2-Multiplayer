@@ -422,8 +422,7 @@ inline uint8_t SoundLimitHook(BYTE* fresh, BYTE** victim) {
     int answer = -1;
     if (fresh && victim && Listening()) __try {
             answer = CountApart(fresh, victim);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            ListenFault();
+        } __except (ListenFault(GetExceptionInformation(), 7)) {
             answer = -1;
         }
     return answer < 0 ? reinterpret_cast<uint8_t (*)(BYTE*, BYTE**)>(g_ears.limit.call_original)(fresh, victim) : static_cast<uint8_t>(answer);

@@ -20,6 +20,7 @@ enum : uint32_t {
     kWordMoving = 1u << 18,
     kWordStands = 1u << 19,
     kWordNoSteps = 1u << 20,
+    kWordEarsShift = 21,
 };
 enum class LineEnd { None, Silent, Left, OtherGame, OtherMod, Nonsense };
 
