@@ -238,7 +238,8 @@ inline int WINAPI SteamError() { return t_steam_error; }
 inline SOCKET WINAPI SteamMake(int, int, int) {
     SteamWire* const w = t_steam_for;
     t_steam_for = nullptr;
-    if (!w || w->refused || InterlockedExchange(&w->open, 1)) return INVALID_SOCKET;
+    const char* const why = !w ? "nobody said which line it is for" : w->refused ? w->refused : InterlockedExchange(&w->open, 1) ? "the last line is still open" : nullptr;
+    if (why) return t_steam_error = WSAENOTSOCK, Event("steam: no line was made: %s", why), INVALID_SOCKET;
     const int64_t now = ToMicro(Now());
     AcquireSRWLockExclusive(&w->lock);
     for (int i = 1; i <= kSteamSeats; ++i) {
