@@ -7,10 +7,6 @@
     "en": "Land DHV Magellan",
     "where": "Co-op only: second prompt near the floating DHV Magellan, next to the game's own \"Board DHV Magellan\". Lands the ship with its real slow animation and opens the door."
   },
-  "magellan_land_key": {
-    "en": "Hold %c: Land DHV Magellan",
-    "where": "Co-op only: the mod's line in the game's feed near the floating DHV Magellan. %c: the key that is free, L if nothing uses it."
-  },
   "magellan_land_under": {
     "en": "The DHV Magellan cannot land while someone is under it.",
     "where": "Co-op only: the game's feed on both PCs, once for each landing that has to wait because a player stands under the ship."
