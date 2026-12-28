@@ -177,6 +177,14 @@ inline ShipOwn ShipOwnNow(ShipPlace& s) {
     ReleaseSRWLockShared(&s.lock);
     return o;
 }
+inline const BYTE* ShipBuilding() {
+    const BYTE* const all = Global(kBuildings);
+    const BYTE* const known = all ? Rd<const BYTE*>(all, 0x810) : nullptr;
+    const uint64_t name = known ? Rd<uint64_t>(known, 8) : 0;
+    const BYTE* const list = name >> 56 == 0x1F ? Rd<const BYTE*>(all, 0x48) : nullptr;
+    const BYTE* const b = list ? Rd<const BYTE*>(list, static_cast<size_t>(name >> 41 & 0x7FFF) * 8) : nullptr;
+    return b && Rd<uint64_t>(b, 0x68) == name ? b : nullptr;
+}
 template <class F>
 inline void ShipSaves(ShipPlace& s, F f) {
     if (!s.away) return;
@@ -214,8 +222,7 @@ inline uint64_t RecordOutHook(BYTE* building, BYTE* record, uint64_t a, uint64_t
     const uint64_t r = reinterpret_cast<uint64_t (*)(BYTE*, BYTE*, uint64_t, uint64_t)>(s.record.call_original)(building, record, a, b);
     if (s.away && s.writer == GetCurrentThreadId())
         ShipSaves(s, [&] {
-            const BYTE* const all = Global(kBuildings);
-            if (!all || Rd<const BYTE*>(all, 0x810) != building) return;
+            if (ShipBuilding() != building) return;
             const ShipOwn o = ShipOwnNow(s);
             memcpy(record + 6, &o.region, 2), memcpy(record + 0x10, o.place, 0x40);
             InterlockedIncrement(&s.records);
@@ -234,8 +241,7 @@ inline bool ShipSaveJudge(int state) {
     bool left_out = false;
     if (!s.records)
         Guarded(&s.save_dead, "his own ship's place in the save", [&] {
-            const BYTE* const all = Global(kBuildings);
-            const BYTE* const b = all ? Rd<const BYTE*>(all, 0x810) : nullptr;
+            const BYTE* const b = ShipBuilding();
             const BYTE* const owner = b ? Rd<const BYTE*>(b, 0x188) : nullptr;
             left_out = b && ((owner && Rd<uint64_t>(owner, 0xA8)) || b[0x3CC]);
         });
@@ -594,6 +600,8 @@ inline void PrepareShipPlace(NearPage& page) {
         {0x1F2815A, 7, {0x48, 0x63, 0xAB, 0x50, 0x79, 0x00, 0x00}, false},
         {kStoryAsks, 16, {0x40, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x3D, 0x03, 0x9E, 0x67, 0x05, 0x48, 0x8B, 0x47}, true},
         {0xBC4827, 14, {0xE8, 0x04, 0x97, 0xFF, 0xFF, 0x48, 0x3B, 0xD8, 0x0F, 0x84, 0xE4, 0x00, 0x00, 0x00}, true},
+        {0x1262EFB, 12, {0x48, 0x8B, 0x44, 0x24, 0x48, 0x49, 0x89, 0x86, 0x10, 0x08, 0x00, 0x00}, true},
+        {0x1269998, 13, {0x48, 0x8B, 0x56, 0x48, 0x48, 0xC1, 0xF8, 0x29, 0x25, 0xFF, 0x7F, 0x00, 0x00}, true},
         {0x125BF72, 16, {0x48, 0x8B, 0x80, 0x88, 0x01, 0x00, 0x00, 0x48, 0x85, 0xC0, 0x74, 0x09, 0x4C, 0x39, 0xB0, 0xA8}, true},
         {0x229546F, 4, {0xF6, 0x42, 0x20, 0x01}, true},
         {0x2295473, 4, {0x48, 0x8D, 0x72, 0x10}, true},

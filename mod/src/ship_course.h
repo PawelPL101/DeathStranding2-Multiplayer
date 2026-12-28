@@ -4,6 +4,7 @@ namespace ds2coop {
 
 namespace course_words {
 constexpr char kAsked[] = "%s wants to set a course for the DHV Magellan. Hold the map button to agree.";
+constexpr char kAskedWindow[] = "%s wants to set a course for the DHV Magellan.";
 constexpr char kWaiting[] = "Waiting for %s to agree to the course.";
 constexpr char kNo[] = "%s did not agree to the course.";
 constexpr char kNotNow[] = "%s cannot answer right now.";
@@ -55,7 +56,7 @@ inline bool CourseOpenWindow(const char* words) {
     BYTE* const page = CoursePageOfAll();
     if (!page) return false;
     g_course_window.table = table, InterlockedExchange(&g_course_pressed, 0);
-    Call<void>(kAskWindow, Rd<BYTE*>(Global(kUiHolder), 0), static_cast<BYTE>(0), static_cast<BYTE>(0), &g_course_window, kAskText, static_cast<BYTE>(0));
+    Call<void>(kAskWindow, Rd<BYTE*>(Global(kUiHolder), 0), static_cast<BYTE>(!g_course_hands.ready || g_course_hands.dead), static_cast<BYTE>(0), &g_course_window, kAskText, static_cast<BYTE>(0));
     BYTE* text = g_echo.base + kNoText;
     Call<void>(kSetText, &text, words, static_cast<int>(strlen(words)));
     Call<void>(kTextGiven, page + 0xB8, &text), Call<void>(kFreeText, &text);
@@ -82,6 +83,7 @@ struct CourseWays {
     bool (*may_ask)(const char**) = [](const char** w) { return ShipMayMove(w, true); };
     bool (*may_follow)(const BYTE*, const char**) = [](const BYTE* g, const char** w) { return ShipMayFollow(g, w); };
     bool (*commit)(const BYTE*, const char**) = [](const BYTE* g, const char** w) { return ShipCommit(g, w); };
+    void (*hold)(bool) = [](bool on) { CourseHold(on); };
 };
 struct Course {
     CourseWays ways;
@@ -110,6 +112,7 @@ struct Course {
     LONG64 step_at = 0, asked_at = 0, drop_at = 0, owes_at = 0;
     LONG64 shown_at = 0, said_at = 0, window_at = 0, tip_until = 0;
     CourseAsk ask = CourseAsk::Line;
+    bool by_line = false;
     bool no_window = false, never_window = false;
     int windows = 0, no_windows = 0, by_window = 0, by_key = 0, by_map = 0, said_no = 0, repeats = 0, tips = 0, boxes = 0, lines = 0;
     bool owed = false;
@@ -121,7 +124,7 @@ struct Course {
     const char* told = "";
     volatile LONG dead = 0, light_dead = 0, no_dead = 0;
     int asks = 0, yes = 0, no = 0, not_now = 0, late = 0, back = 0, lost = 0, alone = 0, flights = 0, too_long = 0;
-    int asked = 0, said_yes = 0, said_not_now = 0, followed = 0, failed = 0, holds_riding = 0, opened_on = 0, opened_riding = 0, unsaid = 0;
+    int asked = 0, said_yes = 0, said_not_now = 0, followed = 0, failed = 0, holds_riding = 0, opened_on = 0, opened_riding = 0, unsaid = 0, by_fight = 0;
     const char* why = "nothing yet";
 };
 struct CourseHooks {
@@ -137,6 +140,7 @@ struct CourseIn {
     bool line, host;
     bool world, never, menu;
     bool map, stands, calm;
+    bool fights;
     bool key, tip, riding, same_key;
     LONG64 now;
     uint16_t region;
@@ -280,7 +284,8 @@ inline void MyCourseStep(Course& c, const CourseIn& in, bool there) {
         if (!++c.number) ++c.number;
         memcpy(me.to, c.to, 16), me.ask = c.number, c.mine = CourseMine::Asks, c.why = "I ask";
         Event("course: I ask for course %u", c.number);
-        c.unsaid += !CourseSay(course_words::kWaiting);
+        char words[256];
+        c.unsaid += !CourseWords(words, course_words::kWaiting);
         return;
     }
     if (c.mine == CourseMine::Asks) {
@@ -365,7 +370,7 @@ inline void HisCourseStep(Course& c, const CourseIn& in, bool there) {
         c.question = ask, c.his_go = he.go, c.his_at = in.now, ++c.asked;
         memcpy(c.his_to, he.to, 16);
         me.answer = 0, me.says = 0;
-        c.his = CourseHis::Waits, c.no_window = c.key_waits = false;
+        c.his = CourseHis::Waits, c.no_window = c.key_waits = c.by_line = false;
         Event("course: he asks for course %u", ask);
         if (c.mine != CourseMine::None) return CourseAnswer(c, me, 3, in.host ? "both asked: the host's stands" : "my own flight is on");
         if (!c.ways.same()) return CourseAnswer(c, me, 3, "the two ships are not at one place");
@@ -376,9 +381,11 @@ inline void HisCourseStep(Course& c, const CourseIn& in, bool there) {
         if (in.riding && in.same_key) return CourseAnswer(c, me, 3, "in a vehicle, and the map key is the one to get off");
     }
     if (c.his == CourseHis::Waits && !in.menu) {
-        if (!CourseSay(course_words::kAsked, true)) return void(c.why = "HE CANNOT BE ASKED: his name or the game's feed is not there");
+        char words[256];
+        const bool window = in.calm && !c.no_window && !c.never_window && CourseWords(words, course_words::kAsked);
+        if (!window && !CourseSay(course_words::kAsked, true)) return void(c.why = "HE CANNOT BE ASKED: his name or the game's feed is not there");
         c.his = CourseHis::Shown, c.up = c.hasty = false, c.early_at = 0, c.shown_at = c.said_at = in.now, c.ask = CourseAsk::Line, c.why = "I am asked";
-        Event("course: I am asked: the line was given to the game's feed (whether it was drawn the game does not say)%s", in.riding ? "; I sit in a vehicle" : "");
+        Event("course: I am asked%s%s", window ? " by the window" : ": the line was given to the game's feed", in.riding ? "; I sit in a vehicle" : "");
     }
     if (c.his == CourseHis::Shown) {
         const char* yes = nullptr;
@@ -408,16 +415,22 @@ inline void HisCourseStep(Course& c, const CourseIn& in, bool there) {
             Event("course: %.1f s after the words%s", CourseSeconds(in, c.shown_at), in.tip ? "; a tip of the game waited for the same key" : "");
             return CourseAnswer(c, me, 1, yes);
         }
-        if (c.ask == CourseAsk::Called) {
+        if (c.ask != CourseAsk::Line && in.fights) {
+            CourseCloseWindow(), c.ask = CourseAsk::Line, c.no_window = true, ++c.by_fight;
+            Event("course: A FIGHT BEGAN while I was asked: the window goes, the line stays");
+        } else if (c.ask == CourseAsk::Called) {
             if (CourseQuestionOpen()) c.ask = CourseAsk::Open, ++c.windows, Event("course: the window IS OPEN by the game's own word, %.2f s after it was asked for", CourseSeconds(in, c.window_at));
             else if (CourseSeconds(in, c.window_at) > kCourseNoWindow) CourseCloseWindow(), c.ask = CourseAsk::Line, c.never_window = true, ++c.no_windows, Event("course: THE WINDOW DID NOT COME: from now on only the line");
         } else if (c.ask == CourseAsk::Open) {
             if (!CourseQuestionOpen()) c.ask = CourseAsk::Line, c.no_window = true, Event("course: THE WINDOW WENT AWAY without an answer: the line");
         } else if (in.calm && !c.no_window && !c.never_window) {
             char text[256];
-            if (CourseWords(text, course_words::kAsked) && CourseOpenWindow(text)) c.ask = CourseAsk::Called, c.window_at = in.now;
+            if (CourseWords(text, course_words::kAskedWindow) && CourseOpenWindow(text)) c.ask = CourseAsk::Called, c.window_at = in.now;
         }
-        if (c.ask != CourseAsk::Open && CourseSeconds(in, c.said_at) >= kCourseRepeat && CourseSay(course_words::kAsked, true)) c.said_at = in.now, ++c.repeats;
+        const bool by_line = c.ask == CourseAsk::Line && (c.no_window || c.never_window);
+        if (by_line && !c.by_line) c.said_at = 0;
+        c.by_line = by_line;
+        if (c.ask == CourseAsk::Line && CourseSeconds(in, c.said_at) >= kCourseRepeat && CourseSay(course_words::kAsked, true)) c.said_at = in.now, ++c.repeats;
         return;
     }
     if (c.his == CourseHis::Agreed && there && he.go != c.his_go) c.his = CourseHis::Darkens, c.his_at = in.now, c.dark = c.left = false, c.tries = 0, c.tried = 0, c.told = "", Event("course: he says go");
@@ -472,6 +485,7 @@ inline void CourseStep(Course& c, const CourseIn& in) {
         if (!g_course_pressed) CourseCloseWindow();
         c.ask = CourseAsk::Line;
     }
+    c.ways.hold(c.ask == CourseAsk::Open && in.world);
     if (c.dark && c.his != CourseHis::Darkens) {
         BYTE at[16];
         uint16_t region = 0;
@@ -502,9 +516,9 @@ inline CourseIn CourseInNow(bool world) {
     in.mine = g_ship_one.mine, in.his = g_ship_one.his;
     const BYTE* const ui = Global(kUiHolder);
     in.menu = (g_echo.s.bits0 & kCourseMenus) || (ui && Rd<BYTE*>(ui, 0) && Call<BYTE>(kMenuIsOpen, Rd<BYTE*>(ui, 0)));
-    in.map = (g_echo.s.bits0 & kCourseMap) != 0, in.stands = in.line && (line.his & kWordStands) && line.his_at && line.micro - line.his_at < kWordFor;
+    in.fights = (g_echo.s.bits0 & kCourseFights) != 0, in.map = (g_echo.s.bits0 & kCourseMap) != 0, in.stands = in.line && (line.his & kWordStands) && line.his_at && line.micro - line.his_at < kWordFor;
     if (g_course.his == CourseHis::Shown && g_course.ask == CourseAsk::Line && !g_course.no_window && !g_course.never_window && !in.menu)
-        in.calm = !in.riding && !(g_echo.s.bits0 & kCourseFights) && !(LiftReasons() & (kNotFirm & ~Reason(41) & ~Reason(30) & ~Reason(39)));
+        in.calm = !in.riding && !in.fights && !(LiftReasons() & (kNotFirm & ~Reason(41) & ~Reason(30) & ~Reason(39)));
     const BYTE* const keys = ui ? Rd<const BYTE*>(ui, 0xD8) : nullptr;
     in.key = keys && ((Rd<uint32_t>(keys, 0x1980 + kMapKey / 32 * 4) | Rd<uint32_t>(keys, 0x19B0 + kMapKey / 32 * 4)) >> kMapKey % 32 & 1);
     const BYTE* const screen = Global(kFeedHolder);
@@ -517,6 +531,7 @@ inline CourseIn CourseInNow(bool world) {
 }
 inline void CourseBroken(Course& c, ShipOne& me, bool line, LONG64 now) {
     InterlockedExchange(&c.way, line ? 2 : 0), me.ask = me.answer = 0, me.says = 0, g_course_tip = 0;
+    c.ways.hold(false);
     if (c.dark) Guarded(&c.light_dead, "the light after a broken course", [&] {
         const BYTE* const m = Global(kShipManager);
         const bool travels = (g_echo.s.bits0 & kCourseTravel) || (m && (Rd<uint32_t>(m, 0xC0) & 0xE0E0));
@@ -656,10 +671,11 @@ inline void LogShipCourse() {
     if (!g_log_now || !g_two_pcs) return;
     static constexpr const char* kMine[] = {"none", "asked", "agreed", "flies"};
     static constexpr const char* kHis[] = {"none", "waits for me", "asked", "agreed", "gets dark", "flies"};
-    g_log_now("course: %s; mine %s, his %s, last: %s | mine: asked %d, yes %d, no %d, not now %d, no answer %d, taken back %d, line lost %d, flown %d (alone %d), turned away %ld | his: asked %d, I said yes %d (in a vehicle %d), not now %d, followed %d, did not move %d | menus that opened under the held key %d (in a vehicle %d); flights over two minutes %d; last wait for my ship after his go %d s; lines not said %d | given to the feed %d (again %d); asked in the window %d, it did not come %d | my yes by the window %d, by the map key %d, by my map opening %d (under a tip of the game %d), my no %d | words put into my open question %d%s",
+    g_log_now("course: %s; mine %s, his %s, last: %s | mine: asked %d, yes %d, no %d, not now %d, no answer %d, taken back %d, line lost %d, flown %d (alone %d), turned away %ld | his: asked %d, I said yes %d (in a vehicle %d), not now %d, followed %d, did not move %d | menus that opened under the held key %d (in a vehicle %d); flights over two minutes %d; last wait for my ship after his go %d s; lines not said %d | given to the feed %d (again %d); asked in the window %d, it did not come %d | my yes by the window %d, by the map key %d, by my map opening %d (under a tip of the game %d), my no %d | words put into my open question %d%s | his hands held %d (steps not %d%s), windows a fight took %d",
               !g_course_hooks.on ? "OFF (the game's code differs)" : c.dead ? "OFF AFTER A FAULT" : "on", kMine[static_cast<int>(c.mine)], kHis[static_cast<int>(c.his)], c.why, c.asks, c.yes, c.no, c.not_now, c.late, c.back, c.lost,
               c.flights, c.alone, c.turned, c.asked, c.said_yes, c.holds_riding, c.said_not_now, c.followed, c.failed, c.opened_on, c.opened_riding, c.too_long, c.waited, c.unsaid,
-              c.lines, c.repeats, c.windows, c.no_windows, c.by_window, c.by_key, c.by_map, c.tips, c.said_no, c.boxes, c.box_dead ? " (OFF AFTER A FAULT)" : "");
+              c.lines, c.repeats, c.windows, c.no_windows, c.by_window, c.by_key, c.by_map, c.tips, c.said_no, c.boxes, c.box_dead ? " (OFF AFTER A FAULT)" : "",
+              g_course_hands.times, g_course_hands.no_steps, g_course_hands.dead || g_course_hands.let_dead ? ", OFF AFTER A FAULT" : g_course_hands.ready ? "" : ", OFF: the code differs", c.by_fight);
 }
 
 }

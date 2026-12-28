@@ -9,7 +9,8 @@ constexpr uint32_t kShipFar = 0xBB65F0;
 constexpr uint32_t kGetFloatFact = 0x1DB3E0;
 constexpr uint32_t kKeyTable = 0x6281F68;
 constexpr char kLandUnder[] = "The DHV Magellan cannot land while someone is under it.";
-constexpr double kLandHull = 45, kLandRoom = 20;
+constexpr double kLandHull = 45;
+constexpr double kLandAsk = 120;
 constexpr double kLandDeck = 2;
 constexpr double kLandHold = 0.75, kLandRests = 0.3;
 constexpr double kLandJump = 3;
@@ -163,7 +164,8 @@ inline void ReadLandKeys(ShipLand& s) {
         });
         if (set == 0) s.keys_read = there;
     }
-    for (int k = 0; s.keys_read && k < static_cast<int>(ARRAYSIZE(kLandKeys)) && s.key < 0; ++k) if (!(s.key_used & 1ul << k)) s.key = k;
+    for (int bare = 0; bare < 2; ++bare)
+        for (int k = 0; s.keys_read && k < static_cast<int>(ARRAYSIZE(kLandKeys)) && s.key < 0; ++k) if (!(s.key_used & 1ul << k) && (bare || !LandKeyBare(k))) s.key = k;
 }
 
 inline void LandNothing(ShipLand& s) { s.say_near = s.say_far = 0, s.hold = 0; }
@@ -173,8 +175,7 @@ inline void LandOrder(ShipLand& s, ShipOne& mine, const char* who) {
 }
 inline void LandPrompt(ShipLand& s, const LandIn& in, bool may) {
     const double d = in.me.there ? LandFlat(s, in.me) : 1e9;
-    double reach = s.metres.near_ > s.metres.near_after ? s.metres.near_ : s.metres.near_after;
-    if (reach < kLandHull + kLandRoom) reach = kLandHull + kLandRoom;
+    const double reach = kLandAsk;
     if (s.state != 3 || d > reach * 1.2) s.shown = false;
     s.offers = may && s.key >= 0 && d < reach;
     if (!s.offers) return void((s.held_since = 0, s.armed = false));

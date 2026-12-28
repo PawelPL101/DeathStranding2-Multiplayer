@@ -8,6 +8,7 @@ enum { kSpA, kSpB, kSpC, kSpStory, kSpE, kSpF };
 struct SpGame {
     BYTE m[0x700], root[0x80], scenes[0x40], rules[0x80], sail[0x60], point[kSpPoints][0x100], entry[kSpPoints][0x30], fact[0x30], up[0x30], reach[0x30], open_fact[0x30], part[0x200], part_rules[0x60], ship[0x10];
     BYTE spots[5 * 0x40], buildings[0x900], building[2][0x240], things[0x400], states[0x40], room[0x90], room_in[0x40], configs[0x40], vehicles[0x7A00], area[0xB0], module[0x10], ground[2][0x100], rack[0x20], rack_in[0x20], who[0x30];
+    BYTE known[0x220], *building_list[4];
     BYTE* list[kSpPoints];
     BYTE *state[8], *ground_list[2], *up_list[1], *ship_fact[9];
     BYTE value[16];
@@ -120,11 +121,14 @@ static void SpFresh() {
     memcpy(g.m + 0xEC, &snow, 4), g.m[0x630] = 0, g.m[0x631] = 1, g.m[0x634] = 9;
     for (int i = 0; i < 9; ++i) g.ship_fact[i] = i == 7 ? g.open_fact : i ? g.things : nullptr;
     SpPut(g.part, 0x30, SpU(g.part_rules)), SpPut(g.part_rules, 0x38, 9), SpPut(g.part_rules, 0x40, SpU(g.ship_fact)), SpPut(g.part, 0x194, 0x91DB0003u);
-    SpPut(g.buildings, 0x810, SpU(g.building[0]));
+    const auto name = [](uint64_t place) { return 0x1Full << 56 | place << 41 | 5; };
+    SpPut(g.buildings, 0x810, SpU(g.known)), SpPut(g.known, 8, name(2)), SpPut(g.known, 0x188, uint64_t{0x4270000042C80000});
+    SpPut(g.buildings, 0x48, SpU(g.building_list)), g.building_list[2] = g.building[0], g.building_list[1] = g.building[1];
+    SpPut(g.building[0], 0x68, name(2)), SpPut(g.building[1], 0x68, name(1));
     for (int i = 0; i < 2; ++i) g.building[i][0x28] = 0x18, SpPut(g.building[i], 0x32, uint16_t{100}), SpPlace(g.building[i] + 0x130, 1002, 1003, 54, 0.25f);
-    SpPut(g.building[0], 0x88, SpU(g.things)), SpPut(g.building[0], 0x128, SpU(g.who)), SpPut(g.who, 0x10, uint64_t{0x77});
+    SpPut(g.building[0], 0x88, SpU(g.things)), SpPut(g.known, 0x88, SpU(g.things)), SpPut(g.known, 0x128, SpU(g.who)), SpPut(g.who, 0x10, uint64_t{0x77});
     Put(g_sp_table, 0x10, SpU(reinterpret_cast<const void*>(&SpRoomRuns)));
-    g.state[4] = g.room, SpPut(g.room, 0, SpU(g_sp_table)), SpPut(g.room, 0x78, SpU(g.room_in)), SpPut(g.room_in, 0x38, SpU(g.building[0]));
+    g.state[4] = g.room, SpPut(g.room, 0, SpU(g_sp_table)), SpPut(g.room, 0x78, SpU(g.room_in)), SpPut(g.room_in, 0x38, SpU(g.known));
     SpPut(g.states, 0x30, 8), SpPut(g.states, 0x38, SpU(g.state));
     SpPut(g.area, 0x50, uint16_t{100}), g.area[0xA8] = 1, g.region_now = 100;
     for (int i = 0; i < 2; ++i) g.ground_list[i] = g.ground[i], SpPlace(g.ground[i] + 0x40, 7000, 7000, 0, 0), SpPut(g.ground[i], 0x80, uint16_t{100});
@@ -360,6 +364,14 @@ static void ShipPlaceRehearsal(BYTE* img) {
     fresh(), run(10), ShipSaveBegins(), ShipSavesAt(system, &how), save_facts(), save_manager(&snow, &first), save_records(true);
     ShipSavesAt(system, &how), ShipSaveJudge(3);
     Check(ShipSaveBad() && !s.facts, "ship's place: the game puts the save together a second time: what was counted for the first does not count for it");
+
+    fresh(), run(10), ShipSaveBegins(), ShipSavesAt(system, &how), save_facts(), save_manager(&snow, &first), ShipSaveJudge(3);
+    const bool one_goes = ShipSaveBad() && !s.save_dead;
+    ShipSaveBegins(), ShipSavesAt(system, &how), save_facts(), save_manager(&snow, &first), save_records(true), ShipSaveJudge(3);
+    const bool next_good = !ShipSaveBad() && !s.save_dead;
+    SpPut(g_sp.building[0], 0x68, uint64_t{7});
+    const bool other_name = !ShipBuilding();
+    Check(one_goes && next_good && other_name, "ship's place: the entry of what is known about the ship is never taken for its building; a save that goes does not take the next one with it");
 
     struct Case { const char* what; void (*set)(); };
     static ShipPlaceIn* t_in;
