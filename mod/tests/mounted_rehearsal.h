@@ -1,6 +1,7 @@
 #pragma once
 
 static Thing* MtThing(uint32_t vtable, int res, uint64_t flags, double x, double z) {
+    if (g_tn == static_cast<int>(ARRAYSIZE(g_t))) Check(false, "mounted: the pretend game has no room for one more thing"), --g_tn;
     Thing* t = &g_t[g_tn++];
     memset(static_cast<void*>(t), 0, sizeof(*t));
     Put(t->e, 0, U(g_img + vtable)), Put(t->e, 0x98, flags & 1 ? flags | 0x8000000 : flags);
@@ -198,6 +199,87 @@ static void MountedRehearsal() {
         const bool as_before = in_frame(outline) == 1 && WhoseSound(outline->e) == 1;
         InterlockedExchange(&mt.outline_dead, 0), MtParent(outline->e, nullptr), frame();
         Check(elsewhere && off && as_before, "outline: only what hangs on the player himself is one; a fault while looking switches only this off, the frame is whole");
+    }
+
+    {
+        Ladders& s = g_ladders;
+        static BYTE list[0x100], ladder[0x600], *all[8];
+        const uint64_t name = 0x1Full << 56 | uint64_t{3} << 41 | 9;
+        static uint64_t names[1];
+        BYTE* const kept_list = Rd<BYTE*>(g_img, kLadderList);
+        const int kept_state = g_ears.state;
+        s.as_read = false, s.dead = 0, PrepareLadders();
+        Thing* const rungs = MtThing(kItemVtables[0], 4, 3, 303, 1.0);
+        memset(list, 0, sizeof(list)), memset(ladder, 0, sizeof(ladder)), names[0] = name, all[3] = ladder;
+        const int one_of = 1;
+        memcpy(list + 0x30, &one_of, 4), Put(list, 0x38, U(names)), Put(list, 0x48, U(all));
+        Put(ladder, 0x68, name), ladder[0x28] = 0xA;
+        SetGlobal(kLadderList, list);
+        g_ears.state = 1, s.left_out = 0;
+        MtParent(rungs->e, g_tsam.e), frame();
+        const bool in_hand = s.as_read && in_frame(rungs) == 1 && !s.left_out;
+        Put(ladder, 0x38, U(rungs->e + 0x20)), MtParent(rungs->e, nullptr), frame(), frame(), frame();
+        MtParent(rungs->e, g_tsam.e), frame();
+        const bool falling = in_frame(rungs) == 1;
+        g_ears.state = kOnLadder, frame();
+        const bool climbs = !in_frame(rungs) && in_frame(can) == 1 && s.left_out == 1;
+        g_ears.state = 1, ladder[0x4FC] = 1, frame();
+        const bool first_step = !in_frame(rungs);
+        ladder[0x4F4] = 1, frame();
+        const bool folds = in_frame(rungs) == 1;
+        ladder[0x4F4] = 0, ladder[0x28] = 0xC, frame();
+        const bool no_ladder = in_frame(rungs) == 1;
+        ladder[0x28] = 0xA, Put(ladder, 0x68, name + 1), frame();
+        const bool gone = in_frame(rungs) == 1;
+        Put(ladder, 0x68, name), SetGlobal(kLadderList, nullptr), frame();
+        const bool no_list = in_frame(rungs) == 1 && !s.dead;
+        MtParent(rungs->e, nullptr), g_ears.state = kept_state, SetGlobal(kLadderList, kept_list), frame();
+        Check(in_hand && falling, "ladder: in his hand, and on its way to its place, it is copied as before");
+        Check(climbs && first_step, "ladder: one that stands and that he climbs is no thing of his: the other player does not see a second one, his gear stays");
+        Check(folds && no_ladder && gone && no_list, "ladder: while it folds up, as another building, or when the game has none, nothing is left out");
+    }
+
+    {
+        UnheldAll& u = g_unheld;
+        static BYTE list[0x100], ladder[0x600], *all[8];
+        static uint64_t names[1];
+        const uint64_t name = 0x1Full << 56 | uint64_t{3} << 41 | 9;
+        BYTE* const kept_list = Rd<BYTE*>(g_img, kLadderList);
+        const bool kept_two = g_two_pcs;
+        Thing* const rungs = MtThing(kItemVtables[0], 4, 3, 303, 1.0);
+        Thing* const far_one = MtThing(kItemVtables[0], 4, 3, 390, 1.0);
+        memset(list, 0, sizeof(list)), memset(ladder, 0, sizeof(ladder)), names[0] = name, all[3] = ladder;
+        const auto counts = [&](int given, int count) { memcpy(list + 0xB0, &given, 4), memcpy(list + 0x30, &count, 4); };
+        Put(list, 0x38, U(names)), Put(list, 0x48, U(all));
+        Put(ladder, 0x68, name), ladder[0x28] = 0xA, ladder[0x30] = 1, Put(ladder, 0x38, U(rungs->e + 0x20));
+        const auto loose = [&](const Thing* t) { const int at = slot_of(t); return at >= 0 ? g_my_piece[at].loose : 0; };
+        g_two_pcs = true, ForgetUnheld(), u.ladders = u.folded = 0, u.dead = 0;
+        SetGlobal(kLadderList, list), counts(70, 0), frame(), frame();
+        const bool none = !in_frame(rungs);
+        counts(71, 1), frame();
+        const LONG64 since = loose(rungs);
+        const bool at_once = in_frame(rungs) == 1 && since && u.ladders == 1;
+        for (int i = 0; i < 40; ++i) frame();
+        const bool falls = in_frame(rungs) == 1 && loose(rungs) == since;
+        ladder[0x4FC] = 1;
+        for (int i = 0; i < 40; ++i) frame();
+        const bool stands_on = in_frame(rungs) == 1;
+        for (int i = 0; i < 60; ++i) frame();
+        const bool over = !in_frame(rungs);
+        Check(none && at_once && falls && u.ladders == 1, "ladder: from the step in which it leaves his hand the other player sees it shoot up and fall, as one thing in the world");
+        Check(stands_on && over, "ladder: it is shown until the other PC has built it, a second and a half after it lies, and then no more");
+        ladder[0x4F4] = 1;
+        for (int i = 0; i < 8; ++i) frame();
+        const bool folds = in_frame(rungs) == 1 && u.folded == 1;
+        ladder[0x4F4] = 0, ladder[0x4FC] = 0, ladder[0x30] = 2, ForgetUnheld(), counts(72, 1), frame(), frame();
+        const bool not_his = !in_frame(rungs);
+        ladder[0x30] = 1, Put(ladder, 0x38, U(far_one->e + 0x20)), counts(73, 1), frame(), frame();
+        const bool not_far = !in_frame(far_one);
+        Put(ladder, 0x38, U(rungs->e + 0x20)), counts(140, 1), frame();
+        const bool loaded = !in_frame(rungs);
+        Check(folds && not_his && not_far && loaded, "ladder: folding up is shown too; not a copy of his, not one far away, not what a loaded world brings");
+        ForgetUnheld(), SetGlobal(kLadderList, kept_list), g_two_pcs = kept_two, frame();
+        Check(!u.dead && !in_frame(rungs), "ladder: the world is gone: nothing of this is kept");
     }
 
     {

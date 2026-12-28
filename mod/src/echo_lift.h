@@ -12,7 +12,7 @@ constexpr int kTravelState = 9, kLifts = 64, kFacilities = 8192;
 constexpr double kLiftNear = 150;
 constexpr int kLiftWindow = 120, kLiftCalm = 3, kLiftTaken = 15, kLiftLimit = 120;
 constexpr double kLiftBeside = 300;
-constexpr int kLiftNoSpot = 60;
+constexpr int kLiftNoSpot = 15;
 constexpr uint32_t kTravelMove = 0x13C0390;
 constexpr int kLiftPatience = 900, kLiftWrong = 5;
 constexpr uint32_t kBaggage = 0x623EA48;
@@ -182,7 +182,7 @@ inline void Arrive(Lift& f, const LiftIn& in, const double* me, LONG64 step) {
               p.room ? "" : "; without the mark of a Private Room: none that has it is open to him", f.to[0], f.to[1], f.to[2]);
         memcpy(f.door, f.to, 24), f.put = 0;
         if (f.beside) f.spot = *in.spot, Event("lift: that facility is too far from the host: the guest comes out beside him, %.1f m from where he stands now%s", Metres(f.spot.at, in.host), f.again ? " (second try)" : "");
-        else if (far_off) Event("lift: for a minute the host stood nowhere the guest could come to: the facility first, and beside him later");
+        else if (far_off) Event("lift: for a while the host stood nowhere the guest could come to: the facility first, and beside him later");
         if (const BYTE* const r = from == region ? nullptr : CargoRule(region))
             Event("lift: the game's rule for his cargo on this way: collected near him %d, carriers %d, vehicles %d, animals %d, bodies %d, only weapons and items %d, to his private box %d | deleted %d, lost if touched %d, lost if not %d, backpack on the ground lost %d",
                   r[0x48], r[0x49], r[0x4A], r[0x4B], r[0x4C], r[0x4D], r[0x4E], r[0x50], r[0x51], r[0x52], r[0x53]);

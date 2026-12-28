@@ -632,6 +632,7 @@ struct Follow {
 inline Follow g_follow[kFollow] = {};
 inline int g_followed = 0, g_fell = 0, g_follow_full = 0;
 #include "echo_mounted.h"
+#include "echo_ladder.h"
 #include "cargo_look.h"
 #include "cargo_flight.h"
 inline void ForgetFollowed() {
@@ -683,6 +684,7 @@ inline int RecordItem(Frame* f, BYTE* sam, BYTE* item, BYTE* shoes, LONG64 loose
     while (kind < static_cast<int>(ARRAYSIZE(kItemVtables)) && vt != g_echo.base + kItemVtables[kind]) ++kind;
     const bool ride = IsRide(item);
     if (kind == static_cast<int>(ARRAYSIZE(kItemVtables)) && !ride) return LeaveOut(item, "unknown kind"), kNobody;
+    if (!loose && !ride && !mounted && IsLadderHeClimbs(item, *g_my_framed)) return kNobody;
     if (mounted && IsGuide(item)) return LeaveOut(item, "the driver's own guide"), kNobody;
     if (!m || (!art && !mounted && !thrown && item != g_cargo_look.now && vt != g_echo.base + kCatcherVtable)) return LeaveOut(item, "other kind of model"), kNobody;
     if (f->items >= kPieces) return LeaveOut(item, "too many items"), kNobody;
@@ -744,6 +746,7 @@ inline void WalkLoose(Frame* f, BYTE* sam, BYTE* parent, int slot, BYTE* shoes, 
     }
 }
 inline void Walk(Frame* f, BYTE* sam, BYTE* parent, int slot, BYTE* shoes, int depth, int* left) { WalkLoose(f, sam, parent, slot, shoes, depth, left, 0); }
+#include "echo_unheld.h"
 inline void TakeThrown(LONG64 now) {
     for (ThrownNote& n : g_thrown.note) {
         if (n.state != 2) continue;
@@ -823,6 +826,7 @@ inline void RecordItems(BYTE* sam, BYTE* shoes, LONG64 stamp) {
     }
     RecordMounted(f, sam, ride, &left);
     RecordFlights(f, sam);
+    RecordUnheld(f, sam, &left);
     RecordFallen(f, sam, &left);
     RecordCargo(f, sam);
     Guarded(&g_items.effects_dead, "effects", [&] { RecordEffects(sam, f); });
@@ -1262,7 +1266,7 @@ inline void ItemsClean(bool world) {
     CleanGraves();
     if (g_apart) CleanMyItems(world);
     if (!world) ForgetItems(), ForgetFollowed();
-    if (!world) ForgetFlights();
+    if (!world) ForgetFlights(), ForgetUnheld();
     if (!world && !g_body.entity && !g_body.weak.target) ForgetLights(), ForgetEffects();
 }
 

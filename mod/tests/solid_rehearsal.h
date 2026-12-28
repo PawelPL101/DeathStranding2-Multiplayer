@@ -269,6 +269,7 @@ static void SolidRehearsal(BYTE* img) {
     double ride[3] = {100, 200.1, 30}, over[3] = {100, 200, 32.5};
     StepAround(ride, here, false, 0.016), StepAround(over, here, true, 0.016);
     Check(ride[0] == 100 && ride[1] == 200.1 && over[0] == 100 && over[1] == 200, "soft collision: in a vehicle, on a zipline or high above me he keeps his path");
+    Check(!Walks(kOnLadder), "soft collision: on a ladder nobody is led around the other one through the air");
     Check(!Walks(14) && !Walks(15) && !Walks(35) && !Walks(36) && Walks(1) && Walks(13) && Walks(12), "soft collision: vehicles, ziplines and scenes are left out");
     g_feet.body_ray = keep_ray;
     g_solid.off[0] = g_solid.off[1] = g_solid.path[0] = g_solid.path[1] = g_solid.path[2] = 0, g_solid.through = g_solid.around = false, g_solid.arounds = g_solid.throughs = 0;

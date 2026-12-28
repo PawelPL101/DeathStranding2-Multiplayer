@@ -395,6 +395,34 @@ static void ArriveRehearsal(BYTE* img) {
     const bool room_loads = !shown(kRoomBit, 3, 5) && shown(kRoomBit, 5, 1) == 1 && !shown(kLoadsBit, kNo, 5) && shown(kSceneBit, kNo, 5) == 1 && !shown(0, kNo, 5) && !shown(kSceneBit, kNo, 2);
     Check(room_loads, "arrival: also when the game loads the facility in between");
 
+    {
+        Staying st;
+        double at[3] = {1000, 2000, 30};
+        const auto seen_for = [&](LONG64 bits, int step, double seconds) {
+            int yes = 0, n = 0;
+            for (; n < static_cast<int>(seconds * 10); ++n) now += f / 10, yes += StaysHere(st, bits, step, at, now);
+            return yes == n ? 1 : yes ? -1 : 0;
+        };
+        const bool fresh = !seen_for(kSceneBit, kNo, 2) && !seen_for(0, kNo, 1);
+        const bool garage = seen_for(kSceneBit | kUnseenBit, kNo, 4) == 1 && seen_for(kSceneBit, kNo, 6) == 1 && !seen_for(0, kNo, 1);
+        const bool backpack = seen_for(kSceneBit | kUnseenBit, kNo, 3.7) == 1 && !seen_for(0, kNo, 1);
+        Check(fresh && garage && backpack, "short scenes: a vehicle out of the garage, a backpack put on: the other player sees him all the time, and never before he was free once");
+        const bool too_long = seen_for(kSceneBit, kNo, 19) == 1 && seen_for(kSceneBit, kNo, 3) == -1 && !seen_for(kSceneBit, kNo, 60) && !seen_for(0, kNo, 1);
+        const bool begins = seen_for(kSceneBit, kNo, 1) == 1;
+        at[0] += 40;
+        const bool away = begins && !seen_for(kSceneBit, kNo, 2);
+        at[0] -= 40;
+        const bool not_back = !seen_for(kSceneBit, kNo, 2) && !seen_for(0, kNo, 1);
+        Check(too_long && away && not_back, "short scenes: a long one hides him after twenty seconds, one that takes him away at once, and he does not blink");
+        const bool dies = !seen_for(1ll << 10, kNo, 1) && !seen_for(1ll << 10 | kSceneBit | kUnseenBit, kNo, 6) && !seen_for(kSceneBit, kNo, 6) && !seen_for(0, kNo, 1);
+        const bool travels = !seen_for(kTravels, kNo, 1) && !seen_for(kSceneBit, kNo, 1) && !seen_for(0, kNo, 1) && !seen_for(kLoadsBit, kNo, 1) && !seen_for(0, kNo, 1);
+        const bool goes_in = seen_for(kSceneBit, kNo, 2) == 1 && seen_for(kRoomBit | kSceneBit, 1, 3) == 1 && !seen_for(kRoomBit, 3, 30) && !seen_for(kRoomBit | kSceneBit, 5, 3) && !seen_for(0, kNo, 1);
+        const bool unknown_room = !seen_for(kRoomBit, kNo, 5) && !seen_for(0, kNo, 1);
+        Check(dies && travels && goes_in && unknown_room, "short scenes: not when he dies, travels or loads; on his way into a room he is seen until he is in it");
+        const bool gone = seen_for(kSceneBit, kNo, 1) == 1 && !StaysHere(st, kSceneBit, kNo, nullptr, now) && !seen_for(kSceneBit, kNo, 1);
+        Check(gone, "short scenes: no Sam in the world, nothing to be seen");
+    }
+
     void *const states_was = Rd<void*>(img, kStates), *const co_was = Rd<void*>(img, kAreaCoordinator), *const gm_was = Rd<void*>(img, kGameModule), *const gs_was = Rd<void*>(img, kGameState), *const list_was = Rd<void*>(img, kPlayerList);
     const auto bits_was = g_echo.s.bits0, bits1_was = g_echo.s.bits1;
     const bool two_was = g_two_pcs, items_was = g_items.on;

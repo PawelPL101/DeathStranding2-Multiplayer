@@ -98,7 +98,7 @@ inline bool KeepOut(const double* me, const double* other, double wide, float* w
     way[0] = static_cast<float>(t * dx + rx), way[1] = static_cast<float>(t * dy + ry);
     return true;
 }
-inline bool Walks(int state) { return state != 11 && state != 14 && state != 15 && state != 35 && state != 36; }
+inline bool Walks(int state) { return state != 11 && state != kOnLadder && state != 14 && state != 15 && state != 35 && state != 36; }
 inline void StepAround(double* at, const double* me, bool on, double dt) {
     Solid& s = g_solid;
     const double wide = s.wide * 0.96;

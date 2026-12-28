@@ -33,11 +33,31 @@ inline bool Arrives(Arriving& a, LONG64 bits, int room_step, LONG64 now) {
     return leave != 0;
 }
 
+constexpr int kStayFor = 20;
+constexpr double kStayNear = 15;
+struct Staying {
+    bool known = false, over = false;
+    double from[3] = {};
+    LONG64 since = 0;
+};
+inline bool StaysHere(Staying& s, LONG64 bits, int room_step, const double* at, LONG64 now) {
+    constexpr LONG64 room = 1ll << 3, scene = 1ll << 6 | 1ll << 7;
+    const LONG64 leave = bits & kLeaveBits;
+    if (!at) return s = Staying{}, false;
+    if (!leave) return s = Staying{}, s.known = true, memcpy(s.from, at, 24), false;
+    if (!s.known || s.over) return false;
+    if (!s.since) s.since = now;
+    const bool inside = (leave & room) && room_step >= 3;
+    s.over = (leave & ~(room | scene)) || inside || now - s.since > kStayFor * g_echo.freq || !(Metres(at, s.from) <= kStayNear);
+    return !s.over;
+}
+
 struct RoomWatch {
     LONG64 bits = 0, told = 0;
     int step = kNoStep, next = kNoStep, lines = 0;
 };
 inline Arriving g_arrive;
+inline Staying g_stay;
 inline RoomWatch g_room_watch;
 inline volatile LONG g_arrive_dead = 0;
 inline bool g_arrive_on = false;
@@ -71,11 +91,14 @@ inline void ArriveStep(const BYTE* sam) {
     const BYTE* const s = RoomState();
     const int step = s ? Rd<int>(s, 0x60) : kNoStep, next = s ? Rd<int>(s, 0x68) : kNoStep;
     const LONG64 now = Now();
-    g_arriving = Arrives(g_arrive, g_echo.s.bits0, step, now) && g_two_pcs;
+    double at[3];
+    if (sam) memcpy(at, sam + 0xE8, 24);
+    const bool arrives = Arrives(g_arrive, g_echo.s.bits0, step, now), stays = StaysHere(g_stay, g_echo.s.bits0, step, sam ? at : nullptr, now);
+    g_arriving = (arrives || stays) && g_two_pcs;
     WatchRoom(g_room_watch, sam, g_echo.s.bits0, step, next, now);
 }
 inline void ArriveTick(const BYTE* sam) {
-    if (g_echo.on_title) g_arrive = Arriving{};
+    if (g_echo.on_title) g_arrive = Arriving{}, g_stay = Staying{};
     g_arriving = false;
     if (g_arrive_on) Guarded(&g_arrive_dead, "the arrival as the other PC sees it", [&] { ArriveStep(sam); });
     if (g_arrive_dead) g_arriving = false;
