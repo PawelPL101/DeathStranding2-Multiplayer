@@ -350,8 +350,18 @@ static void OwnersRehearsal(BYTE* img) {
         const bool once = lacks(1010) == (kLooked | kLikesNoPlace) && go.no_entry == before + 1;
         g_bd_kind_more[kSetLikes] = 0xFF, run(100);
         const bool never = lacks(1010) == (kLooked | kLikesNever) && lacks(1000) == (kLooked | kLikesNever);
+        const auto whose = [&](double x) {
+            const BYTE* const p = at_x(guest, x, 2);
+            for (int i = 0; p && i < kBuilds; ++i)
+                if (gb.his[i].state == 2 && gb.his[i].number_here == Rd<int>(p, 0x70)) return static_cast<int>(go.copy[i].builder);
+            return -1;
+        };
+        const int shown_was = g_grades.shown.handle;
+        g_grades.shown.handle = builder, run(100);
+        const bool told_apart = whose(1010) == kBuilderHis && whose(1100) == kBuilderOther;
         g_bd_kind_more[kSetLikes] = 0, memcpy(o + 0x244, &place, 4), memcpy(o + 0x1E4, &none, 4), run(100);
-        const bool nobody = lacks(1010) == (kLooked | kNoBuilder);
+        const bool nobody = lacks(1010) == (kLooked | kNoBuilder), no_one = whose(1010) == kBuilderNone;
+        g_grades.shown.handle = shown_was;
         memcpy(o + 0x1E4, &builder, 4), memcpy(g_bd_kind_more + kSetFinished, &three, 4), run(100);
         const bool unfinished = lacks(1010) == (kLooked | kNotFinished);
         static char lines[4000];
@@ -363,6 +373,7 @@ static void OwnersRehearsal(BYTE* img) {
         if (!whole || !once) printf("  owners: whole %d, once %d, counted before %d, after %d, lacks %X %X %X\n", whole, once, before, go.no_entry, lacks(1000), lacks(1100), lacks(1120));
         Check(whole && once, "owners: a copy without a place for likes is counted once, not at every look");
         Check(never && nobody && unfinished && lacks(1010) == kLooked, "owners: what a copy lacks is told apart: the kind gets no likes, no place, no builder, not finished");
+        Check(told_apart && no_one, "owners: whose account is on a copy is told apart for the log: his, another one, none");
         Check(by_kind, "owners: the log says it by kind, and never a name");
         BYTE* const slow = online(host, 1140, "psn_333", nullptr);
         run(500);
