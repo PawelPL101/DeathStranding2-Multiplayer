@@ -184,6 +184,7 @@ static uint64_t FakeHandler(void*, void*, void*, void*) { return ++g_guard_throu
 #include "lift_rehearsal.h"
 #include "mapname_rehearsal.h"
 #include "quakes_rehearsal.h"
+#include "popup_rehearsal.h"
 #include "roads_rehearsal.h"
 #include "owner_rehearsal.h"
 #include "cargo_hands_rehearsal.h"
@@ -1036,6 +1037,7 @@ int wmain(int argc, wchar_t** argv) {
         DiceAgain(), ArriveRehearsal(img);
         DiceAgain(), MapnameRehearsal(img);
         DiceAgain(), QuakesRehearsal(img);
+        DiceAgain(), PopupRehearsal(img);
         DiceAgain(), RoadsRehearsal(img);
         DiceAgain(), OwnersRehearsal(img);
         DiceAgain(), CargoHandsRehearsal(img);

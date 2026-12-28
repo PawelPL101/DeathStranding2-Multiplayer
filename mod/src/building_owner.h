@@ -186,12 +186,17 @@ inline bool ShowLike(const char* name, uint32_t id, int amount) {
     Call<void>(kFreeText, &part[0].text);
     return true;
 }
+}
+#include "like_popup.h"
+namespace ds2coop {
+
 inline void ShowLikes(Owners& w, LONG64 now) {
     if (g_names.his[0].state != 2 || now - w.shown_at < g_echo.freq) return;
     for (OwnerWait& e : w.wait) {
         if (!e.hand && !e.use) continue;
         if (Call<bool>(kLikeNotNow)) return;
         const bool use = !e.hand;
+        ShowPopup(LineOfLikes(e.type, use), use ? e.use : e.hand);
         ShowLike(g_names.his[0].text, LineOfLikes(e.type, use), use ? e.use : e.hand) ? ++w.shown : ++w.no_line;
         (use ? e.use : e.hand) = 0, w.shown_at = now;
         return;
@@ -316,6 +321,7 @@ inline void OwnerStep(Owners& w, Builds& b, const BuildIn& in) {
 inline void OwnerStep(bool world) {
     if (g_echo.on_title) {
         for (volatile int& o : g_owners.ours) o = 0;
+        g_popup.given = 0;
         return;
     }
     if (!OwnersReady() || !g_builds.on || g_builds.dead) return;
@@ -400,6 +406,7 @@ inline void LikesOutHook(BYTE* list, BYTE* stream) {
     if (left) list[0x2BD] = own[0x2BD], HeapFree(GetProcessHeap(), 0, left);
 }
 inline void PrepareOwners(NearPage& page) {
+    g_popup.on = PopupKnown();
     static const struct { uint32_t at; BYTE n, bytes[16]; } known[] = {
         {0xB59310, 16, {0x48, 0x89, 0x6C, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20, 0x57, 0x48, 0x83, 0xEC, 0x50, 0x48}},
         {0x12DF841, 10, {0x41, 0x8B, 0x46, 0x70, 0x89, 0x86, 0x60, 0x01, 0x00, 0x00}},
@@ -468,6 +475,7 @@ inline void LogOwners() {
     g_log_now("whose the buildings are%s%s: told him: mine %d, of others %d, not known %d | he told: his %d, of others %d, not known %d | copies here with a name %d (put on %d, made again for it %d; without one: not known in time %d, no account %d, no place for likes %d)",
               w.on ? "" : " (OFF, DIFFERENT CODE)", w.dead || w.hook_dead ? " (OFF AFTER A FAULT)" : "", told[1], told[2], told[0], heard[1], heard[2], heard[0], entries, w.named, w.again, w.nameless, w.no_account, w.no_entry);
     LogOwnerKinds();
+    LogPopup();
     g_log_now("likes: I gave him %d by button, %d by use, on buildings of others %d (told nobody) | he gave me %d by button, %d by use: lines shown %d, waiting %d, no such line %d | kept from the game's service: records of use %ld | last save: accounts left out %ld, likes left out %ld, could not %ld | refused %ld",
               w.gave_hand, w.gave_use, w.third, w.got_hand, w.got_use, w.shown, waiting, w.no_line, w.not_told, w.accounts_kept, w.likes_kept, w.not_kept, w.refused);
 }
