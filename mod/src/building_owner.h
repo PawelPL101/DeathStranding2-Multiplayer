@@ -14,7 +14,9 @@ constexpr uint32_t kUsage = 0xB59310;
 constexpr uint32_t kLikeLine = 0x1632B40;
 constexpr uint32_t kLikeNotNow = 0x1E15280;
 constexpr int kOwnerTable = 28, kMostLikes = 999999999, kOurs = 1024, kKindOwnName = 7, kKindNotSaved = 2;
-constexpr int kOwnerWait = 4;
+constexpr int kOwnerWait = 4, kOwnerLook = 5, kOwnerLines = 60;
+constexpr uint32_t kSetFinished = 0x4E8, kSetLikes = 0x728;
+enum OwnerLack : BYTE { kNoName = 1, kNoBuilder = 2, kLikesNever = 4, kLikesNoPlace = 8, kNotFinished = 16, kLooked = 0x80 };
 constexpr size_t kLikeList = 0x2C0;
 
 struct BuildOwner {
@@ -26,7 +28,7 @@ struct BuildOwner {
     int likes;
     char name[kNameRoom];
 };
-struct OwnerCopy { uint32_t number; LONG64 asked; int hand, use, place; bool named, again; };
+struct OwnerCopy { uint32_t number; LONG64 asked; int hand, use, place; bool named, again; BYTE lacks; };
 struct OwnerDone { uint32_t number, run; int hand, use, all, place; };
 struct OwnerWait { uint32_t number; int hand, use; BYTE type; };
 struct LikesNow { int hand, use, total; BYTE type; bool there; };
@@ -42,7 +44,7 @@ struct Owners {
     volatile LONG dead = 0, hook_dead = 0, refused = 0, not_told = 0, accounts_kept = 0, likes_kept = 0, not_kept = 0;
     unsigned turn = 0;
     uint32_t runs = 0;
-    int named = 0, nameless = 0, no_account = 0, again = 0, no_entry = 0, third = 0, gave_hand = 0, gave_use = 0, got_hand = 0, got_use = 0, shown = 0, no_line = 0;
+    int named = 0, nameless = 0, no_account = 0, again = 0, no_entry = 0, third = 0, gave_hand = 0, gave_use = 0, got_hand = 0, got_use = 0, shown = 0, no_line = 0, lines = 0;
 };
 inline Owners g_owners;
 
@@ -222,7 +224,7 @@ inline void OwnerIn(const Build& e, BYTE* d, const BuildIn& in) {
         int handle = Rd<int>(d, 0xE8) ? 0 : AccountFor(w, name);
         if (!handle) return void(++w.no_account);
         Call<void>(kAccountGive, d + 0xE8, &handle), Call<void>(kAccountDrop, &handle);
-        c.named = true, ++w.named;
+        c.named = true, c.again = false, ++w.named;
     });
 }
 inline void OwnerOfMine(Owners& w, const Build& b, int i, BYTE* m) {
@@ -250,6 +252,28 @@ inline void OwnerOfMine(Owners& w, const Build& b, int i, BYTE* m) {
     n.likes = l.there ? LikesCut(int64_t{l.total} + l.hand + l.use + d.all) : e.number == b.number ? e.likes : 0;
     if (memcmp(&n.number, &e.number, sizeof(n) - offsetof(BuildOwner, number)) || e.state != 2) e = n;
 }
+inline void OwnerLook(Owners& w, OwnerCopy& c, const Build& e, const BYTE* m, const BYTE* o, const BuildIn& in) {
+    if (!o || o[0x3CC] || !Rd<void*>(o, 0x38) || in.now - e.at < g_echo.freq * kOwnerLook) return;
+    const BYTE* const s = StandingSettings(m, o[0x28], o[0x29]);
+    if (!s) return;
+    const int level = o[0x3F5], finished = Rd<int>(s, kSetFinished);
+    BYTE lacks = kLooked;
+    if (!c.named) lacks |= kNoName;
+    else if (!Rd<int>(o, 0x1E4)) lacks |= kNoBuilder;
+    if (s[kSetLikes] == 0xFF) lacks |= kLikesNever;
+    else if (!Rd<int>(o, 0x244)) lacks |= kLikesNoPlace;
+    if (level < finished) lacks |= kNotFinished;
+    if (lacks == c.lacks) return;
+    const BYTE likes = kLikesNever | kLikesNoPlace;
+    w.no_entry += (lacks & likes) && !(c.lacks & likes);
+    const bool say = (lacks | c.lacks) & ~(kLooked | kLikesNever);
+    c.lacks = lacks;
+    if (!say || !g_log_now || w.lines >= kOwnerLines) return;
+    ++w.lines;
+    g_log_now("his building %u, kind %X, %d s after it was made here:%s%s%s%s%s%s | level %d, finished from %d, being built %d, sort of like %X", e.number, o[0x28], BuildMs(in.now - e.at) / 1000, lacks == kLooked ? " nothing missing any more" : "",
+              lacks & kNoName ? " no name was put on," : "", lacks & kNoBuilder ? " the game has no builder on it," : "", lacks & kLikesNever ? " the game gives this kind no likes," : "", lacks & kLikesNoPlace ? " no place for likes," : "",
+              lacks & kNotFinished ? " not finished for the game," : "", level, finished, o[0x3B7], s[kSetLikes]);
+}
 inline void OwnerOfHis(Owners& w, Builds& b, int i, BYTE* m, const BuildIn& in) {
     BuildOwner& a = w.mine[kBuilds + i];
     Build& e = b.his[i];
@@ -260,14 +284,14 @@ inline void OwnerOfHis(Owners& w, Builds& b, int i, BYTE* m, const BuildIn& in) 
         c.hand = c.use = 0;
     }
     if (!e.number_here || !e.stood) return;
+    const BYTE* const o = Call<BYTE*>(kBuildFind, m, e.number_here);
+    OwnerLook(w, c, e, m, o, in);
     if (!c.named) {
-        if (c.number == e.number && !c.again && OwnerName(w, i, e.number)) c.again = true, ++w.again, BuildAgain(b, e, true, in);
+        if (c.number == e.number && !c.again && OwnerName(w, i, e.number)) BuildAgain(b, e, true, in), c.again = !e.number_here, w.again += c.again;
         return;
     }
-    const BYTE* const o = Call<BYTE*>(kBuildFind, m, e.number_here);
     const int entry = o ? Rd<int>(o, 0x244) : 0;
     const LikesNow l = ReadLikes(w, entry, &c.place, true);
-    if (o && !entry) ++w.no_entry;
     const BuildOwner& s = w.his[i];
     c.hand = LikesCut(int64_t{c.hand} + l.hand), c.use = LikesCut(int64_t{c.use} + l.use);
     if (!l.there || s.state != 2 || s.number != e.number) return;
@@ -417,6 +441,21 @@ inline void OpenOwners() {
     if (!w.on || (w.usage.Enable() && w.accounts.Enable() && w.likes.Enable())) return;
     w.likes.Disable(), w.accounts.Disable(), w.usage.Disable(), w.on = false;
 }
+inline void LogOwnerKinds() {
+    const Owners& w = g_owners;
+    int n[64][6] = {};
+    for (int i = 0; i < kBuilds; ++i) {
+        const Build& e = g_builds.his[i];
+        const OwnerCopy& c = w.copy[i];
+        if (e.state != 2 || !e.number_here || !(c.lacks & kLooked) || e.record[0] >= 64) continue;
+        int* const k = n[e.record[0]];
+        ++k[0];
+        for (int b = 0; b < 5; ++b) k[b + 1] += c.lacks >> b & 1;
+    }
+    for (int k = 0; k < 64; ++k)
+        if (n[k][1] || n[k][2] || n[k][3] || n[k][4] || n[k][5])
+            g_log_now("whose the buildings are, kind %X: looked at %d | no name was put on %d, the game has no builder on it %d, the game gives this kind no likes %d, no place for likes %d, not finished for the game %d", k, n[k][0], n[k][1], n[k][2], n[k][3], n[k][4], n[k][5]);
+}
 inline void LogOwners() {
     const Owners& w = g_owners;
     if (!g_log_now || !g_two_pcs) return;
@@ -428,6 +467,7 @@ inline void LogOwners() {
     }
     g_log_now("whose the buildings are%s%s: told him: mine %d, of others %d, not known %d | he told: his %d, of others %d, not known %d | copies here with a name %d (put on %d, made again for it %d; without one: not known in time %d, no account %d, no place for likes %d)",
               w.on ? "" : " (OFF, DIFFERENT CODE)", w.dead || w.hook_dead ? " (OFF AFTER A FAULT)" : "", told[1], told[2], told[0], heard[1], heard[2], heard[0], entries, w.named, w.again, w.nameless, w.no_account, w.no_entry);
+    LogOwnerKinds();
     g_log_now("likes: I gave him %d by button, %d by use, on buildings of others %d (told nobody) | he gave me %d by button, %d by use: lines shown %d, waiting %d, no such line %d | kept from the game's service: records of use %ld | last save: accounts left out %ld, likes left out %ld, could not %ld | refused %ld",
               w.gave_hand, w.gave_use, w.third, w.got_hand, w.got_use, w.shown, waiting, w.no_line, w.not_told, w.accounts_kept, w.likes_kept, w.not_kept, w.refused);
 }

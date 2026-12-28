@@ -323,6 +323,63 @@ static void OwnersRehearsal(BYTE* img) {
     int copies = 0;
     for (int i = 0; i < guest.w.count; ++i) copies += guest.w.all[i] && fabs(Rd<double>(guest.w.all[i], 0x130) - 1120) < 0.001;
     Check(!strcmp(name_of(guest, at_x(guest, 1120, 2)), "Late B") && copies == 1 && go.again == 1, "owners: when the name comes later the building gets it, once");
+    {
+        run(400);
+        const int before = go.no_entry;
+        const auto lacks = [&](double x) {
+            const BYTE* const o = at_x(guest, x, 2);
+            for (int i = 0; o && i < kBuilds; ++i)
+                if (gb.his[i].state == 2 && gb.his[i].number_here == Rd<int>(o, 0x70)) return static_cast<int>(go.copy[i].lacks);
+            return -1;
+        };
+        const bool whole = lacks(1000) == kLooked && lacks(1100) == kLooked && lacks(1120) == kLooked && before == 1;
+        BYTE* const o = at_x(guest, 1010, 2);
+        const int place = Rd<int>(o, 0x244), builder = Rd<int>(o, 0x1E4), none = 0, three = 3;
+        memcpy(o + 0x244, &none, 4), run(900);
+        const bool once = lacks(1010) == (kLooked | kLikesNoPlace) && go.no_entry == before + 1;
+        g_bd_kind_more[kSetLikes] = 0xFF, run(100);
+        const bool never = lacks(1010) == (kLooked | kLikesNever) && lacks(1000) == (kLooked | kLikesNever);
+        g_bd_kind_more[kSetLikes] = 0, memcpy(o + 0x244, &place, 4), memcpy(o + 0x1E4, &none, 4), run(100);
+        const bool nobody = lacks(1010) == (kLooked | kNoBuilder);
+        memcpy(o + 0x1E4, &builder, 4), memcpy(g_bd_kind_more + kSetFinished, &three, 4), run(100);
+        const bool unfinished = lacks(1010) == (kLooked | kNotFinished);
+        static char lines[4000];
+        const auto was = g_log_now;
+        lines[0] = 0, g_log_now = [](const char* f, ...) { const size_t n = strlen(lines); va_list v; va_start(v, f), _vsnprintf_s(lines + n, sizeof(lines) - n, _TRUNCATE, f, v), va_end(v), strcat_s(lines, "\n"); };
+        LogOwnerKinds(), memcpy(g_bd_kind_more + kSetFinished, &none, 4), run(100), g_log_now = was;
+        const bool by_kind = strstr(lines, "kind 3: looked at 4 |") && strstr(lines, "not finished for the game 4") && strstr(lines, "nothing missing any more") && !strstr(lines, "Host_Two") && !strstr(lines, "Porter");
+        if (!by_kind) printf("  owners, by kind:\n%s", lines);
+        if (!whole || !once) printf("  owners: whole %d, once %d, counted before %d, after %d, lacks %X %X %X\n", whole, once, before, go.no_entry, lacks(1000), lacks(1100), lacks(1120));
+        Check(whole && once, "owners: a copy without a place for likes is counted once, not at every look");
+        Check(never && nobody && unfinished && lacks(1010) == kLooked, "owners: what a copy lacks is told apart: the kind gets no likes, no place, no builder, not finished");
+        Check(by_kind, "owners: the log says it by kind, and never a name");
+        BYTE* const slow = online(host, 1140, "psn_333", nullptr);
+        run(500);
+        Build* e = nullptr;
+        for (Build& b : gb.his)
+            if (b.state == 2 && b.number == Rd<uint32_t>(slow, 0x70)) e = &b;
+        const int again = go.again;
+        if (e) e->again = kBuildAgain;
+        at_home(host), Put(OwPlace(Rd<int>(slow, 0x1E4)), 0x28, reinterpret_cast<uint64_t>(OwText("Slow C", 6)));
+        run(200);
+        const bool refused = e && e->number_here && !*name_of(guest, at_x(guest, 1140, 2)) && go.again == again;
+        if (e) e->at -= 61 * g_echo.freq;
+        run(400);
+        Check(refused && !strcmp(name_of(guest, at_x(guest, 1140, 2)), "Slow C") && go.again == again + 1, "owners: when it cannot be made again right then, the name is not given up: it comes later");
+        Build* first = nullptr;
+        for (Build& b : gb.his)
+            if (b.state == 2 && b.number_here == Rd<int>(at_x(guest, 1000, 2), 0x70)) first = &b;
+        bool lost = first != nullptr, back_again = lost;
+        for (int i = 0; first && i < 2; ++i) {
+            BuildIn n = {};
+            n.world = n.tells = n.plays = true, n.now = now;
+            names = false, at_home(guest), first->again = 0, BuildAgain(gb, *first, true, n), run(300);
+            lost = lost && at_x(guest, 1000, 2) && !*name_of(guest, at_x(guest, 1000, 2));
+            names = true, run(400);
+            back_again = back_again && !strcmp(name_of(guest, at_x(guest, 1000, 2)), "Host_Two");
+        }
+        Check(lost && back_again && go.again == again + 3, "owners: a copy that loses its name twice gets it back twice");
+    }
     const int shows = host.shows;
     t = at_x(guest, 1100, 2);
     const bool liked = press(guest, t, 6, false);
