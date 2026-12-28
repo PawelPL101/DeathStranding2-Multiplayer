@@ -90,6 +90,7 @@ struct Lead {
     LONG64 last = 0, skew = 0, best[2] = {}, best_from = 0;
     bool skewed = false;
     double tokens = 0;
+    LONG64 no_pose[kPeople] = {};
     int told = 0, no_model = 0, too_many_joints = 0, least_joints = 0, most_joints = 0, held_back = 0;
     LONG64 poses = 0;
     int now = 0, same = 0, no[static_cast<int>(LeadNo::Count)] = {};
@@ -257,17 +258,21 @@ inline void TellLead(Lead& l, const People& people, const LeadIn& in, double dt)
         const Person& who = people.mine[i];
         LeadPose& e = l.mine[i];
         const double off = who.state == 2 ? sqrt(PersonFar2(who.at, in.him)) : 0;
-        const bool tell = who.state == 2 && who.name && who.kind >> 8 && who.kind >> 8 != 5 && (e.state == 2 ? off < kLeadTold + 10 : off < kLeadTold);
+        const bool tell = who.state == 2 && !(in.theirs && in.theirs[i] == who.id) && who.name && who.kind >> 8 && who.kind >> 8 != 5 && (e.state == 2 ? off < kLeadTold + 10 : off < kLeadTold);
         if (e.state && (!tell || e.id != who.id)) e = {}, l.my_bones[i] = {};
-        due[i] = tell ? e.state == 2 ? static_cast<double>(in.now - e.sent) / f / LeadEvery(off, in.weak) : 100 + 1 / (1 + off) : 0;
+        if (!tell || l.no_pose[i] > in.now) l.no_pose[i] = 0;
+        const bool rests = l.no_pose[i] && in.now - l.no_pose[i] < g_echo.freq / 2;
+        l.no_model += rests;
+        due[i] = tell && !rests ? e.state == 2 ? static_cast<double>(in.now - e.sent) / f / LeadEvery(off, in.weak) : 100 + 1 / (1 + off) : 0;
     }
     if (in.waiting > 40) ++l.held_back;
     while (in.waiting <= 40 && l.tokens >= 1) {
         int next = 0;
         for (int i = 1; i < kPeople; ++i) next = due[i] > due[next] ? i : next;
         if (due[next] < 0.95) break;
-        due[next] = 0, l.tokens -= 1;
-        if (!TellOne(l, next, people.mine[next], in.now)) l.mine[next] = {}, l.my_bones[next] = {};
+        due[next] = 0;
+        if (TellOne(l, next, people.mine[next], in.now)) l.tokens -= 1, l.no_pose[next] = 0;
+        else l.mine[next] = {}, l.my_bones[next] = {}, l.no_pose[next] = in.now;
     }
     for (const LeadPose& e : l.mine) l.told += e.state == 2;
 }
@@ -442,6 +447,7 @@ inline void FollowLead(Lead& l, const People& people, const LeadIn& in, double d
         if (!here || his_how != CalledSo::One) { ++l.no[static_cast<int>(LeadNo::NoPartner)]; continue; }
         ++l.same;
         const int at_mine = static_cast<int>(here - people.mine);
+        if (!Theirs(in, at_mine, here->id)) continue;
         Led& d = l.led[at_mine];
         if (d.id != here->id || d.there != i) {
             LeadFree(l, d, LeadNo::Gone, false, in.now);
@@ -579,7 +585,9 @@ inline LeadIn LeadInNow(bool world) {
     LeadIn in = {};
     in.calm = world && line.world && g_echo.sam_entity && !(g_echo.s.bits0 & kLeaveBits);
     in.world = in.calm && g_two_pcs && g_leave.phase == LeavePhase::Idle && line.open, in.now = Clock();
-    in.tells = !line.guest && !g_guest_elsewhere, in.follows = !OwnsPeople();
+    in.tells = in.follows = in.world && !g_guest_elsewhere;
+    if (g_puppets.dead) in.tells = !line.guest && in.tells, in.follows = !OwnsPeople();
+    else in.theirs = g_puppets.theirs;
     if (g_two_pcs && g_pair.open) {
         AcquireSRWLockShared(&g_pair.wire.lock);
         if (const Line* n = g_net.play) in.weak = ToMicro(Now()) < n->weak_until, in.waiting = static_cast<int>(n->courier.next - n->courier.oldest);
@@ -650,7 +658,7 @@ inline void LogLead() {
     const double s = l.logged ? static_cast<double>(now - l.logged) / static_cast<double>(g_echo.freq) : 0;
     const double kb = s > 0 && bits >= l.logged_bits ? static_cast<double>(bits - l.logged_bits) / 8192 / s : 0;
     l.logged = now, l.logged_bits = bits;
-    if (!OwnsPeople()) {
+    if (!OwnsPeople() || l.most) {
         const auto no = [&](LeadNo w) { return l.no[static_cast<int>(w)]; };
         const auto freed = [&](LeadNo w) { return l.freed[static_cast<int>(w)]; };
         g_log_now("people led%s%s: %d now (most %d) of %d told that are here too | from the host's place %.2f m on average, %.2f at most | the game moved one of them against it %lld of %lld times (%.2f m at most) | "
@@ -664,7 +672,8 @@ inline void LogLead() {
                   "left out: steps of their feet %lld, of their heads %lld; poses shown %lld | who lies was laid where he lies there %d",
                   freed(LeadNo::NoNews), freed(LeadNo::NoPartner), freed(LeadNo::Far), freed(LeadNo::MineDown), freed(LeadNo::Scene), freed(LeadNo::Riding), freed(LeadNo::HisRides), freed(LeadNo::Held), freed(LeadNo::Aside),
                   freed(LeadNo::Joints), freed(LeadNo::Gone) + freed(LeadNo::NoParts), freed(LeadNo::Taken), freed(LeadNo::End), l.mover_out, l.brain_out, l.shown, l.fallen_placed);
-    } else {
+    }
+    if (OwnsPeople() || l.poses) {
         g_log_now("people led by this PC%s%s: told %d, poses %lld, %.1f KB/s | joints %d to %d, no pose %d, too many joints %d, held back for the line %d", off, l.dead ? " (OFF AFTER A FAULT)" : "", l.told, l.poses, kb, l.least_joints,
                   l.most_joints, l.no_model, l.too_many_joints, l.held_back);
     }

@@ -2,6 +2,7 @@
 
 namespace ds2coop {
 
+inline void LogFarSight();
 constexpr uint32_t kBulletHits = 0x1FBAA70;
 constexpr uint32_t kBulletTrail = 0x1FB8040;
 
@@ -98,6 +99,9 @@ inline void LogHits() {
     LogThrown();
     LogStrikes();
     LogMounted();
+    LogLadders();
+    LogUnheld();
+    LogFarSight();
     LogGear();
     LogLines();
     if (g_log_now) g_log_now("bullets%s: hits noted %ld (%ld of them shown by nothing in my own game: too far from my camera, or ground that has no effect), trails %ld | wheels: noted %ld | blows: noted %ld | tire marks%s: mine noted %ld, his drawn %d", !g_hits_of.on ? " OFF (BYTES DIFFER)" : g_hits_of.dead ? " OFF AFTER A FAULT" : "", g_steps.shots, g_steps.far_shots, g_hits_of.trails, g_steps.wheels, g_steps.blows,
@@ -106,6 +110,7 @@ inline void LogHits() {
 inline bool PrepareHits(NearPage& page) {
     BYTE* b = g_echo.base;
     if (!PrepareThrown(page) || !PrepareShots(page) || !PrepareStrikes(page)) return false;
+    PrepareLadders();
     if (!PrepareMounted(page)) return false;
     const BYTE hits[] = {0x48, 0x8B, 0xC4, 0x57, 0x48, 0x81, 0xEC, 0xD0, 0x00, 0x00, 0x00, 0x80, 0xB9, 0x9C, 0x01, 0x00};
     const BYTE trail[] = {0x40, 0x53, 0x56, 0x57, 0x48, 0x81, 0xEC, 0x80, 0x01, 0x00, 0x00, 0x48, 0x8B, 0x05};

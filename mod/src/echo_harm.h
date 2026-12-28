@@ -61,7 +61,7 @@ struct HarmState {
     int sent = 0, gathered = 0, no_name = 0, twice = 0, not_near = 0, not_across = 0, no_damage = 0, no_room = 0;
     volatile LONG other_kind[4] = {};
     volatile LONG refused = 0, given = 0, downed = 0, given_dead = 0;
-    int got = 0, not_now = 0, missing = 0, his_twice = 0, other_spot = 0, wrong_kind = 0, unknown = 0, too_much = 0, too_far = 0, late = 0, crowded = 0, lost = 0;
+    int to_owner = 0, got = 0, not_now = 0, missing = 0, his_twice = 0, other_spot = 0, wrong_kind = 0, unknown = 0, too_much = 0, too_far = 0, late = 0, crowded = 0, lost = 0;
     float highest = 0;
     uint32_t highest_attack = 0, last_much = 0;
     int asked = 0, skipping = 0, late_by[kLateWhys] = {};
@@ -379,6 +379,8 @@ inline void TakeHarm(HarmState& h, const Person* people, Harm& e, LONG64 now) {
     if (how == CalledSo::OtherSpot) return void(++h.other_spot);
     if (how == CalledSo::OtherKind) return void(++h.wrong_kind);
     if (!p) return void(++h.missing);
+    if (OtherOwns(p->id))
+        if (const BYTE* const body = PuppetBody(p->id); body && Rd<uint64_t>(body, 0x98) >> 9 & 1) return void(++h.to_owner);
     const BYTE* const table = Global(kWeaponSettings);
     const BYTE* const attack = table ? Call<const BYTE*>(kAttackOf, nullptr, e.attack) : nullptr;
     if (!attack) return void(++h.unknown);
@@ -543,8 +545,8 @@ inline void LogHarm() {
               h.on ? "" : " (OFF)", h.dead ? " (OFF AFTER A FAULT)" : "", h.running ? "" : " (not now)", h.seen, h.sent, h.gathered, h.was_dead, h.lasting, h.not_across, h.no_damage, h.not_near, h.no_name,
               h.twice, h.full, h.no_room, h.others, h.copys, h.kinds, h.other_kind[0], h.other_kind[1], h.other_kind[2], h.other_kind[3]);
     g_log_now("harm, his hits: got %d, given %ld, went down by them %ld | not given: not now %d, not found %d, other spot %d, name twice %d, other kind %d, no such attack %d, too much %d (attack %X), too far %d, "
-              "already dead %ld, waited too long %d, no room %d, lost %d, refused %ld | highest against the table %.2f (attack %X)",
-              h.got, h.given, h.downed, h.not_now, h.missing, h.other_spot, h.his_twice, h.wrong_kind, h.unknown, h.too_much, h.last_much, h.too_far, h.given_dead, h.late, h.crowded, h.lost, h.refused,
+              "already dead %ld, asleep here and left to his owner %d, waited too long %d, no room %d, lost %d, refused %ld | highest against the table %.2f (attack %X)",
+              h.got, h.given, h.downed, h.not_now, h.missing, h.other_spot, h.his_twice, h.wrong_kind, h.unknown, h.too_much, h.last_much, h.too_far, h.given_dead, h.to_owner, h.late, h.crowded, h.lost, h.refused,
               h.highest, h.highest_attack);
     g_log_now("harm, how his hits came in%s: people asked to step for it %d (left out by the game until then %d) | longest wait of a given one %ld ms | too late because gone %d, asleep %d, held %d, still left out %d, other %d "
               "(the last: bits %llX, %.0f m from my camera, %.0f m from me) | they remember him%s: %ld, not such a hit %ld, no direction %ld",

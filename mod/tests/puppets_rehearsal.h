@@ -92,7 +92,7 @@ static void PuppetsRehearsal(BYTE* img) {
           "together: list 21 opens although 19 and 20 are not built in, and those are lists of nothing");
 
     LONG64 now = 3000 * g_echo.freq;
-    bool open = true, sound = true, world = true, sees = true, leads = true, apart = true;
+    bool open = true, sound = true, world = true, sees = true, leads = true, apart = true, owners = false;
     double host_x = 1000, guest_x = 1050, cam_x = 1045;
     const auto one = [&](PuWorld& w, People& p, Puppets& u, double me, double him, bool host_side) {
         g_pu = &w, PlUse(w);
@@ -102,6 +102,7 @@ static void PuppetsRehearsal(BYTE* img) {
         PuppetIn q = {};
         q.world = world && open, q.tells = host_side && leads, q.follows = !host_side && leads, q.sees = sees, q.now = now;
         memcpy(q.me, n.me, 24), memcpy(q.him, n.him, 24), q.cam[0] = cam_x, q.cam[1] = 50;
+        if (owners) q.tells = q.follows = leads, q.decides = host_side, q.theirs = u.theirs;
         const int hits = g_pus.hits;
         PuppetsStep(u, p, q);
         apart = apart && g_pus.hits == hits;
@@ -228,6 +229,90 @@ static void PuppetsRehearsal(BYTE* img) {
     Check(!left && sound, "together: outside the world nobody is told, and what was told is taken back");
     world = true;
 
+    {
+        const auto mine_at = [](const People& p, uint32_t n) { for (int i = 0; i < kPeople; ++i) if (p.mine[i].state == 2 && p.mine[i].name == 0x100 + n) return i; return -1; };
+        const auto host_has = [&](uint32_t n) { const int i = mine_at(hp, n); return i >= 0 && hu.theirs[i] != hp.mine[i].id; };
+        const auto guest_has = [&](uint32_t n) { const int i = mine_at(gp, n); return i >= 0 && gu.theirs[i] != gp.mine[i].id; };
+        int two = 0, none = 0, most_two = 0, most_none = 0;
+        const auto watch = [&](double seconds) {
+            for (int s = 0; s < static_cast<int>(seconds * 60); ++s) {
+                run(1.01 / 60);
+                const bool a = host_has(1), b = guest_has(1), both = mine_at(hp, 1) >= 0 && mine_at(gp, 1) >= 0;
+                two = both && a && b ? two + 1 : 0, none = both && !a && !b ? none + 1 : 0;
+                most_two = two > most_two ? two : most_two, most_none = none > most_none ? none : most_none;
+            }
+        };
+        const auto sleeps = [](PuWorld& w, int i, bool yes) { Put(w.body[i], 0x98, yes ? 1ull << 9 : 0); };
+        start(), owners = true, host_x = 1000, guest_x = 1050, cam_x = 1045, g_pus.falls = true;
+        const int ha1 = PuAdd(host, 1, 1040, 5, 1), hb1 = PuAdd(host, 2, 1044, 5, 2), gb1 = PuAdd(guest, 2, 1044, 5, 8), ga1 = PuAdd(guest, 1, 1040, 5, 9);
+        watch(15);
+        Check(host_has(1) && host_has(2) && !guest_has(1) && !guest_has(2) && !hu.gave, "one owner: near both of us everybody stays with the host, as before");
+        host_x = 965, watch(15);
+        const bool between = host_has(1) && !hu.gave;
+        host_x = 900, watch(1);
+        const bool not_at_once = host_has(1);
+        watch(3);
+        Check(between && not_at_once && guest_has(1) && guest_has(2) && !host_has(1) && hu.gave == 2 && gu.given == 2, "one owner: once the host is far and the guest is there, they are the guest's, after two seconds");
+        state(guest, ga1, 4), g_pus.hits = 0, watch(8);
+        Check(Rd<int>(host.low[ha1], 0x2D8) == 4 && Rd<int>(guest.low[ga1], 0x2D8) == 4 && g_pus.hits == 1 && hu.fell == 1, "one owner: whom the guest knocks out lies there on the host's PC too");
+        state(host, hb1, 4), watch(8);
+        Check(Rd<int>(guest.low[gb1], 0x2D8) == 1, "one owner: and what is only so on the host's PC does not touch somebody the guest owns");
+        state(host, hb1, 1);
+        state(host, ha1, 1), g_pus.falls = false, watch(2), host_x = 1010, watch(8);
+        const bool waits = guest_has(1) && !guest_has(2) && host_has(2);
+        g_pus.falls = true, watch(1), state(host, ha1, 4), watch(4);
+        Check(waits && host_has(1) && !guest_has(1) && hu.took == 2 && Rd<int>(guest.low[ga1], 0x2D8) == 4, "one owner: the host takes them back when he comes, but nobody stands up again by that");
+        start(), owners = true, host_x = 1000, guest_x = 1050, g_pus.falls = true;
+        const int hs = PuAdd(host, 1, 1066, 5, 1), gs = PuAdd(guest, 1, 1066, 5, 9);
+        sleeps(host, hs, true), watch(5);
+        const bool gets = guest_has(1) && !host_has(1) && hu.gave_asleep == 1;
+        state(guest, gs, 4), g_pus.hits = 0, watch(6);
+        const bool not_hit = !g_pus.hits && Rd<int>(host.low[hs], 0x2D8) == 1;
+        sleeps(host, hs, false), host_x = 1050, watch(8);
+        Check(gets && not_hit && g_pus.hits == 1 && Rd<int>(host.low[hs], 0x2D8) == 4 && Rd<int>(guest.low[gs], 0x2D8) == 4, "one owner: who sleeps at the host's is the guest's, and lies there when the host comes and he wakes");
+        watch(10);
+        Check(host_has(1) && !guest_has(1), "one owner: then he is the host's again");
+        for (int way_to = 0; way_to < 2; ++way_to) {
+            start(), owners = true, host_x = way_to ? 400 : 900, guest_x = 1050, g_pus.falls = true;
+            const int hl1 = PuAdd(host, 1, 1040, 5, 1), hl2 = PuAdd(host, 2, 1044, 5, 2), gl1 = PuAdd(guest, 1, 1040, 5, 9);
+            PuAdd(guest, 2, 1044, 5, 8), sleeps(host, hl1, true), watch(5);
+            state(guest, gl1, 4), watch(3), guest_x = 1500, watch(3), g_pus.hits = 0;
+            const bool still_up = Rd<int>(host.low[hl1], 0x2D8) == 1;
+            host_x = 1000, sleeps(host, hl1, false), watch(6);
+            const bool lies = Rd<int>(host.low[hl1], 0x2D8) == 4 && Rd<int>(host.low[hl2], 0x2D8) == 1 && g_pus.hits == 1 && hu.fell_later == 1;
+            state(host, hl1, 1), watch(10);
+            Check(still_up && lies && Rd<int>(host.low[hl1], 0x2D8) == 1 && g_pus.hits == 1,
+                  way_to ? "one owner: also when the host was too far away to have him at all" : "one owner: whom the guest knocked out before he left lies there when the host comes, and is left to wake up after that");
+        }
+        start(), owners = true, host_x = 900, guest_x = 1050, g_pus.falls = true;
+        const int ho = PuAdd(host, 1, 1040, 5, 1), go = PuAdd(guest, 1, 1040, 5, 9);
+        sleeps(host, ho, true), watch(5), state(guest, go, 4), watch(3), guest_x = 1500, watch(2), now += g_echo.freq * 301, watch(1), host_x = 1000, sleeps(host, ho, false), g_pus.hits = 0, watch(6);
+        Check(!g_pus.hits && Rd<int>(host.low[ho], 0x2D8) == 1, "one owner: after five minutes it is forgotten");
+        start(), owners = true, host_x = 1000, guest_x = 1050, PuAdd(host, 1, 1040, 5, 1), PuAdd(guest, 1, 1040, 5, 9), watch(3);
+        for (int i = 0; i < 60; ++i) host_x = i % 2 ? 955 : 985, watch(1);
+        const int edge = hu.gave + hu.took;
+        for (int i = 0; i < 60; ++i) host_x = i % 2 ? 900 : 1000, watch(3);
+        Check(!edge && hu.gave + hu.took <= 19, "one owner: on the edge nobody goes to and fro, and never sooner than after ten seconds");
+        start(), owners = true, host_x = 900, guest_x = 1050;
+        const int hc = PuAdd(host, 1, 1040, 5, 1);
+        PuAdd(guest, 1, 1040, 5, 9), PuAdd(host, 2, 1040, 5, 2), PuAdd(guest, 2, 1040, 5, 8), PuAdd(guest, 2, 1041, 5, 7), PuAdd(host, 3, 1040, 4, 3), PuAdd(guest, 3, 1040, 4, 6);
+        host.low[hc][0x68] = 4, watch(12);
+        const bool given = hu.gave == 1 && !hu.waited && guest_has(1) && !guest_has(2) && !guest_has(3);
+        host_x = 1010, watch(12);
+        const bool in_scene = !hu.took && hu.waited == 1 && hu.busy_here == 1 && hu.busy_bits == 4 && guest_has(1);
+        host.low[hc][0x68] = 0, watch(3);
+        Check(given, "one owner: somebody who is busy is given all the same (16 of 21 were not in build 59); a name that is there twice or a boss's warrior never is");
+        Check(in_scene && hu.took == 1 && host_has(1) && !guest_has(1), "one owner: but he is not taken back in a scene");
+        open = false, run(1);
+        int kept_ones = 0;
+        for (int i = 0; i < kPeople; ++i) kept_ones += hu.theirs[i] != 0 || hu.owned[i].given;
+        Check(!kept_ones, "one owner: when the line ends everybody is his own PC's again");
+        open = true;
+        printf("      one owner: both had him for %.2f s at most, neither for %.2f s\n", most_two / 60.0, most_none / 60.0);
+        Check(most_two < 60 && most_none < 60, "one owner: two owners or none only for as long as the news take, less than a second with one packet in four lost");
+        owners = false, host_x = 1000, guest_x = 1050, cam_x = 1045, g_pus.falls = true;
+    }
+
     start();
     for (int i = 0; i < 20; ++i) PuAdd(host, i, 990 + i, 5, i + 1), PuAdd(guest, i, 990 + i, 5, i + 1);
     run(3);
@@ -252,7 +337,7 @@ static void PuppetsRehearsal(BYTE* img) {
     const bool good = GoodPuppet(p);
     int through = 0;
     const auto bad = [&](auto change) { Puppet y = p; change(y), through += GoodPuppet(y); };
-    bad([](Puppet& y) { y.at[0] = NAN; }), bad([](Puppet& y) { y.at[2] = 2e5f; }), bad([](Puppet& y) { y.life = 4; });
+    bad([](Puppet& y) { y.at[0] = NAN; }), bad([](Puppet& y) { y.at[2] = 2e5f; }), bad([](Puppet& y) { y.life = 4; }), bad([](Puppet& y) { y.marks = 8; });
     Check(good && !through, "together: a place or state that makes no sense is refused");
 
     SkyIn l = {};

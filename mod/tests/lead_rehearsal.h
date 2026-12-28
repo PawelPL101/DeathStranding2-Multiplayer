@@ -251,7 +251,7 @@ static void LeadRehearsal(BYTE* img) {
 
     const LONG64 f = g_echo.freq, ahead = 777 * f;
     LONG64 now = 5000 * f, host_stood = 0;
-    bool open = true, sound = true, world = true, leads = true, host_runs = true, calm = true;
+    bool open = true, sound = true, world = true, leads = true, host_runs = true, calm = true, owners = false;
     double guest_x = 1040;
     int pasts = 0;
     memset(static_cast<void*>(g_ld_air), 0, sizeof(g_ld_air));
@@ -280,6 +280,7 @@ static void LeadRehearsal(BYTE* img) {
         q.world = world && open, q.tells = host_side && leads, q.follows = !host_side && leads, q.sees = true, q.now = mine, q.calm = calm;
         memcpy(q.me, n.me, 24), memcpy(q.him, n.him, 24), q.cam[0] = me - 5, q.cam[1] = 50;
         q.me[2] = q.him[2] = q.cam[2] = 10;
+        if (owners) q.tells = q.follows = leads, q.decides = !host_side, q.theirs = u.theirs;
         PuppetsStep(u, p, q);
         for (int i = 0; !host_side && i < w.count; ++i) SleepHere(w.damage[i]);
         if (!host_side) gl.ticked = Now();
@@ -588,8 +589,8 @@ static void LeadRehearsal(BYTE* img) {
         g_echo.s.bits0 = 1ll << 3, none_of_it += !LeadInNow(true).world && !LeadInNow(true).calm, set();
         line.state = LineState::Calling, none_of_it += !LeadInNow(true).world, set();
         g_guest_elsewhere = 1, none_of_it += !LeadInNow(true).follows, set();
-        g_pair.wire.pair.role = PairRole::Host, none_of_it += !LeadInNow(true).follows && LeadInNow(true).tells, set();
-        Check(tidy && on.world && on.follows && !on.tells && none_of_it == 5, "led: after a fault all are set down by the game's own function; nothing is led while Disconnect saves, in a scene, without a line, or by a guest who is elsewhere");
+        g_pair.wire.pair.role = PairRole::Host, none_of_it += LeadInNow(true).follows && LeadInNow(true).tells, set();
+        Check(tidy && on.world && on.follows && on.tells && on.theirs && none_of_it == 5, "led: after a fault all are set down by the game's own function; nothing is led while Disconnect saves, in a scene, without a line, or by a guest who is elsewhere");
         gl.dead = 0;
         static char text[8][1400];
         static int lines;
@@ -602,10 +603,10 @@ static void LeadRehearsal(BYTE* img) {
         gl.apart = {}, gl.most = 12, gl.apart.Add(0.5), gl.fought = 123456789, gl.writes = 1234567890, gl.brain_out = gl.mover_out = gl.shown = 12345678901;
         LogLead(), g_pair.wire.pair.role = PairRole::Host, LogLead(), set();
         size_t longest = 0;
-        for (int i = 0; i < 4; ++i) longest = strlen(text[i]) > longest ? strlen(text[i]) : longest;
-        for (int i = 0; i < 4; ++i) printf("      led: log: %s\n", text[i]);
+        for (int i = 0; i < 7; ++i) longest = strlen(text[i]) > longest ? strlen(text[i]) : longest;
+        for (int i = 0; i < 7; ++i) printf("      led: log: %s\n", text[i]);
         g_log_now = kept_log;
-        Check(lines == 4 && longest < 1000 && strstr(text[0], "0.50 m on average") && strstr(text[0], "123456789 of 1234567890") && strstr(text[3], "by this PC"), "led: the log says how many, how far apart and how often the game fought, in lines that fit");
+        Check(lines == 7 && longest < 1000 && strstr(text[0], "0.50 m on average") && strstr(text[0], "123456789 of 1234567890") && strstr(text[6], "by this PC"), "led: the log says how many, how far apart and how often the game fought, in lines that fit");
         world = open = leads = calm = true, camp(4), run(4);
         const int led_before = gl.now;
         g_two_pcs = false, LeadStep(true), set();
@@ -613,6 +614,57 @@ static void LeadRehearsal(BYTE* img) {
         g_net.play = kept_play, g_pair.open = kept_open, g_pair.seen = kept_seen, g_pair.wire.pair.role = kept_role, g_two_pcs = kept_two, g_leave.phase = kept_phase, g_echo.s.bits0 = kept_bits;
         g_echo.sam_entity = kept_sam, g_echo.sam_model = kept_model, SetGlobal(kPlayerList, Rd<void*>(kept_list, 0));
     }
+    camp(12), run(3);
+    {
+        LeadIn q = {};
+        q.world = q.tells = q.calm = true, q.him[0] = 1010, q.him[1] = 40;
+        g_ld = &host, PlUse(host);
+        int index_was[5];
+        for (int i = 0; i < 5; ++i) { BYTE* const m = ModelOf(PuppetBody(PlId(host, h[i]))); index_was[i] = Rd<int>(m, 0x230), Put4(m, 0x230, 7); }
+        for (int i = 0; i < 60; ++i) now += f / 60, q.now = now - host_stood, LeadStep(hl, hp, q);
+        const LONG64 told = hl.poses;
+        for (int i = 0; i < 60; ++i) now += f / 60, q.now = now - host_stood, LeadStep(hl, hp, q);
+        const bool others = hl.told == 7 && hl.no_model == 5 && hl.poses - told > 50;
+        for (int i = 0; i < 5; ++i) Put4(ModelOf(PuppetBody(PlId(host, h[i]))), 0x230, index_was[i]);
+        for (int i = 0; i < 60; ++i) now += f / 60, q.now = now - host_stood, LeadStep(hl, hp, q);
+        Check(others && hl.told == 12 && !hl.no_model, "led: five near him without a pose do not keep the others from being told, and are told themselves once they have one");
+    }
+    camp(3), owners = true, guest_x = 1102, lost_in = 50;
+    for (int i = 0; i < 3; ++i) {
+        PutD(host.body[h[i]], 0xF0, 20), PutD(guest.body[g[i]], 0xF0, 20), PutD(guest.body[g[i]], 0xE8, x_of(host, h[i]) + 1);
+        host.plan[h[i]] = guest.plan[g[i]] = true, host.goal[h[i]][0] = guest.goal[g[i]][0] = x_of(host, h[i]), host.goal[h[i]][1] = guest.goal[g[i]][1] = 500;
+    }
+    run(1.5);
+    const bool his_first = !gl.now;
+    run(12);
+    const int follows = gl.now, told_by_owner = hl.told, told_by_host = gl.told;
+    seen = {}, run(10);
+    printf("      led: the host follows %d of the guest's: place %.3f, joints %.1f, step %.3f; told by the guest %d, by the host %d\n", follows, seen.place, seen.angle, seen.jump, told_by_owner, told_by_host);
+    Check(his_first && follows == 3 && told_by_owner == 3 && !told_by_host && gu.given == 3 && seen.led > 100 && seen.place < 0.2, "led: the host follows the people the guest owns, and only their owner tells of them");
+    int both_led = 0, hops = 0;
+    double last_x[3];
+    for (int i = 0; i < 3; ++i) last_x[i] = x_of(guest, g[i]);
+    double nearest[3] = {1e9, 1e9, 1e9};
+    guest_x = 1050;
+    for (int s = 0; s < 15 * 60; ++s) {
+        run(1.01 / 60);
+        for (int i = 0; i < 3; ++i) {
+            bool there = false;
+            for (const Led& d : hl.led) there = there || (d.led && d.id == PlId(host, h[i]));
+            const double metres = hypot(x_of(guest, g[i]) - guest_x, Rd<double>(guest.body[g[i]], 0xF0) - 50);
+            nearest[i] = metres < nearest[i] ? metres : nearest[i];
+            both_led += there && Leads(PlId(guest, g[i])), hops += fabs(x_of(guest, g[i]) - last_x[i]) > 1, last_x[i] = x_of(guest, g[i]);
+        }
+    }
+    int came_near = 0;
+    for (double n : nearest) came_near += n < kOwnBack;
+    printf("      led: nearest to the host: %.0f, %.0f and %.0f m\n", nearest[0], nearest[1], nearest[2]);
+    printf("      led: handed back: %d led there, %d here, steps with both led %d, jumps %d\n", hl.now, gl.now, both_led, hops);
+    Check(came_near >= 2 && hl.now == came_near && gl.now == 3 - came_near && gu.given == 3 - came_near && both_led <= 3 * 30 && !hops, "led: handed back are those the host comes near to, and no others: then the guest follows, and nobody jumps by it");
+    open = false, run(0.2);
+    Check(!hl.now && !gl.now, "led: when the line ends both let go of everybody");
+    owners = false;
+
     Check(sound && !gl.refused, "led: nothing of all this was refused or came over wrong");
 
     CloseLead(), g_want_apart = apart_was;
