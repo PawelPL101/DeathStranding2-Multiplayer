@@ -4,6 +4,7 @@ namespace ds2coop {
 
 constexpr uint32_t kWearLose = 0x128A5F0;
 constexpr uint32_t kWearRemove = 0x127F5F0;
+constexpr uint32_t kWearGone = 0x127EE70;
 constexpr uint32_t kWearGive = 0x128D010;
 constexpr uint32_t kWearSum = 0x128DA60;
 constexpr uint32_t kWearLevel = 0x128DFA0;
@@ -30,9 +31,9 @@ struct WearDone { uint32_t number, run; float life; int given[6]; };
 struct Wears {
     BuildWear mine[kBuilds * 2] = {}, his[kBuilds * 2] = {};
     WearDone done[kBuilds] = {};
-    Detour wear, remove;
+    Detour wear, remove, gone;
     bool on = false;
-    volatile LONG dead = 0, hook_dead = 0, refused = 0, no_weather = 0, not_taken = 0;
+    volatile LONG dead = 0, hook_dead = 0, refused = 0, no_weather = 0, not_taken = 0, unsaid = 0;
     unsigned turn = 0;
     uint32_t runs = 0;
     int asked = 0, repaired = 0, hit = 0, put_in = 0, set = 0, filled = 0, levels = 0;
@@ -198,10 +199,26 @@ inline void BuildDownHook(BYTE* o, BYTE reason, BYTE animation, BYTE log) {
     }
     if (!kept) reinterpret_cast<void (*)(BYTE*, BYTE, BYTE, BYTE)>(g_wears.remove.call_original)(o, reason, animation, log);
 }
+inline bool GoesQuietly(const Builds& b, const BYTE* o) {
+    const int number = o && o[0x30] == 2 ? Rd<int>(o, 0x70) : 0;
+    if (!number) return false;
+    for (const BuildGone& g : b.gone)
+        if (g.number == number && g.tries) return true;
+    return StandingGoes(number);
+}
+inline void BuildGoneHook(BYTE* o, BYTE reason, BYTE animation, BYTE log) {
+    __try {
+        if (log && !g_wears.hook_dead && GoesQuietly(g_builds, o)) log = 0, InterlockedIncrement(&g_wears.unsaid);
+    } __except (FeatureFault(GetExceptionInformation(), &g_wears.hook_dead, "a building goes")) {
+    }
+    reinterpret_cast<void (*)(BYTE*, BYTE, BYTE, BYTE)>(g_wears.gone.call_original)(o, reason, animation, log);
+}
 inline void PrepareWear(NearPage& page) {
     static const struct { uint32_t at; BYTE n, bytes[16]; } known[] = {
         {0x128A5F0, 16, {0x48, 0x8B, 0xC4, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x48, 0x8D, 0x68}},
         {0x127F5F0, 16, {0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0x41, 0x38, 0x48, 0x89, 0x6C, 0x24, 0x48, 0x48}},
+        {0x127EE70, 16, {0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57}},
+        {0x127F0D2, 5, {0x80, 0x7C, 0x24, 0x48, 0x00}},
         {0x128D010, 16, {0x48, 0x8B, 0xC4, 0x53, 0x57, 0x48, 0x81, 0xEC, 0x88, 0x01, 0x00, 0x00, 0x48, 0x89, 0x70, 0xE8}},
         {0x128D051, 6, {0x01, 0x87, 0x80, 0x02, 0x00, 0x00}},
         {0x128D0A9, 3, {0x45, 0x84, 0xFF}},
@@ -217,19 +234,20 @@ inline void PrepareWear(NearPage& page) {
     for (const auto& k : known)
         if (memcmp(g_echo.base + k.at, k.bytes, k.n)) return;
     const size_t used = page.used;
-    w.on = w.wear.Prepare(page, g_echo.base + kWearLose, reinterpret_cast<const void*>(&BuildLoseHook), 13) && w.remove.Prepare(page, g_echo.base + kWearRemove, reinterpret_cast<const void*>(&BuildDownHook), 6);
-    if (!w.on) page.used = used, w.wear = {}, w.remove = {};
+    w.on = w.wear.Prepare(page, g_echo.base + kWearLose, reinterpret_cast<const void*>(&BuildLoseHook), 13) && w.remove.Prepare(page, g_echo.base + kWearRemove, reinterpret_cast<const void*>(&BuildDownHook), 6) &&
+           w.gone.Prepare(page, g_echo.base + kWearGone, reinterpret_cast<const void*>(&BuildGoneHook), 8);
+    if (!w.on) page.used = used, w.wear = {}, w.remove = {}, w.gone = {};
 }
 inline void OpenWear() {
     Wears& w = g_wears;
-    if (!w.on || (w.wear.Enable() && w.remove.Enable())) return;
-    w.remove.Disable(), w.wear.Disable(), w.on = false;
+    if (!w.on || (w.wear.Enable() && w.remove.Enable() && w.gone.Enable())) return;
+    w.gone.Disable(), w.remove.Disable(), w.wear.Disable(), w.on = false;
 }
 inline void LogWear() {
     const Wears& w = g_wears;
     if (g_log_now)
-        g_log_now("buildings 2%s%s: I did to his %d | done to mine for him: repaired %d, hit %d, materials %d | his copies here: strength set %d, materials set %d, not taken down %ld, weather kept off %ld (times the game asked, not changes) | levels worked out %d, refused %ld",
-                  w.on ? "" : " (OFF, DIFFERENT CODE)", w.dead || w.hook_dead ? " (OFF AFTER A FAULT)" : "", w.asked, w.repaired, w.hit, w.put_in, w.set, w.filled, w.not_taken, w.no_weather, w.levels, w.refused);
+        g_log_now("buildings 2%s%s: I did to his %d | done to mine for him: repaired %d, hit %d, materials %d | his copies here: strength set %d, materials set %d, not taken down %ld, went without a word %ld, weather kept off %ld (times the game asked, not changes) | levels worked out %d, refused %ld",
+                  w.on ? "" : " (OFF, DIFFERENT CODE)", w.dead || w.hook_dead ? " (OFF AFTER A FAULT)" : "", w.asked, w.repaired, w.hit, w.put_in, w.set, w.filled, w.not_taken, w.unsaid, w.no_weather, w.levels, w.refused);
 }
 
 }

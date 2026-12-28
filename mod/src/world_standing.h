@@ -241,6 +241,11 @@ inline void StandingLeft(int number) {
         if (s.left[i] == number) return;
     s.lefts < kLefts ? (void)(s.left[s.lefts++] = number) : (void)++s.lost;
 }
+inline bool StandingGoes(int number) {
+    for (int i = 0; i < g_standing.lefts; ++i)
+        if (g_standing.left[i] == number) return true;
+    return false;
+}
 inline void StandingWaits(Builds& b, BYTE* m, LONG64 now) {
     Standing& s = g_standing;
     if (s.worlds != b.worlds) s.worlds = b.worlds, s.lefts = 0, s.near_looked = 0;

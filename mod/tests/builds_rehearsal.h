@@ -19,6 +19,8 @@ static void WrLose(BYTE* o, float change, BYTE reason) {
 static int g_wr_told = 0;
 static void WrTell(BYTE*, BYTE*, BYTE* message, uint64_t) { ++g_wr_told, g_wr_odd += Rd<uint32_t>(message, 0x10) != 0x2CEEB92D && Rd<uint32_t>(message, 0x10) != 0x1D11460B; }
 static void WrDown(BYTE* o, BYTE, BYTE, BYTE) { BdRemove(Rd<int>(o, 0x70)); }
+static int g_wr_goes = 0, g_wr_says = 0, g_wr_how = 0;
+static void WrGoes(BYTE*, BYTE reason, BYTE animation, BYTE log) { ++g_wr_goes, g_wr_says += log, g_wr_how = reason * 10 + animation; }
 static BYTE* WrNeeds(void*, int level, BYTE, BYTE) {
     static BYTE list[2][16], need[2][0x20];
     const int one = 1;
@@ -49,17 +51,17 @@ static void BuildsRehearsal(BYTE* img) {
     Check(g_wears.on, "wear: the game's code is as it was read");
     {
         static NearPage page;
-        Detour keep[2] = {g_wears.wear, g_wears.remove};
+        Detour keep[3] = {g_wears.wear, g_wears.remove, g_wears.gone};
         bool off = page.Allocate(img, 0x1000);
-        g_wears.wear.Disable(), g_wears.remove.Disable();
+        g_wears.wear.Disable(), g_wears.remove.Disable(), g_wears.gone.Disable();
         PrepareWear(page), off = off && g_wears.on;
-        for (uint32_t at : {0x128A5F5u, 0x127F5F8u, 0x128D053u, 0x128D0AAu, 0x128DA66u, 0x128DFA7u, 0x128E004u, 0x128A3B4u, 0x127FD18u, 0x127FBC8u}) {
+        for (uint32_t at : {0x128A5F5u, 0x127F5F8u, 0x127EE79u, 0x127F0D3u, 0x128D053u, 0x128D0AAu, 0x128DA66u, 0x128DFA7u, 0x128E004u, 0x128A3B4u, 0x127FD18u, 0x127FBC8u}) {
             DWORD old;
             VirtualProtect(img + at, 1, PAGE_EXECUTE_READWRITE, &old), img[at] ^= 1;
             page.used = 0, PrepareWear(page), off = off && !g_wears.on;
             img[at] ^= 1, VirtualProtect(img + at, 1, old, &old);
         }
-        g_wears.wear = keep[0], g_wears.remove = keep[1], g_wears.on = true, OpenWear();
+        g_wears.wear = keep[0], g_wears.remove = keep[1], g_wears.gone = keep[2], g_wears.on = true, OpenWear();
         Check(off && g_wears.on, "wear: one byte that differs, and only this part stays off");
     }
 
@@ -266,6 +268,31 @@ static void BuildsRehearsal(BYTE* img) {
     const bool away = !BuildAt(host.m, Rd<int>(h, 0x70));
     Put(h, 0x38, reinterpret_cast<uint64_t>(g_wr_thing + 0x100));
     Check(other && leaving && away && BuildAt(host.m, Rd<int>(h, 0x70)) == h, "wear: a kind with its strength elsewhere, one on its way out and one that is not in the world are left alone");
+    {
+        void* const original = gw.gone.call_original;
+        gw.gone.call_original = reinterpret_cast<void*>(&WrGoes);
+        const auto goes = [&](BYTE* o) {
+            g_wr_goes = g_wr_says = g_wr_how = 0;
+            reinterpret_cast<void (*)(BYTE*, BYTE, BYTE, BYTE)>(img + kWearGone)(o, 1, 1, 1);
+            return g_wr_goes == 1 && g_wr_how == 11 ? g_wr_says : -1;
+        };
+        at_home(guest);
+        const int named = Rd<int>(g, 0x70), stands_there = goes(g);
+        BuildGone& free = gb.gone[kBuildsGone - 1];
+        const BuildGone was = free;
+        free = {named, 0, 0};
+        const int not_yet = goes(g);
+        free.tries = 1;
+        const int by_the_mod = goes(g), another = goes(at_x(guest, 1020, 2) ? at_x(guest, 1020, 2) : h);
+        free = was;
+        const int lefts = g_standing.lefts, first = g_standing.left[0];
+        g_standing.lefts = 1, g_standing.left[0] = named;
+        const int late = goes(g);
+        g_standing.lefts = lefts, g_standing.left[0] = first;
+        gw.gone.call_original = original;
+        Check(!by_the_mod && !late && gw.unsaid == 2, "wear: a copy that the mod takes away goes without a word on his screen, also one that went late");
+        Check(stands_there == 1 && not_yet == 1 && another == 1, "wear: one that a player takes down is still said, and every other building goes as always");
+    }
     BuildWear e = {};
     e.number = 20000, e.run = 7, e.life = 500, e.level = 1, e.given[0] = 5;
     const bool good = GoodWear(e, false) && GoodWear(e, true);

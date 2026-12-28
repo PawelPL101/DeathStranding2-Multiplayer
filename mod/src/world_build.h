@@ -73,6 +73,7 @@ inline int StandingPick(Builds& b, BYTE* m, int n);
 inline void StandingRecord(BYTE* record);
 inline bool StandingMay(Builds& b, BYTE* m, const Build& e, const BuildIn& in);
 inline void StandingLeft(int number);
+inline bool StandingGoes(int number);
 inline bool StandingAlone();
 inline void StandingWaits(Builds& b, BYTE* m, LONG64 now);
 inline void StandingStep(const SkyIn& line, const BuildIn& in);

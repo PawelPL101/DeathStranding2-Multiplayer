@@ -9,10 +9,13 @@ constexpr FeedLook kFeedCame = {5, 3};
 constexpr FeedLook kFeedGone = {2, 6};
 constexpr int kNameRoom = 64;
 constexpr char kHasConnected[] = "%s has connected";
+constexpr char kConnecting[] = "%s is connecting";
+constexpr char kSomebody[] = "A player";
+constexpr double kNameFor = 3;
 constexpr char kHasDisconnected[] = "%s has disconnected";
 
 struct PlayerName {
-    uint32_t state, spare;
+    uint32_t state, in;
     char text[kNameRoom];
 };
 struct Names {
@@ -20,7 +23,8 @@ struct Names {
     volatile LONG refused = 0, dead = 0;
     LONG shown = 0;
     LONG64 asked = 0;
-    bool on = false, said = false;
+    bool on = false, said = false, coming = false;
+    LONG64 opened = 0;
     char who[kNameRoom] = {};
     const char* (*steam)() = nullptr;
 };
@@ -55,16 +59,16 @@ inline const char* SteamName() {
     return f ? name(f) : nullptr;
 }
 
-constexpr Field kNameSent[] = {{offsetof(PlayerName, text), kNameRoom, false}};
+constexpr Field kNameSent[] = {{offsetof(PlayerName, in), 4, false}, {offsetof(PlayerName, text), kNameRoom, false}};
 inline void SetNameTableAt(Tables* all, PlayerName* names, Names* with) {
     if (!names || all->tables != 18) return;
     Table& t = all->table[18];
     all->tables = 19;
-    t.first = reinterpret_cast<BYTE*>(names), t.stride = sizeof(PlayerName), t.slots = 1, t.field = kNameSent, t.fields = 1, t.with = with;
+    t.first = reinterpret_cast<BYTE*>(names), t.stride = sizeof(PlayerName), t.slots = 1, t.field = kNameSent, t.fields = ARRAYSIZE(kNameSent), t.with = with;
     t.live = [](const Table&, const BYTE* e, int, uint64_t* key) { return *key = 1, As<PlayerName>(e).state == 2; };
     t.begin = [](const Table&, BYTE* e) { As<PlayerName>(e).state = 1; };
     t.good = [](const Table& tb, const BYTE* e) {
-        const bool good = GoodName(As<PlayerName>(e).text);
+        const bool good = GoodName(As<PlayerName>(e).text) && As<PlayerName>(e).in <= 1;
         if (!good && tb.with) InterlockedIncrement(&static_cast<Names*>(tb.with)->refused);
         return good;
     };
@@ -103,28 +107,49 @@ inline bool ShowInFeedAs(const char* text, FeedLook look) {
 inline bool ShowWarning(const char* text) { return ShowInFeedAs(text, kFeedWarning); }
 struct NamesIn {
     bool world, tells, open;
+    bool in = true;
     LONG64 now;
 };
 inline void NamesStep(Names& n, const NamesIn& in) {
-    if (in.tells && in.world && n.mine[0].state != 2 && (!n.asked || in.now - n.asked > g_echo.freq)) {
+    if (in.tells && (in.world || in.open) && n.mine[0].state != 2 && (!n.asked || in.now - n.asked > g_echo.freq)) {
         n.asked = in.now;
         if (CleanName(n.mine[0].text, n.steam ? n.steam() : SteamName())) n.mine[0].state = 2;
     }
-    char text[kNameRoom + sizeof(kHasDisconnected)];
-    if (!in.world || (in.open && (n.said || n.his[0].state != 2)) || (!in.open && !n.said)) return;
-    if (in.open) memcpy(n.who, n.his[0].text, sizeof(n.who));
-    _snprintf_s(text, _TRUNCATE, in.open ? kHasConnected : kHasDisconnected, n.who);
-    if (ShowInFeedAs(text, in.open ? kFeedCame : kFeedGone)) n.said = in.open, ++n.shown, Event("names: said that the other one has %s", in.open ? "connected" : "disconnected");
+    n.mine[0].in = in.in;
+    if (!in.open) n.opened = 0;
+    else if (!n.opened) n.opened = in.now;
+    const auto say = [&](const char* words, const char* who, FeedLook look) {
+        char text[kNameRoom + sizeof(kHasDisconnected)];
+        _snprintf_s(text, _TRUNCATE, words, who);
+        return ShowInFeedAs(text, look) && ++n.shown;
+    };
+    if (!in.world || !in.in) return;
+    const PlayerName& he = n.his[0];
+    const bool named = he.state == 2;
+    if (!in.open) {
+        if ((n.said || n.coming) && say(kHasDisconnected, n.who, kFeedGone)) n.said = n.coming = false, Event("names: said that the other one has disconnected");
+    } else if (!n.said && named && he.in) {
+        memcpy(n.who, he.text, sizeof(n.who));
+        if (say(kHasConnected, n.who, kFeedCame)) n.said = true, n.coming = false, Event("names: said that the other one has connected");
+    } else if (!n.said && !n.coming && (named || static_cast<double>(in.now - n.opened) > kNameFor * static_cast<double>(g_echo.freq))) {
+        if (named) memcpy(n.who, he.text, sizeof(n.who));
+        else strcpy_s(n.who, kSomebody);
+        if (say(kConnecting, n.who, kFeedCame)) n.coming = true, Event("names: said that %s is connecting", named ? "the other one" : "somebody (his name is not known yet)");
+    }
+    if (named && n.coming) memcpy(n.who, he.text, sizeof(n.who));
 }
+inline bool StillJoining();
 inline void NamesStep(bool world) {
     if (!g_names.on) return;
-    if (g_two_pcs && g_pair.wire.left) return void(g_names.said = false);
-    if (KickHolds()) return void(g_names.said = false);
-    if (g_echo.on_title) g_names.said = false, g_names.mine[0] = {}, g_names.asked = 0;
+    if (g_two_pcs && g_pair.wire.left) return void(g_names.said = g_names.coming = false);
+    if (KickHolds()) return void(g_names.said = g_names.coming = false);
+    if (g_echo.on_title) g_names.said = g_names.coming = false;
     const SkyIn line = SkyInNow(world && g_echo.sam_model);
     NamesIn in = {};
     in.world = line.world && g_echo.sam_entity && !(g_echo.s.bits0 & kLeaveBits), in.now = Clock();
     in.tells = g_two_pcs || g_apart, in.open = g_two_pcs ? line.open : g_apart && g_net.play && g_net.play->state == LineState::Open;
+    if (g_echo.on_title && !in.open) g_names.mine[0] = {}, g_names.asked = 0;
+    in.in = !StillJoining();
     Guarded(&g_names.dead, "the line that says who has connected", [&] { NamesStep(g_names, in); });
 }
 inline void PrepareNames() {
