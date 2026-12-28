@@ -2,11 +2,11 @@
 
 struct OwWorld {
     BdWorld w;
-    BYTE holder[0x40], list[0x300], entry[256][0xC0];
+    BYTE holder[0x400], list[0x300], entry[256][0xC0];
     BYTE* entries[256];
     uint64_t queue[64];
     BYTE accounts[0x1D4200];
-    BYTE feed[0x1000], feed_holder[0x80], lines[0x40], line[24][0x40];
+    BYTE feed[0x1000], feed_holder[0x100], lines[0x40], line[24][0x80], popup[0x1240], rule[0x40];
     BYTE* all_lines[24];
     int next, given;
     int asked, sent, used, lines_wrong;
@@ -145,8 +145,8 @@ static void OwnersRehearsal(BYTE* img) {
     const struct { uint32_t at; const void* fn; } globals[] = {
         {0x2C173C0, reinterpret_cast<const void*>(&TryAcquireSRWLockExclusive)}, {0x2C173E8, reinterpret_cast<const void*>(&AcquireSRWLockExclusive)}, {0x2C173F0, reinterpret_cast<const void*>(&ReleaseSRWLockExclusive)},
         {0x2C17410, reinterpret_cast<const void*>(&TryEnterCriticalSection)},    {0x2C173F8, reinterpret_cast<const void*>(&EnterCriticalSection)},    {0x2C173A8, reinterpret_cast<const void*>(&LeaveCriticalSection)},
-        {0x2C17958, reinterpret_cast<const void*>(&strncmp)}, {0x623E338, clock}, {0x623E6A0, day}, {0x6281F70, nullptr}, {kBuildings, nullptr}, {kAccounts, nullptr}, {kLikes, nullptr}, {kFeedHolder, nullptr}};
-    constexpr int kGlobals = 14;
+        {0x2C17958, reinterpret_cast<const void*>(&strncmp)}, {0x623E338, clock}, {0x623E6A0, day}, {0x6281F70, nullptr}, {kBuildings, nullptr}, {kAccounts, nullptr}, {kLikes, nullptr}, {kFeedHolder, nullptr}, {kLikesLeast, nullptr}, {kLikesMost, reinterpret_cast<const void*>(uint64_t{999999999})}};
+    constexpr int kGlobals = 16;
     BYTE kept[kGlobals][8];
     for (int i = 0; i < kGlobals; ++i) memcpy(kept[i], img + globals[i].at, 8), SetGlobal(globals[i].at, globals[i].fn);
     Owners& go = g_owners;
@@ -165,6 +165,8 @@ static void OwnersRehearsal(BYTE* img) {
     static Tables out[2], in[2];
     static Courier way[2], back[2];
     static BYTE empty[8];
+    const Popups popup_was = g_popup;
+    g_popup = {}, g_popup.on = true;
     g_bd_used = 0;
     for (OwWorld* g : {&host, &guest}) {
         memset(static_cast<void*>(g), 0, sizeof(*g)), BdFresh(g->w, g == &host ? 40 : 900);
@@ -178,6 +180,7 @@ static void OwnersRehearsal(BYTE* img) {
             g->all_lines[i] = g->line[i], memcpy(g->line[i] + 0x20, &id, 4);
         }
         g->next = g == &host ? 100 : 5000;
+        Put(g->feed_holder, 0xA8, reinterpret_cast<uint64_t>(g->popup)), Put(g->holder, 0x18, reinterpret_cast<uint64_t>(g->rule)), Put(g->holder, 0x20, 300), Put(g->holder, 0x28, 40);
     }
     for (Build& b : gb.his) b = {};
     for (Build& b : gb.mine) b = {};
@@ -302,6 +305,12 @@ static void OwnersRehearsal(BYTE* img) {
     Check(host.shows == 2 && !strcmp(host.shown[0], "3D7D1EE8 Guest One 5") && !strcmp(host.shown[1], "2DE44310 Guest One 2") && !host.lines_wrong, "owners: who built it sees both, once each, with the name and the number, in the game's own lines");
     Check(count_of(host, h) == 7 && Rd<int>(entry_of(host, h), 8) == 7, "owners: the number on the real one, which the game may give to the service, is not touched");
     Check(g && !guest.sent && !guest.used && !guest.asked && !host.sent && !host.used, "owners: neither the likes nor the use leave for the game's service, on either PC");
+    {
+        const BYTE *const a = host.popup + 0x28, *const b = a + 0x90;
+        const bool both = Rd<int>(host.popup, 0x1228) == 2 && Rd<int64_t>(a, 0) == 340 && Rd<int64_t>(a, 8) == 5 && Rd<uint32_t>(a, 0x1C) == 0x3D7D1EE8 && Rd<int64_t>(b, 0) == 345 && Rd<int64_t>(b, 8) == 2 && Rd<uint32_t>(b, 0x1C) == 0x2DE44310;
+        Check(both && g_popup.shown == 2 && !Rd<int>(guest.popup, 0x1228), "owners: and each opens the game's pop-up for likes on the PC of who built it, not on the other");
+        Check(Rd<int64_t>(host.holder, 0x20) == 300 && Rd<int64_t>(host.holder, 0x28) == 40 && Rd<int64_t>(guest.holder, 0x20) == 300 && Rd<int64_t>(guest.holder, 0x28) == 40, "owners: the real likes of neither player change");
+    }
     if (g) use(guest, build(guest, 1300));
     Check(guest.used == 1, "owners: the use of what he has built himself is still recorded");
     press(guest, g, 3, false, false), run(150);
@@ -309,11 +318,11 @@ static void OwnersRehearsal(BYTE* img) {
     at_home(guest), let_go(guest), run(150);
     Check(held == 3 && count_of(guest, g) == 17 && host.shows == 3 && !strcmp(host.shown[2], "3D7D1EE8 Guest One 3"), "owners: a like that is still being pressed is told when it is done");
     host.busy = true, press(guest, g, 1, false), press(guest, at_x(guest, 1010, 2), 4, false), run(300);
-    const bool waits = host.shows == 3;
+    const bool waits = host.shows == 3 && g_popup.shown == 3;
     host.busy = false, run(20);
     const bool one_by_one = host.shows == 4;
     run(120);
-    Check(waits && one_by_one && host.shows == 5, "owners: in a cutscene the likes wait, and are shown afterwards, one after the other");
+    Check(waits && one_by_one && host.shows == 5 && g_popup.shown == 5, "owners: in a cutscene the likes wait, and are shown afterwards, one after the other");
 
     BYTE *third = online(host, 1100, "steam_111", "<i>Porter A"), *late = online(host, 1120, "psn_222", nullptr);
     run(500);
@@ -514,5 +523,5 @@ static void OwnersRehearsal(BYTE* img) {
     for (BuildOwner& b : go.his) b = {};
     for (OwnerCopy& b : go.copy) b = {};
     for (volatile int& b : go.ours) b = 0;
-    gb.manager = nullptr, g_two_pcs = two_was, g_standing = standing_was, g_names.his[0] = name_was, g_bd_table[0x118 / 8] = record_was;
+    g_popup = popup_was, gb.manager = nullptr, g_two_pcs = two_was, g_standing = standing_was, g_names.his[0] = name_was, g_bd_table[0x118 / 8] = record_was;
 }
