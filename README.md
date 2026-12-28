@@ -12,22 +12,24 @@ A fan-made co-op mod for **Death Stranding 2: On the Beach** on PC. It is unfini
 
 This is the source code only. **There is no download to play yet.**
 
-*As of December 26, 2026*
+*As of December 27, 2026, build 60*
 
-## Works, tested in the real game with two PCs
+Build 60 is the newest code. **It is not fully tested:** nobody has played it yet, and its automatic tests were not run to the end. So this page keeps apart what was seen in the real game and what is only written.
+
+## Works, seen in the real game with two PCs
 
 **Playing together**
 
-- The mod starts, and the Multiplayer menu shows in the game
-- Joining over LAN
-- 84 minutes together without a full crash or a lost connection
-- "NAME has connected" shows on the screen
+- The Multiplayer menu in the game, and joining over LAN
+- Long sessions without a crash or a lost connection (the longest was 84 minutes)
+- "NAME has connected" on the screen
 - Disconnect, which also saves the game
+- Same time of day and weather
 
 **The other player**
 
 - A second Sam in your world, who moves live
-- Seeing each other and walking around together
+- Hearing them: steps, gear and more
 - Their own outfit, boots and gear, which change when theirs change
 - Footprints, splashes and effects on their body
 - Their feet follow the ground
@@ -36,43 +38,59 @@ This is the source code only. **There is no download to play yet.**
 
 **The world**
 
-- Same time of day and weather
-- Many of the other player's buildings, and the ladders they place
+- Many of the other player's buildings, ladders and ropes, with their name on them
 - Likes, both ways
 - Traveling together on the DHV Magellan, when both say yes
+- "Land DHV Magellan" as a real button in the game's own list
 
-## Broken right now
+## Written, waiting for its first test in the real game
+
+These are fixes for bugs from the last sessions. Until somebody has played them, count them as broken.
+
+- **Enemies:** each enemy belongs to one player's game, and the other game follows it. In the last test, enemies did not work at all
+- **Ropes:** only one player can use a rope at a time, and both see it in the same place
+- **Ladders:** the ladder stays in the other player's hands while they place it or climb it
+- **Passenger seat:** "Ride Along" in the other player's truck. In the last test you were thrown out after a few seconds
+- **The host leaves, kicks you, or the connection is lost:** your progress is saved, a message says why, and you return to the title screen. After a lost connection it waits 30 seconds first. In the last test nothing was saved when the connection ended
+- **Joining:** a warning over the whole screen, and your controls are locked until you are in
+- **Short scenes, like the garage:** the other player and the truck stay visible
+- **Seeing each other from far away**
+- **No floating body** while the other player is in the Seam
+- "Land DHV Magellan" shows up only close to the ship
+- "Dismantled" messages no longer fill the screen
+- The intro can be skipped with Space, and the menu behind it keeps quiet
+- Likes from the other player open the game's own pop-up
+
+## Known bugs
 
 **The other player**
 
-- You can't hear them. A possible fix is in the code, but it has not been tested in the real game yet
-- You can't see them from far away
-- While they are dead and in the Seam, you see their body floating in the air
+- They can disappear while they are not even far away, for example on a mountain
+- Their voice lines can't be heard from far away
+- The sound of the exoskeleton is wrong
 
-**Enemies**
+**Vehicles**
 
-- Enemies are not in the same places for both players, and fights don't match
-- Many hits of the second player on enemies don't count
+- You can't drive the other player's vehicle
+- Parked vehicles can disappear, look badly damaged, or not show up at all, like the coffin
+- There is no animation for getting into the passenger seat
 
-**Buildings, vehicles and cargo**
+**Buildings and cargo**
 
-- Parked vehicles of the other player don't show up
-- Cargo of the other player doesn't show up
+- The name card on a building is not the same for both players: the builder's Porter Grade, stars and connection level don't show
 - Safe houses and some other buildings of the other player don't show up
-- Some of their buildings, like the Timefall Shelter, have no name and can't be liked
-- Their Porter Grade, stars and connection level are missing on their buildings
 - The building animation doesn't play when they build something with a PCC
 - Some roads have a different level for each player
+- Cargo of the other player doesn't show up
 
-**Ladders**
+**DHV Magellan and rooms**
 
-- The ladder animation disappears
-- When both use the same ladder, the other player can clip below you and a second ladder appears
+- The doors and the vehicle lift don't move for the other player
+- A private room can show night when it is day
+- The player who joins is not moved to the closest facility if their story hasn't unlocked fast travel yet
 
-**Menus and joining**
+**Menus**
 
-- Nothing on the screen says what is happening while a player joins
-- The camera still moves while you answer the question about the flight
 - A part of the mod's pause menu code can fail and then stays off until the game is restarted
 
 And more. This list is not complete.
@@ -87,7 +105,8 @@ And more. This list is not complete.
 
 - Windows
 - The Steam version of the game, version 1.10.89.0
-- In a multiplayer game, only **Disconnect** in the pause menu saves
+- Both players need the same build of the mod
+- While you play together, the game does not save by itself. Use **Disconnect** in the pause menu: it saves, then it leaves. If the game crashes, everything since the last save is lost
 
 ## Building it yourself
 
@@ -113,6 +132,7 @@ I'm PawelPL101, and I made this mod together with Claude, an AI.
 
 - **Me:** the idea, how everything should work and look, every decision, testing it in the real game on two PCs, and the song in the intro.
 - **Claude:** wrote the code and its tests, and dug through how the game works inside.
+- **[SzymQ489](https://github.com/SzymQ489)**, with their own Claude: the landing button, the names and Porter Grade on buildings, and the like pop-up.
 
 Without Claude this mod would not exist. Without me it wouldn't either.
 
