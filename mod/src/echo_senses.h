@@ -184,9 +184,12 @@ inline bool ForMyEarsOnly(const char* name) {
         if (!strncmp(name, start, strlen(start))) return true;
     return strstr(name, "_mute_ui") || strstr(name, "_battery_") || strstr(name, "_stinger");
 }
-inline bool VoiceLike(const char* name) {
+inline bool SaidByNumber(const char* name) {
     const auto digit = [](char c) { return c >= '0' && c <= '9'; };
-    if ((!strncmp(name, "sam_", 4) && digit(name[4])) || (!strncmp(name, "sq", 2) && digit(name[2]))) return true;
+    return (!strncmp(name, "sam_", 4) && digit(name[4])) || (!strncmp(name, "sq", 2) && digit(name[2]));
+}
+inline bool VoiceLike(const char* name) {
+    if (SaidByNumber(name)) return true;
     return strstr(name, "_vox") || !strncmp(name, "sd_sfx_sam_mvmt_tired_", 22) || !strncmp(name, "sd_sfx_sam_idle_rest_sleep", 26);
 }
 inline bool NotShared(const char* name) {
@@ -352,6 +355,7 @@ inline bool TrackLoop(void* inst) {
     return false;
 }
 constexpr int kResting = 8, kPrivateRoom = 36;
+inline int SamStateNow() { return g_ears.state; }
 inline bool Resting() { return g_ears.state == kResting || g_ears.state == kPrivateRoom; }
 inline void NoteTalk(BYTE* comp, BYTE* msg) {
     const int whose = WhoseSound(Rd<BYTE*>(comp, 0x48)), n = Rd<int>(msg, 0x80);
@@ -364,7 +368,7 @@ inline void NoteTalk(BYTE* comp, BYTE* msg) {
         h.hash = Rd<uint32_t>(s, 0x10);
         h.marks[0] = s[0x20], h.marks[1] = s[0x30], h.marks[2] = s[0x33], h.marks[3] = s[0x34], h.marks[4] = s[0x35];
         h.marks[5] = Rd<void*>(s, 0x48) != nullptr;
-        h.allowed = whose == 0 && h.marks[0] != 2 && !h.marks[1] && !h.marks[5];
+        h.allowed = whose == 0 && h.marks[0] != 2;
         Hear(h);
         if (h.allowed) KeepVoice(Rd<BYTE*>(s, 0x38));
     }

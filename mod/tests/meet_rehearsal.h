@@ -175,18 +175,18 @@ static void MeetRehearsal(BYTE* img) {
     Check(once_more && second && nearer && !LfAsked() && g_lift.phase == LiftPhase::Done, "meet: the host was 700 m farther when he came out: one more try, beside him; and never a third");
     far_world(200), news(1000, 200), LfRun(4, in), moves(), arrives(2900), news(2960, 100), in.spot = nullptr, LfRun(10, in);
     Check(!LfAsked() && g_lift.phase == LiftPhase::Done, "meet: he came out in the wrong place, and the host has come to him: no second travel");
-    far_world(200), news(1000, 200), in.spot = nullptr, LfRun(30, in);
+    far_world(200), news(1000, 200), in.spot = nullptr, LfRun(12, in);
     const bool waits = !LfAsked() && g_lift.phase == LiftPhase::Waits && !strncmp(g_lift.why, "the host stands nowhere", 23);
     news(1000, 200), LfRun(4, in);
     Check(waits && LfTook(305) && LfSaid("beside him"), "meet: the host drives, flies or swims: the guest waits, and comes when there is a place");
-    far_world(200), news(1000, 200), in.spot = nullptr, LfRun(70, in);
+    far_world(200), news(1000, 200), in.spot = nullptr, LfRun(20, in);
     const bool facility = LfTook(305) && LfSaid("the facility first");
     moves();
     const bool its_own = g_mt_put[0] == 3463;
     news(1000, 200), arrives(3463), LfRun(4, in);
     const bool then = LfTook(305);
     g_lf_co[0x50] = 100, moves();
-    Check(facility && its_own && then && beside_him(1000), "meet: after a minute without a place: the facility, and beside him as soon as there is one");
+    Check(facility && its_own && then && beside_him(1000), "meet: after a quarter of a minute without a place: the facility, and beside him as soon as there is one");
     far_world(200), news(3300, 200), LfRun(4, in), moves();
     const bool lift = LfTook(305) && !LfSaid("beside him") && g_mt_put[0] == 3463;
     far_world(200), news(1000, 200), LfRun(4, in);
@@ -202,11 +202,11 @@ static void MeetRehearsal(BYTE* img) {
             PutD(g_echo.ring[0].transform, 0, 1000), PutD(g_echo.ring[0].transform, 8, 200), PutD(g_echo.ring[0].transform, 16, 30), LiftStep(true);
         }
     };
-    news(1000, 200), g_spots.his[0] = place, g_spots.his[0].region = 200, outer(6);
+    news(1000, 200), g_spots.his[0] = place, g_spots.his[0].region = 200, outer(4);
     const bool region_differs = !LfAsked();
-    g_spots.his[0] = place, g_spots.his[0].at[0] = 1500, outer(6);
+    g_spots.his[0] = place, g_spots.his[0].at[0] = 1500, outer(4);
     const bool too_far = !LfAsked();
-    g_spots.his[0] = place, g_spots.his[0].state = 1, outer(6);
+    g_spots.his[0] = place, g_spots.his[0].state = 1, outer(4);
     const bool not_ready = !LfAsked();
     g_spots.his[0] = place, outer(4), moves();
     Check(region_differs && too_far && not_ready && beside_him(1000), "meet: as the mod runs it: only a place that is told, in the host's region and near him");

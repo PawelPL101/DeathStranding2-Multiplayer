@@ -357,40 +357,6 @@ inline void FindPause(PauseLines& l, BYTE* element, int deep = 0) {
         else if (deep < 6) FindPause(l, child[i], deep + 1);
     }
 }
-#ifndef DS2COOP_RELEASE
-inline void PauseElements(FILE* out, BYTE* element, int deep, int& left) {
-    if (!element || deep > 12 || --left < 0) return;
-    const BYTE* const from = Rd<const BYTE*>(element, 0x58);
-    const char* const says = IsA(from, kTextTable) ? Rd<const char*>(element, 0x128) : nullptr;
-    fprintf(out, "%*selement %p, table %X, made from %p%s, shown %d, calls %X%s%.200s%s\n", deep * 2, "", element, static_cast<uint32_t>(Rd<const BYTE*>(element, 0) - g_echo.base), from,
-            IsA(from, kTextTable) ? " (text)" : "", Rd<BYTE>(element, 0xC0), LineCalls(from), says ? " = \"" : "", says ? says : "", says ? "\"" : "");
-    BYTE** const child = Rd<BYTE**>(element, 0x28);
-    for (int i = 0; child && i < CountAt(element, 0x20); ++i) PauseElements(out, child[i], deep + 1, left);
-}
-inline void PauseLook(BYTE* self) {
-    static volatile LONG dead = 0;
-    Guarded(&dead, "a look at the pause menu", [&] {
-        wchar_t path[MAX_PATH * 2];
-        const DWORD n = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
-        wchar_t* const slash = n && n < ARRAYSIZE(path) - 40 ? wcsrchr(path, L'\\') : nullptr;
-        if (!slash) return;
-        wcscpy_s(slash + 1, 40, L"ds2coop\\pause-menu.txt");
-        FILE* out = nullptr;
-        if (_wfopen_s(&out, path, L"w") || !out) return Event("pause menu: pause-menu.txt could not be made");
-        int left = 4000;
-        TitleState t;
-        __try {
-            for (const int at : {0xB0, 0xB8, 0xC0, 0xC8}) fprintf(out, "+%X\n", at), PauseElements(out, Rd<BYTE*>(self, at), 1, left);
-            fflush(out);
-            for (const int at : {0x38, 0x40, 0x48, 0x50})
-                if (const BYTE* const resource = Rd<const BYTE*>(self, at)) fprintf(out, "+%X\n", at), WriteTitleLook(t, resource, out);
-        } __finally {
-            fclose(out);
-        }
-        Event("pause menu: written to pause-menu.txt, %d elements%s", 4000 - (left < 0 ? 0 : left), left < 0 ? " (cut)" : "");
-    });
-}
-#endif
 inline void PauseOpened(PauseState& s, BYTE* self, bool together) {
     ++s.opened;
     if (!together && !s.changed) return;
@@ -420,9 +386,6 @@ inline void PauseOpened(PauseState& s, BYTE* self, bool together) {
     if (s.looked) return;
     s.looked = true;
     Event("pause menu: Save %s, Load %s, Load Latest %s, return to title %s%s", l.save ? "found" : "NOT FOUND", l.load ? "found" : "NOT FOUND", l.latest ? "found" : "NOT FOUND", l.title ? "found" : "NOT FOUND", l.title && !l.text ? " (but not its word)" : "");
-#ifndef DS2COOP_RELEASE
-    PauseLook(self);
-#endif
 }
 inline uint64_t PauseOpensHook(BYTE* self, uint64_t a, uint64_t b, uint64_t c) {
     const uint64_t r = reinterpret_cast<uint64_t (*)(BYTE*, uint64_t, uint64_t, uint64_t)>(g_pause.original)(self, a, b, c);

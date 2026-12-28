@@ -73,7 +73,7 @@ static void* FakeFind(BYTE* list, const BYTE* type) {
     if (list == g_sam + 0xA0 && t == kTypeEquipment) return g_equip;
     if (list == g_sambootent + 0xA0 && t == kTypeBoots) return g_sambootpart;
     if (list == g_boots + 0xA0 && t == kTypeBoots) return g_bootpart;
-    if (t == kTypeShaderValues || t == kTypeSounds || t == kTypePaint || t == kTypeFade || t == kTypeController || t == kTypePlayerPart || t == kTypeArtParts || t == kTypeGrass || t == kTypeSoftShadow || t == kTypeStencil || t == kTypeCapsule) return nullptr;
+    if (t == kTypeShaderValues || t == kTypeSeenFrom || t == kTypeSounds || t == kTypePaint || t == kTypeFade || t == kTypeController || t == kTypePlayerPart || t == kTypeArtParts || t == kTypeGrass || t == kTypeSoftShadow || t == kTypeStencil || t == kTypeCapsule) return nullptr;
     return Note("find-WRONG "), nullptr;
 }
 static void FakeParent(BYTE* child, BYTE* parent, int mode) { Note(child == g_boots && parent == g_ent && mode == 1 ? "parent " : "parent-WRONG "); }
@@ -161,6 +161,7 @@ static uint64_t FakeHandler(void*, void*, void*, void*) { return ++g_guard_throu
 #include "volley_rehearsal.h"
 #include "title_rehearsal.h"
 #include "names_rehearsal.h"
+#include "join_rehearsal.h"
 #include "enemy_rehearsal.h"
 #include "noticed_rehearsal.h"
 #include "magellan_rehearsal.h"
@@ -878,6 +879,7 @@ int wmain(int argc, wchar_t** argv) {
             {&g_happens.river, reinterpret_cast<const void*>(&RiverHook), 9, "what a river asks"},
             {&g_wears.wear, reinterpret_cast<const void*>(&BuildLoseHook), 13, "a building loses strength"},
             {&g_wears.remove, reinterpret_cast<const void*>(&BuildDownHook), 6, "a building is taken down"},
+            {&g_wears.gone, reinterpret_cast<const void*>(&BuildGoneHook), 8, "a building goes"},
             {&g_owners.usage, reinterpret_cast<const void*>(&UsageHook), 15, "the record of a building's use"},
             {&g_owners.accounts, reinterpret_cast<const void*>(&AccountsOutHook), 7, "the accounts go into a save"},
             {&g_owners.likes, reinterpret_cast<const void*>(&LikesOutHook), 6, "the likes go into a save"},
@@ -1025,6 +1027,7 @@ int wmain(int argc, wchar_t** argv) {
         DiceAgain(), VolleyRehearsal(img);
         DiceAgain(), TitleRehearsal(img);
         DiceAgain(), NamesRehearsal(img);
+        DiceAgain(), JoinRehearsal(img);
         DiceAgain(), MenuRehearsal(img);
         DiceAgain(), ScreenRehearsal(img);
         DiceAgain(), SteamLobbyRehearsal(img);

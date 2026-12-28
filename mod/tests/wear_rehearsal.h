@@ -94,6 +94,41 @@ static void WearRehearsal() {
     memcpy(g_w_him + 0xA0, &none, 4), PlayWear(g_w_sam, false), PlayWear(g_w_sam, true);
     Check(g_w_added == 5 && Rd<int>(g_w_recipe[0], 8) == 2 && !g_w_let_go, "weather: a new body gets them again, Sam's recipe is held once");
 
+    {
+        static BYTE fs_recipe[0x30], fs_part[4][0x50], fs_boots[0x400], fs_ride[0x400];
+        static BYTE* fs_has[4];
+        static int fs_n;
+        static const BYTE* fs_sam;
+        const Gear boots_was = g_body.boots;
+        const Piece piece_was = g_items.piece[0];
+        const float one_scale = 1;
+        fs_n = 0, fs_sam = g_w_sam, g_far_sight = {}, memset(fs_has, 0, sizeof(fs_has));
+        memcpy(fs_recipe + 0x20, &one_scale, 4), memcpy(fs_recipe + 8, &one, 4), Put(fs_part[3], 0x30, U(fs_recipe)), Put(fs_part[3], 0, U(g_img + kSeenVtable)), Put(fs_recipe, 0, U(g_img + kSeenRecipeVtable));
+        StandIn(kFindComponent, reinterpret_cast<const void*>(+[](BYTE* at, const BYTE* type) -> void* {
+            if (type != g_img + kTypeSeenFrom) return nullptr;
+            if (at == fs_sam + 0xA0) return fs_part[3];
+            for (int i = 0; i < fs_n; ++i)
+                if (at == fs_has[i] + 0xA0) return fs_part[i];
+            return nullptr;
+        }));
+        StandIn(kAddPart, reinterpret_cast<const void*>(+[](BYTE* e, BYTE* recipe) {
+            if (fs_n < 3 && recipe == g_far_sight.recipe) fs_has[fs_n++] = e;
+        }));
+        static int fs_set;
+        fs_set = 0, Put(fs_part[0], 0x40, U(fs_recipe));
+        StandIn(kSetSeen, reinterpret_cast<const void*>(+[](BYTE* part, void* const* what, const float* scale) { fs_set += part == fs_part[0] && *what == g_img + kSeenNow && *scale == kSeenScale ? 1 : 100; }));
+        g_body.boots = {}, g_body.boots.entity = fs_boots, g_body.boots.weak.target = fs_boots + 0x20;
+        Piece& on = g_items.piece[0];
+        on = Piece{}, on.used = true, on.entity = fs_ride, on.weak.target = fs_ride + 0x20;
+        for (int i = 0; i < 3; ++i) g_far_sight.looked = 0, PlayFarSight(g_w_sam);
+        const bool all = fs_n == 3 && fs_has[0] == g_w_him && fs_has[1] == fs_boots && fs_has[2] == fs_ride && g_far_sight.given == 3 && !g_far_sight.lacking && fs_set == 1 && g_far_sight.bare == 2;
+        Check(all && Rd<float>(g_far_sight.recipe, 0x20) == kSeenScale && Rd<float>(fs_recipe, 0x20) == 1 && Rd<int>(fs_recipe, 8) == 1 && (Rd<int>(g_far_sight.recipe, 8) & kUserBits) >= kManyUsers,
+              "far away: he, his boots and what hangs on him get the part Sam has, once each, and Sam's own stays as it is");
+        g_far_sight = {}, fs_n = 0, memset(fs_part[3] + 0x30, 0, 8), PlayFarSight(g_w_sam);
+        Check(!fs_n && !g_far_sight.ready, "far away: Sam's own part is not there: nothing is made up");
+        g_far_sight = {}, g_body.boots = boots_was, on = piece_was;
+        StandIn(kFindComponent, reinterpret_cast<const void*>(&WearFind)), StandIn(kAddPart, reinterpret_cast<const void*>(&WearAdd));
+    }
     static BYTE wheels[0x400];
     static Piece keep_piece;
     keep_piece = g_items.piece[0];

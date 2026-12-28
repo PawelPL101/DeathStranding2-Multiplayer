@@ -1066,6 +1066,11 @@ static void SoundRehearsal() {
         const bool bl_breath_cut = Xs("") && bl_breath_at == -1.0f && g_voices.far_off == bl_far1 + 3;
         const float bl_breath_40 = bl_bursts(561.5);
         const bool bl_breath_soft = Xs("buckle ") && fabsf(bl_breath_40 - Loudness(40, 60)) < 1e-4f && Loudness(40, 60) < 0.2f;
+        static BYTE bl_line_res[0x100];
+        static const char bl_said[] = "sam_2521", bl_scene[] = "sq60_005100", bl_other[] = "sam_foley";
+        memcpy(bl_line_res + 0xC0, &bl_everywhere, 4);
+        const auto bl_reach = [&](const char* name) { return Put(bl_line_res, 0xB0, U(name)), Reach(bl_line_res); };
+        Check(bl_reach(bl_said) == 150 && bl_reach(bl_scene) == 150 && bl_reach(bl_other) == 60 && bl_reach(bl_breath) == 60, "range: what he says in words is heard as far as 150 m, his breath and everything else on him 60 m");
         Put(Res(2), 0xB0, U(n_buckle));
         Check(bl_body_cut && bl_voice_cut && bl_body_soft && bl_breath_cut,
               "range: his voice, his breath and what his body does keep the 60 m although the game says they carry 200000 m: silent 90 m away, turned down at 45 m; a breath that claims a place of its own far from him too");

@@ -21,6 +21,7 @@ constexpr float kFarHearing = 400;
 constexpr float kOwnFull = 0.75f;
 constexpr float kSmallThing = 12;
 constexpr uint32_t kThreeD = 0x11;
+constexpr float kVoiceFar = 150;
 constexpr float kVoiceEdge = 2;
 constexpr float kVoiceApart = 10;
 constexpr float kEdge = 5;
@@ -285,7 +286,10 @@ inline float Reach(const BYTE* sound) {
     const float most = sound ? Rd<float>(sound, 0xC0) : 0;
     const char* const name = sound ? Rd<const char*>(sound, 0xB0) : nullptr;
     if (name && !strncmp(name, "sd_sfx_item_pick_up", 19)) return most >= 1 && most < kSmallThing ? most : kSmallThing;
-    return most >= 1 && most < kHearing ? most : kHearing;
+    char known[64];
+    CopyName(known, name);
+    const float all = SaidByNumber(known) ? kVoiceFar : kHearing;
+    return most >= 1 && most < all ? most : all;
 }
 inline float ReachAt(const BYTE* sound, float* full = nullptr) {
     const float most = sound ? Rd<float>(sound, 0xC0) : 0;

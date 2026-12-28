@@ -8,6 +8,7 @@ installer/src/setup_core.h); it leaves this PC as setup.exe inside DS2-Coop-Setu
   python tools/make_setup.py --public          the file for everybody, into dist/public (tools/public_setup.py): no host, no address, never on the Desktop
 
   ... --no-defender                            with --home or --public: goes on although Windows Defender could not be asked (said in what is printed)
+  ... --untested                               with --home: packs a mod whose tests have not passed; it is said in what is printed
   ... --no-window-test                         with --home: for a quick look at the mod when the installer's own source is unchanged
 
 The file is checked after it is built: what it carries is the mod that was built, it asks for no admin rights, it uses exactly the parts of
@@ -257,7 +258,8 @@ def main():
         setup_stamp.forget()
     if not os.path.exists(MOD):
         sys.exit('The mod is not built: ' + MOD)
-    tests = tested_mod()
+    untested = home and '--untested' in args
+    tests = None if untested else tested_mod()
     source_is_plain()
     names = names_agree()
     dll = open(MOD, 'rb').read()
@@ -281,7 +283,10 @@ def main():
     with open(os.path.join(BUILD, 'version.h'), 'w') as f:
         f.write('#define SETUP_VERSION_COMMAS %d,%d,%d,%d\n#define SETUP_VERSION_TEXT "%d.%d.%d.%d"\n#define SETUP_BUILD_NAME "%s"\n' % (version + version + (build,)))
 
-    print('mod: %s, built %s, %d bytes; it is the file built from the source as it is now, and its %d checks passed on it' % (build, built, len(dll), tests))
+    if untested:
+        print('NOTE: mod %s, built %s, %d bytes: ITS TESTS HAVE NOT PASSED (--untested)' % (build, built, len(dll)))
+    else:
+        print('mod: %s, built %s, %d bytes; it is the file built from the source as it is now, and its %d checks passed on it' % (build, built, len(dll), tests))
     source = setup_stamp.source_hash()
     make_part('test', 'setup_test.exe')
     print(run([os.path.join(BUILD, 'setup_test.exe')]).splitlines()[-1])
@@ -306,7 +311,7 @@ def main():
         print('test window program built')
     exe = make_part('exe', 'DS2-Coop-Setup.exe')
     data = open(exe, 'rb').read()
-    if setup_stamp.source_hash() != source or mod_check.passed() != tests or open(MOD, 'rb').read() != dll:
+    if setup_stamp.source_hash() != source or (not untested and mod_check.passed() != tests) or open(MOD, 'rb').read() != dll:
         sys.exit('The installer source or the mod was changed while the file was being built. Nothing counts: run this again.')
 
     used, calls = check_imports(run(['cmd', '/c', '.\\build.bat', 'imports'], cwd=INST))

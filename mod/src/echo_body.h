@@ -19,7 +19,7 @@ constexpr int kMaxShadowResets = 20;
 constexpr int kDressAfter = 3;
 constexpr int kCalmSteps = 45;
 constexpr int kEvents = 64;
-constexpr LONG64 kLeaveBits = (1ll << 3) | (1ll << 6) | (1ll << 7) | (1ll << 13) | (1ll << 14) | (1ll << 24) | (1ll << 31);
+constexpr LONG64 kLeaveBits = (1ll << 3) | (1ll << 6) | (1ll << 7) | (1ll << 10) | (1ll << 13) | (1ll << 14) | (1ll << 24) | (1ll << 31);
 
 inline char g_events[kEvents][400];
 inline volatile LONG g_events_written = 0;
@@ -476,6 +476,7 @@ inline void KeepNumbers(BYTE* sam) {
 
 }
 #include "echo_wear.h"
+#include "echo_far.h"
 #include "echo_apart.h"
 #include "world_sky.h"
 #include "world_kinds.h"
@@ -512,6 +513,9 @@ inline bool SeatHolds();
 #include "echo_harm.h"
 #include "echo_spot.h"
 #include "echo_lift.h"
+#include "hold_hands.h"
+#include "join_screen.h"
+#include "join_text.h"
 #include "echo_arrive.h"
 #include "echo_noticed.h"
 #include "ship_look.h"
@@ -539,6 +543,7 @@ inline bool SeatHolds();
 #include "world_ride_swap.h"
 #include "world_ride_life.h"
 #include "world_ride_seat.h"
+#include "ride_watch.h"
 namespace ds2coop {
 
 inline bool Pressed(int key) {
@@ -633,6 +638,7 @@ inline void Live(BYTE* sam) {
     t_sound_away = -1;
     if (g_voices.dead && !g_voices.hush_told) g_voices.hush_told = true, Guarded(&g_voices.hush_dead, "his sounds, turned down", [] { HushHis(); });
     if (!KeepsHisGear()) Guarded(&g_wear.dead, "wear and weather", [&] { PlayWear(sam, whole); });
+    if (whole && !g_far_sight.dead) Guarded(&g_far_sight.dead, "seeing him from far away", [&] { PlayFarSight(sam); });
     g_items.layers = 0;
     if (!g_items.on || !whole || !g_body.copy_moves || !g_body.blend_ok || !Blank()) return;
     const bool track = g_body.mix >= 0.5f;
@@ -794,12 +800,14 @@ inline void BodyTick(bool world, BYTE* sam) {
     CourseStep(world);
     RidesStep(world);
     SeatStep(world, sam, seen);
+    RideWatchStep(world, sam);
     RopeStep(world, sam, seen);
     GateStep(world, sam);
     SavingStep(world);
     LeaveStep();
     SpotStep(world);
     LiftStep(world);
+    JoinStep(world);
     MapStep(world);
     RoadsStep(world);
     SameStep(world);

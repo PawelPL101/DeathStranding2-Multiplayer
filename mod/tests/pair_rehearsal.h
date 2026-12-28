@@ -547,6 +547,12 @@ static void PairGameRehearsal(void (*record)(void*, int), void* with) {
     memset(coordinator, 0, sizeof(coordinator));
     memcpy(coordinator + 0x50, &region, 2), coordinator[0xA8] = 1;
     SetGlobal(kAreaCoordinator, coordinator);
+    Presence seam = {};
+    seam.open = seam.look = true, seam.now = seam.word_at = seam.moment_at = 5 * kSecond, seam.moments = 3, seam.apart = 5, seam.mine = kWordHere | 100;
+    seam.his = MyWord(true, (1ll << 41 & kLeaveBits) != 0) | kWordHere;
+    const bool dying = WhyGone(seam) != Gone::Scene;
+    seam.his = MyWord(true, (1ll << 10 & kLeaveBits) != 0) | kWordHere;
+    Check(dying && WhyGone(seam) == Gone::Scene, "two PCs: while he is in the Seam his body is not shown here; the moment in which he dies still is");
     const uint32_t w_here = MyWord(true, false), w_scene = MyWord(true, true), w_out = MyWord(false, false);
     Put32(coordinator, 0x30, 2);
     const uint32_t w_moving = MyWord(true, false);

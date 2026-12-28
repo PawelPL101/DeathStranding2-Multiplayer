@@ -65,12 +65,12 @@ static void NamesRehearsal(BYTE* img) {
     he.steam = [] { return ++g_nm_asked, g_nm_steam; };
     me.steam = [] { return "Me"; };
     LONG64 now = 3000 * g_echo.freq;
-    NamesIn w = {true, true, true, now};
-    bool sound = true;
+    NamesIn w = {true, true, true, true, now};
+    bool sound = true, he_is_in = false;
     const auto run = [&](int steps) {
         for (int s = 0; s < steps; ++s) {
             w.now = now += g_echo.freq / 60;
-            NamesStep(he, {true, true, false, now}), NamesStep(me, w);
+            NamesStep(he, {false, true, true, he_is_in, now}), NamesStep(me, w);
             SendTables(&out, &way);
             static BYTE packet[4096];
             const int n = PutParcels(&way, now, g_echo.freq / 10, packet, sizeof(packet));
@@ -94,7 +94,17 @@ static void NamesRehearsal(BYTE* img) {
     SetGlobal(kFeedHolder, g_nm_holder);
     w.world = false, run(30);
     const bool quiet = !queued();
-    w.world = true, run(300);
+    w.world = true, w.in = false, run(60);
+    const bool mine_first = !queued();
+    w.in = true, run(300);
+    const bool coming = queued() == 1 && !strcmp(NmQueued(0), "Lou3 is connecting") && !me.said;
+    he_is_in = true, run(300);
+    const bool came_in = queued() == 2 && !strcmp(NmQueued(1), "Lou3 has connected");
+    Check(mine_first && coming && came_in, "names: he is connecting until he is really in, then he has connected, each once; one who comes in himself reads neither");
+    memset(g_nm_feed + 0x30, 0, 0xFA8), me.said = false, me.shown = 0;
+    for (int i = 0; i < 100; ++i) Put(g_nm_feed, 0x30 + i * 40, reinterpret_cast<uint64_t>(img + kNoText));
+    g_nm_made = g_nm_freed = 0;
+    run(300);
     const float at = Rd<float>(g_nm_feed, 0x30 + 0x14);
     Check(quiet && queued() == 1 && !strcmp(NmQueued(0), "Lou3 has connected") && at == 12.5f && me.shown == 1 && g_nm_made == g_nm_freed, "names: once I am in the world the game's own feed gets the line, one time");
     w.open = false, run(5);
@@ -117,6 +127,22 @@ static void NamesRehearsal(BYTE* img) {
     Check(none, "names: while the game has no feed a warning is not shown and can be tried again");
     Check(!Rd<uint64_t>(g_nm_feed, 0xFD8), "names: the feed's lock is free afterwards");
 
+    {
+        static Names host;
+        host = {};
+        const int before = queued();
+        NamesIn h = {true, true, true, true, now};
+        const auto steps = [&](int n) { while (n--) h.now += g_echo.freq / 60, NamesStep(host, h); };
+        host.steam = [] { return "Host"; };
+        steps(150);
+        const bool patient = queued() == before;
+        steps(60);
+        const bool nameless = queued() == before + 1 && !strcmp(NmQueued(before), "A player is connecting");
+        host.his[0].state = 2, strcpy_s(host.his[0].text, "Lou"), steps(60);
+        const bool once = queued() == before + 1;
+        h.open = false, steps(60);
+        Check(patient && nameless && once && queued() == before + 2 && !strcmp(NmQueued(before + 1), "Lou has disconnected"), "names: without a name for three seconds it is a player; he gives up while he connects: that is said too");
+    }
     PutBack(img + kSetText, make, 14), PutBack(img + kFreeText, drop, 14);
     for (int i = 0; i < 3; ++i) SetGlobal(locks[i].at, Rd<void*>(kept_locks[i], 0));
     SetGlobal(0x623E338, Rd<void*>(clock, 0)), SetGlobal(kFeedHolder, Rd<void*>(holder, 0));

@@ -8,7 +8,7 @@ struct Thing {
     WeakPtr* weak;
     bool gone;
 };
-static Thing g_t[72], g_tsam, g_techo;
+static Thing g_t[80], g_tsam, g_techo;
 static int g_tn = 0, g_t_made = 0, g_t_removed = 0, g_t_place = 0, g_t_wrong = 0, g_t_look = 0, g_t_want = 0;
 static float g_t_value = 0;
 alignas(16) static BYTE g_skeleton[0x40], g_bones[256 * 0x20];
@@ -511,7 +511,7 @@ static void SensesRehearsal() {
     NoteTalk(talk, msg);
     SortSounds();
     Check(g_ears.count == 5 && g_ears.known[0].allowed && g_ears.known[1].allowed, "voice: breaths and grunts will be copied");
-    Check(!g_ears.known[2].allowed && !g_ears.known[3].allowed && !g_ears.known[4].allowed, "voice: subtitled, radio and normal lines will not");
+    Check(g_ears.known[2].allowed && !g_ears.known[3].allowed && g_ears.known[4].allowed, "voice: what he says in words too; a radio voice will not");
     static BYTE doll[0x100];
     Put(doll, 0x80, U(g_tsam.e)), Put(talk, 0x48, U(doll));
     const LONG kept = g_voices.kept;

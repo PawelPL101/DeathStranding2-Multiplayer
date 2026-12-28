@@ -12,7 +12,7 @@
 namespace ds2coop {
 
 #ifndef DS2COOP_RELEASE
-#define DS2COOP_ECHO_BUILD "echo-test-56"
+#define DS2COOP_ECHO_BUILD "echo-test-60"
 #endif
 constexpr char kEchoBuild[] = DS2COOP_ECHO_BUILD;
 constexpr char kBuiltAt[] = __DATE__ " " __TIME__;
@@ -61,6 +61,7 @@ constexpr Called kCalled[] = {
     {kInitEntity, {0x4C, 0x8B, 0xDC, 0x55, 0x53, 0x49, 0x8D, 0xAB}},    {kAddEntity, {0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4C}},
     {kRemoveEntity, {0x48, 0x85, 0xD2, 0x0F, 0x84, 0x05, 0x04, 0x00}},  {kShowEntity, {0x40, 0x53, 0x55, 0x48, 0x83, 0xEC, 0x38, 0x48}},
     {kBuildModelSpace, {0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57}}, {kPoseBounds, {0x40, 0x53, 0x48, 0x81, 0xEC, 0xB0, 0x00, 0x00}},
+    {0x44ED10, {0x48, 0x89, 0x6C, 0x24, 0x20, 0x41, 0x56, 0x48}}, {0x2ED9B0, {0x40, 0x56, 0x48, 0x83, 0xEC, 0x50, 0x48, 0x8B}},
     {kSwapModel, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83}},     {kDropSuitParts, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83}},
     {kFindComponent, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x4C, 0x8B, 0x49}},  {kSetParent, {0x40, 0x55, 0x53, 0x57, 0x48, 0x8D, 0x6C, 0x24}},
     {kGearFlag, {0x48, 0x89, 0x6C, 0x24, 0x20, 0x56, 0x48, 0x83}},      {kCloseShadow, {0x48, 0x89, 0x5C, 0x24, 0x18, 0x48, 0x89, 0x74}},
@@ -305,6 +306,9 @@ void LogSteam();
 void PrepareLift(NearPage& page);
 void OpenLift();
 void LogLift();
+void PrepareJoinText();
+void PrepareHands();
+void LogJoinText();
 void PrepareArrive();
 void PrepareHappens(NearPage& page);
 void OpenHappens();
@@ -354,6 +358,8 @@ struct LeaveSave {
     bool open = false;
     bool asked = false, passed = false, saw = false;
     bool guarded = false;
+    bool by_itself = false;
+    void (*title)() = nullptr;
     bool failed = false, told = false;
     int top = 0;
 };
@@ -572,6 +578,7 @@ inline void Tick(void* state) {
 inline volatile LONG g_left_cleanly = 0;
 inline void TakeHimOut();
 inline void PlacesGiveBack();
+inline void CourseFree();
 inline int FaultOnLeaving(const EXCEPTION_POINTERS* x, LONG* code, LONG64* rva) {
     *code = static_cast<LONG>(x->ExceptionRecord->ExceptionCode);
     *rva = static_cast<BYTE*>(x->ExceptionRecord->ExceptionAddress) - g_echo.base;
@@ -581,6 +588,11 @@ inline void LeaveCleanly() {
     if (InterlockedExchange(&g_left_cleanly, 1)) return;
     LONG code = 0;
     LONG64 rva = 0;
+    __try {
+        CourseFree();
+    } __except (FaultOnLeaving(GetExceptionInformation(), &code, &rva)) {
+        Event("FAULT %08lX at DS2.exe+%llX while his hands were given back after the first fault", code, rva);
+    }
     __try {
         TakeHimOut();
     } __except (FaultOnLeaving(GetExceptionInformation(), &code, &rva)) {
@@ -653,6 +665,8 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
     PreparePeople();
     PreparePuppets();
     PrepareNames();
+    PrepareJoinText();
+    PrepareHands();
     PrepareEnemyLook();
     PrepareHurt(e.page);
     PrepareNoticed(e.page);
@@ -883,6 +897,7 @@ inline void EchoLogLoop(LogFn log) {
         LogPlayers();
         LogSteam();
         LogLift();
+        LogJoinText();
         LogMap();
         LogShipLook();
         LogShipPlace();
