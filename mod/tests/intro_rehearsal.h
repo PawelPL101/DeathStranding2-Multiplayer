@@ -121,6 +121,8 @@ static double InLight(const FakeDesk& d, int x0, int y0, int x1, int y1) {
         for (int x = x0; x < x1; ++x) sum += (d.px[(y * d.wide + x) * 4] + d.px[(y * d.wide + x) * 4 + 1] + d.px[(y * d.wide + x) * 4 + 2]) / 3.0;
     return sum / ((x1 - x0) * (y1 - y0));
 }
+static int g_in_window = 0;
+static LRESULT CALLBACK InWindow(HWND, UINT, WPARAM, LPARAM) { return ++g_in_window, 55; }
 static void IntroRehearsal(BYTE* img) {
     IntroState& s = g_intro;
     const bool in = s.on && Rd<BYTE>(img, kTitleLines[0]) == 0xE9 && Rd<int>(img, kTitleLines[0] + 1) != static_cast<int>(kTitleDoes[0] - kTitleLines[0] - 5);
@@ -140,6 +142,46 @@ static void IntroRehearsal(BYTE* img) {
     }
     Check(pass, "intro: without it all nine lines of the title menu do what they always do, with all they are given, and it is noted that the menu was used");
     Check(held, "intro: while it plays none of the nine does anything, and it hears that one was pressed");
+
+    {
+        const auto key = [](USHORT vk, bool up) { RAWINPUT r = {}; r.header.dwType = RIM_TYPEKEYBOARD, r.data.keyboard.VKey = vk, r.data.keyboard.Flags = up ? RI_KEY_BREAK : 0; return r; };
+        const auto mouse = [](USHORT does) { RAWINPUT r = {}; r.header.dwType = RIM_TYPEMOUSE, r.data.mouse.usButtonFlags = does, r.data.mouse.lLastX = 5; return r; };
+        const RAWINPUT space = key(VK_SPACE, false), space_up = key(VK_SPACE, true), shot = key(VK_SNAPSHOT, false), alt = key(VK_MENU, false), click = mouse(RI_MOUSE_BUTTON_1_DOWN), click_up = mouse(RI_MOUSE_BUTTON_1_UP), moved = mouse(0);
+        s.hold = 0, s.playing = 1;
+        const bool free = !IntroTakes(s, WM_INPUT, &space) && !IntroTakes(s, WM_LBUTTONDOWN, nullptr) && !IntroTakes(s, WM_MOUSEMOVE, nullptr) && !s.hold;
+        s.hold = 1;
+        const bool quiet = IntroTakes(s, WM_INPUT, &moved) && IntroTakes(s, WM_MOUSEMOVE, nullptr) && IntroTakes(s, WM_MOUSEWHEEL, nullptr) && s.hold == 1;
+        const bool through = !IntroTakes(s, WM_INPUT, &space_up) && !IntroTakes(s, WM_INPUT, &click_up) && !IntroTakes(s, WM_KEYUP, nullptr) && !IntroTakes(s, WM_LBUTTONUP, nullptr) && !IntroTakes(s, WM_INPUT, &shot) &&
+                             !IntroTakes(s, WM_INPUT, &alt) && !IntroTakes(s, WM_SYSKEYDOWN, nullptr) && !IntroTakes(s, WM_ACTIVATEAPP, nullptr) && !IntroTakes(s, WM_CLOSE, nullptr) && !IntroTakes(s, WM_SETFOCUS, nullptr) && s.hold == 1;
+        const bool by_space = IntroTakes(s, WM_INPUT, &space) && s.hold == 2;
+        s.hold = 1;
+        const bool by_click = IntroTakes(s, WM_INPUT, &click) && s.hold == 2;
+        s.hold = 1;
+        const bool by_message = IntroTakes(s, WM_KEYDOWN, nullptr) && s.hold == 2;
+        s.hold = 1, s.playing = 0;
+        const bool early = IntroTakes(s, WM_INPUT, &space) && s.hold == 1;
+        s.hold = 0;
+        Check(free && quiet, "intro: the menu under it hears no mouse; without the intro the game hears everything");
+        Check(by_space && by_click && by_message && early, "intro: Space, a click, any key ends it and the menu does not get it; not before its first picture");
+        Check(through, "intro: what is let go, a screenshot, Alt, losing the front and closing the game go through");
+        LoadLibraryW(L"user32.dll");
+        void* const kept = s.keys.call_original;
+        s.keys.call_original = reinterpret_cast<void*>(&InWindow);
+        const auto window = reinterpret_cast<LRESULT(CALLBACK*)(HWND, UINT, WPARAM, LPARAM)>(img + kGameWindow);
+        g_in_window = 0, s.playing = 1;
+        const bool gets = window(reinterpret_cast<HWND>(1), WM_KEYDOWN, VK_SPACE, 7) == 55 && g_in_window == 1;
+        s.hold = 1;
+        const bool gets_not = window(reinterpret_cast<HWND>(1), WM_KEYDOWN, VK_SPACE, 7) == 0 && g_in_window == 1 && s.hold == 2 && window(reinterpret_cast<HWND>(1), WM_KEYUP, VK_SPACE, 7) == 55 && g_in_window == 2;
+        s.hold = s.playing = 0, g_in_window = 0;
+        InterlockedExchange64(&g_keys_held, Now());
+        const bool joins = window(reinterpret_cast<HWND>(1), WM_KEYDOWN, 'W', 7) == 0 && !g_in_window && !s.hold && window(reinterpret_cast<HWND>(1), WM_KEYUP, 'W', 7) == 55 && g_in_window == 1;
+        InterlockedExchange64(&g_keys_held, Now() - 2 * g_echo.freq);
+        const bool forgotten = window(reinterpret_cast<HWND>(1), WM_KEYDOWN, 'W', 7) == 55;
+        InterlockedExchange64(&g_keys_held, 0);
+        Check(joins && forgotten, "join: while he still connects the game hears no key either, and hears them again a second after nobody asks for that any more");
+        s.keys.call_original = kept, s.hold = 0, s.playing = 0;
+        Check(gets && gets_not && !s.keys_dead, "intro: the same through the game's own window procedure");
+    }
 
     CloseIntro();
     const int first = Rd<int>(img, kTitleLines[0] + 1);

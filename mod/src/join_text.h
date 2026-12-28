@@ -1,0 +1,114 @@
+#pragma once
+
+namespace ds2coop {
+
+constexpr uint32_t kShowBig = 0x14CC580, kHideBig = 0x14CC7B0;
+constexpr int kBigCorner = 5;
+constexpr float kBigX = 960, kBigY = 200;
+constexpr double kJoinLongest = 60;
+constexpr double kJoinSettles = 1;
+constexpr float kBigStays = 75;
+constexpr char kStillConnecting[] = "You're still connecting. This can take up to a minute.";
+constexpr LONG64 kJoinFights = 1ll << 16 | 1ll << 34 | 1ll << 54 | 1ll << 57 | 1ll << 58;
+
+struct JoinText {
+    LONG64 since = 0, ready = 0;
+    bool shows = false, done = false;
+    LONG shown = 0;
+    const char* why = "";
+};
+struct JoinIn {
+    bool world, title, guest, calling, open;
+    bool mine_away, his_known, his_here;
+    bool arrived, fights;
+    LONG64 now;
+    void (*hold)(bool);
+    void (*screen)(bool);
+};
+inline JoinText g_join;
+inline volatile LONG g_join_dead = 0;
+inline bool g_join_on = false;
+
+inline BYTE* BigTexts() {
+    BYTE* const holder = Rd<BYTE*>(g_echo.base, kFeedHolder);
+    return holder ? Rd<BYTE*>(holder, 0x50) : nullptr;
+}
+inline bool ShowBig(const char* text, float seconds) {
+    if (!BigTexts()) return false;
+    BYTE *line = g_echo.base + kNoText, *none = g_echo.base + kNoText;
+    Call<void>(kSetText, &line, text, static_cast<int>(strlen(text)));
+    Call<void>(kShowBig, kBigCorner, kBigX, kBigY, &line, &none, seconds);
+    Call<void>(kFreeText, &line);
+    return true;
+}
+inline void HideBig(const char* ours) {
+    BYTE* const all = BigTexts();
+    BYTE* const first = all && Rd<int>(all, 0x48) > 0 ? Rd<BYTE*>(all, 0x50) : nullptr;
+    const char* const shows = first ? Rd<const char*>(first, 0) : nullptr;
+    if (shows && *ours && !strcmp(shows, ours)) Call<void>(kHideBig, static_cast<BYTE>(0));
+}
+
+inline void JoinEnds(JoinText& j, const JoinIn& in, const char* why) {
+    in.hold(false), in.screen(false);
+    if (j.shows && in.world) HideBig(kStillConnecting);
+    j.shows = false, j.done = true, j.why = why;
+    Event("join: %s, %.1f s after he was in the world", why, j.since ? static_cast<double>(in.now - j.since) / static_cast<double>(g_echo.freq) : 0.0);
+}
+inline void JoinStep(JoinText& j, const JoinIn& in) {
+    if (in.title) {
+        if (j.since || j.done) in.hold(false), in.screen(false);
+        const LONG shown = j.shown;
+        return void((j = JoinText{}, j.shown = shown));
+    }
+    if (j.done) return;
+    if (!in.guest) return void((j.since && (JoinEnds(j, in, "nobody else is there, or he hosts"), true)));
+    if (!in.open && !in.calling) return void((j.since && (JoinEnds(j, in, "there is no line"), true)));
+    if (!in.world) return in.hold(false), in.screen(false);
+    if (!j.since) j.since = in.now;
+    const auto seconds = [&](LONG64 since) { return static_cast<double>(in.now - since) / static_cast<double>(g_echo.freq); };
+    if (!(in.open && in.arrived && in.his_known && in.his_here && !in.mine_away)) j.ready = 0;
+    else if (!j.ready) j.ready = in.now;
+    if (j.ready && seconds(j.ready) >= kJoinSettles) return JoinEnds(j, in, "he is in");
+    if (seconds(j.since) >= kJoinLongest) return JoinEnds(j, in, "A MINUTE IS OVER, and he is let go all the same");
+    in.hold(!in.fights), in.screen(!in.fights);
+    if (!j.shows && ShowBig(kStillConnecting, kBigStays)) j.shows = true, ++j.shown, Event("join: he is told that he is still connecting");
+}
+inline bool StillJoining() { return g_two_pcs && g_join_on && !g_join_dead && g_pair.wire.pair.role == PairRole::Join && !g_join.done; }
+inline void JoinStep(bool world) {
+    if (!g_join_on || !g_two_pcs) return;
+    const SkyIn line = SkyInNow(world && g_echo.sam_model);
+    constexpr uint32_t away = kWordScene | kWordMoving | kWordNoSteps;
+    JoinIn in = {};
+    in.world = line.world && g_echo.sam_entity && !(g_echo.s.bits0 & kLeaveBits), in.title = g_echo.on_title;
+    in.guest = g_pair.wire.pair.role == PairRole::Join;
+    const bool stops = g_pair.wire.left || KickHolds() || g_echo.on_title;
+    in.open = !stops && line.open && g_pair.seen == LineState::Open;
+    in.calling = !stops && g_pair.open && !g_pair.why && g_pair.seen == LineState::Calling;
+    in.mine_away = (line.mine & away) != 0 || !(line.mine & kWordHere);
+    in.his_known = line.his_at && line.micro - line.his_at < kWordFor;
+    in.his_here = (line.his & kWordHere) != 0;
+    in.arrived = !g_lift_on || g_lift_dead || g_lift.phase == LiftPhase::Done;
+    in.fights = (g_echo.s.bits0 & kJoinFights) != 0, in.now = Now(), in.hold = [](bool on) { HoldHands(g_join_hands, on); }, in.screen = &ShowJoinScreen;
+    Guarded(&g_join_dead, "the guest comes in", [&] { JoinStep(g_join, in); });
+    if (g_join_dead) HoldHands(g_join_hands, false), ShowJoinScreen(false);
+}
+inline void PrepareJoinText() {
+    static const struct { uint32_t at; BYTE n, bytes[24]; } known[] = {
+        {0x14CC580, 24, {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08, 0x48, 0x89, 0x78, 0x10, 0x55, 0x48, 0x8D, 0x68, 0xA8, 0x48, 0x81, 0xEC, 0x50, 0x01, 0x00, 0x00, 0xC5}},
+        {0x14CC5C9, 3, {0x89, 0x5D, 0xD4}},
+        {0x14CC622, 7, {0x48, 0x8B, 0x05, 0xD7, 0x26, 0xD1, 0x08}},
+        {0x14CC632, 4, {0x4C, 0x8B, 0x40, 0x50}},
+        {0x14CC636, 4, {0x49, 0x63, 0x40, 0x48}},
+        {0x14CC7B0, 23, {0x48, 0x8B, 0x05, 0x49, 0x25, 0xD1, 0x08, 0x44, 0x0F, 0xB6, 0xC1, 0x48, 0x8B, 0x50, 0x50, 0x48, 0x83, 0xC2, 0x48, 0xE9, 0x68, 0xD9, 0x19}},
+    };
+    bool same = true;
+    for (const auto& k : known) same = same && !memcmp(g_echo.base + k.at, k.bytes, k.n);
+    g_join_on = same;
+}
+inline void LogJoinText() {
+    if (g_log_now && g_two_pcs) g_log_now("join: %s; text shown %d times, %s%s | held %d times (steps not %d%s) | warning over the screen %ld times, not to be seen %ld, no window %ld%s", !g_join_on ? "OFF (the game's code differs)" : g_join_dead ? "OFF AFTER A FAULT" : "on", g_join.shown, g_join.done ? "over: " : g_join.since ? "he is coming in" : "not begun", g_join.why,
+                                              g_join_hands.times, g_join_hands.no_steps, g_join_hands.dead || g_join_hands.let_dead ? ", OFF AFTER A FAULT" : g_join_hands.ready ? "" : ", OFF: the code differs",
+                                              g_join_screen.shown, g_join_screen.not_seen, g_join_screen.no_window, g_join_screen.dead ? ", OFF AFTER A FAULT" : "");
+}
+
+}

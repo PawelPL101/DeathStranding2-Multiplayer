@@ -25,6 +25,8 @@ struct IntroState {
     volatile LONG playing = 0;
     HANDLE go = nullptr;
     Patch8 lines[kTitleLineCount];
+    Detour keys;
+    volatile LONG taken = 0, presses = 0, keys_dead = 0;
 };
 inline IntroState g_intro;
 static_assert(offsetof(IntroState, touched) == offsetof(IntroState, hold) + 4, "the gates write it as hold + 4");
@@ -384,8 +386,8 @@ inline DWORD WINAPI IntroThread(void*) {
         Event("intro, more: drawn by %s%s%s (%08lX) at %d x %d | the screen refreshes every %.3f ms%s, a picture should stay %.2f ms; from one to the next: 19 of 20 up to %.1f ms, the longest %.1f ms, %d stayed too long, %d times none was finished in time",
               run.by_card ? "the card" : run.frames ? "the processor" : "nobody", *desk.card.failed ? ", the card: " : "", desk.card.failed, desk.card.why, desk.drawn_wide, desk.drawn_high, desk.refresh * 1000,
               run.lost ? " (then it was not heard any more)" : run.beat ? "" : " (not waited for)", run.length * 1000, run.usual * 1000, run.most * 1000, run.late, run.unready);
-        Event("intro, the screen: Windows says %d (3: the screen is the game's alone), the game's pictures are of the flip kind: %d (-1: not known) | waited %.1f s for the game to come to the front | the game had come over the intro's window %d times",
-              desk.windows_says, desk.screen_kind.flip, run.waited, desk.lifted);
+        Event("intro, the screen: Windows says %d (3: the screen is the game's alone), the game's pictures are of the flip kind: %d (-1: not known) | waited %.1f s for the game to come to the front | the game had come over the intro's window %d times | kept from the menu: %ld, presses %ld",
+              desk.windows_says, desk.screen_kind.flip, run.waited, desk.lifted, s.taken, s.presses);
     });
     InterlockedExchange(&s.playing, 0);
     g_song.End();
@@ -411,6 +413,51 @@ inline void IntroStep() {
     InterlockedExchange(&g_song.stop, 1);
 }
 
+constexpr uint32_t kGameWindow = 0xD30890;
+enum class IntroKey : int { Pass, Take, Press };
+inline IntroKey IntroHears(UINT m, const RAWINPUT* raw) {
+    const auto left_alone = [](UINT k) { return k == VK_SNAPSHOT || k == VK_MENU || k == VK_LMENU || k == VK_RMENU || k == VK_LWIN || k == VK_RWIN || (k >= VK_BROWSER_BACK && k <= VK_LAUNCH_APP2); };
+    switch (m) {
+        case WM_KEYDOWN: case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_XBUTTONDOWN:
+        case WM_LBUTTONDBLCLK: case WM_RBUTTONDBLCLK: case WM_MBUTTONDBLCLK: case WM_XBUTTONDBLCLK: return IntroKey::Press;
+        case WM_CHAR: case WM_MOUSEMOVE: case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL: return IntroKey::Take;
+        case WM_INPUT: break;
+        default: return IntroKey::Pass;
+    }
+    if (!raw) return IntroKey::Take;
+    if (raw->header.dwType == RIM_TYPEKEYBOARD) return (raw->data.keyboard.Flags & RI_KEY_BREAK) || left_alone(raw->data.keyboard.VKey) ? IntroKey::Pass : IntroKey::Press;
+    if (raw->header.dwType != RIM_TYPEMOUSE) return IntroKey::Pass;
+    constexpr USHORT down = RI_MOUSE_BUTTON_1_DOWN | RI_MOUSE_BUTTON_2_DOWN | RI_MOUSE_BUTTON_3_DOWN | RI_MOUSE_BUTTON_4_DOWN | RI_MOUSE_BUTTON_5_DOWN;
+    constexpr USHORT up = RI_MOUSE_BUTTON_1_UP | RI_MOUSE_BUTTON_2_UP | RI_MOUSE_BUTTON_3_UP | RI_MOUSE_BUTTON_4_UP | RI_MOUSE_BUTTON_5_UP;
+    const USHORT does = raw->data.mouse.usButtonFlags;
+    return does & down ? IntroKey::Press : does & up ? IntroKey::Pass : IntroKey::Take;
+}
+inline volatile LONG64 g_keys_held = 0;
+inline bool KeysHeld() { return g_keys_held && Now() - g_keys_held < g_echo.freq; }
+inline bool IntroTakes(IntroState& s, UINT m, const RAWINPUT* raw) {
+    if (!s.hold && !KeysHeld()) return false;
+    const IntroKey k = IntroHears(m, raw);
+    if (k == IntroKey::Pass) return false;
+    InterlockedIncrement(&s.taken);
+    if (k == IntroKey::Press && s.playing) InterlockedIncrement(&s.presses), InterlockedCompareExchange(&s.hold, 2, 1);
+    return true;
+}
+inline LRESULT CALLBACK GameWindowHook(HWND w, UINT m, WPARAM a, LPARAM b) {
+    IntroState& s = g_intro;
+    if ((s.hold || KeysHeld()) && !s.keys_dead) {
+        bool takes = false;
+        const HMODULE user = GetModuleHandleW(L"user32.dll");
+        Guarded(&s.keys_dead, "the keys while the intro plays", [&] {
+            RAWINPUT raw = {};
+            UINT size = sizeof(raw);
+            const bool read = m == WM_INPUT && user && IntroDesk::Fn(user, static_cast<decltype(&::GetRawInputData)>(nullptr), "GetRawInputData")(reinterpret_cast<HRAWINPUT>(b), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) != static_cast<UINT>(-1);
+            takes = user && (m != WM_INPUT || read) && IntroTakes(s, m, read ? &raw : nullptr);
+        });
+        if (takes) return m == WM_INPUT ? IntroDesk::Fn(user, static_cast<decltype(&::DefWindowProcW)>(nullptr), "DefWindowProcW")(w, m, a, b) : 0;
+    }
+    return reinterpret_cast<LRESULT(CALLBACK*)(HWND, UINT, WPARAM, LPARAM)>(s.keys.call_original)(w, m, a, b);
+}
+
 inline void PutGate(BYTE* p, const volatile LONG* hold, const BYTE* does) {
     const BYTE ask[] = {0xF0, 0x83, 0x48, 0x04, 0x01, 0x83, 0x38, 0x00, 0x75, 0x0E}, held[] = {0xC7, 0x00, 0x02, 0x00, 0x00, 0x00, 0x33, 0xC0, 0xC3};
     p[0] = 0x48, p[1] = 0xB8, memcpy(p + 2, &hold, 8);
@@ -429,10 +476,14 @@ inline bool PrepareIntro(NearPage& page) {
         memcpy(now + 1, &to, 4), memcpy(then + 1, &ours, 4);
         if (!s.lines[i].Prepare(at, now, then)) return false;
     }
+    static const BYTE window[] = {0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x60}, given[] = {0x48, 0x8D, 0x05, 0x46, 0x11, 0x00, 0x00};
+    if (memcmp(g_echo.base + kGameWindow, window, sizeof(window)) || memcmp(g_echo.base + 0xD2F743, given, sizeof(given)) ||
+        !s.keys.Prepare(page, g_echo.base + kGameWindow, reinterpret_cast<const void*>(&GameWindowHook), 11)) return false;
     return s.on = true;
 }
 inline void CloseIntro() {
     for (Patch8& l : g_intro.lines) l.Disable();
+    g_intro.keys.Disable();
     g_intro.on = false, InterlockedExchange(&g_intro.hold, 0);
 }
 inline void OpenIntro(bool play) {
@@ -440,6 +491,7 @@ inline void OpenIntro(bool play) {
     if (!s.on || !g_title.on) return CloseIntro();
     for (Patch8& l : s.lines)
         if (!l.Enable()) return CloseIntro();
+    if (!s.keys.Enable()) return CloseIntro();
     if (!play) return;
     s.go = CreateEventW(nullptr, TRUE, FALSE, nullptr), s.step = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     const HANDLE t = s.go ? CreateThread(nullptr, 0, &IntroThread, nullptr, 0, nullptr) : nullptr;
