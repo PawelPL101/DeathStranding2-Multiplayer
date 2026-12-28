@@ -12,6 +12,7 @@ struct SecondPair {
     float hips[3];
     BYTE trucks[64][0x40];
     int serial[64], steps;
+    LONG says[2];
     double slip, beside, fell, speed_y;
     int fell_from_seat;
 };
@@ -58,6 +59,7 @@ static void SecondStep(VhPair& p, int i, const RidesIn&) {
         }
     Seats& s = t.s[i];
     SeatTick(s, t.keep[i], t.his[i], n);
+    t.says[i] = SeatLine(s, t.his[i], n);
     if (i && !t.rides_own && Rd<double>(t.sam[1], 16) - g_2nd_ground > 0.5 && !SeatHolds(s)) ++g_2nd_air;
     if (p.rides[i] || (i && (t.stands_still || t.rides_own))) return;
     if (i && t.asleep) return void(s.put && InterlockedIncrement(&s.asleep));
@@ -206,7 +208,7 @@ static void RideSeatRehearsal(BYTE* img) {
     g_2nd.button[1] = true, SecondDrive(p, 30, 25);
     const bool fast = g_2nd.s[1].stage == kSeatInside && g_2nd.s[1].held_in == 1;
     SecondDrive(p, 60, 0);
-    g_2nd.button[1] = true, VhRun(p, 60);
+    g_2nd.button[1] = true, VhRun(p, 130);
     const double y = Rd<double>(t, 0xF0) + 0.4;
     Check(fast && SecondStands(1000 - 1.85, y) && !g_2nd.s[0].carries && !g_2nd.s[0].mine.gives && g_2nd.s[1].outs[kSeatButton] == 1 && g_2nd.s[1].spot[0] == 1,
           "second seat: the button lets him out when the truck is slow, beside it, on the ground, upright; not at 90 km/h");
@@ -214,12 +216,17 @@ static void RideSeatRehearsal(BYTE* img) {
     const bool in_again = SecondPress(p);
     Check(in_again && g_2nd.s[1].times == 2, "second seat: and in again");
 
-    t = SecondStart(p), SecondPress(p), SecondDrive(p, 120, 10), SecondDrive(p, 20, 0), p.rides[0] = nullptr, VhRun(p, 60);
+    t = SecondStart(p), SecondPress(p), SecondDrive(p, 120, 10), SecondDrive(p, 20, 0), p.rides[0] = nullptr, VhRun(p, 120);
     const bool he_left = SecondStands(1000 - 1.85, Rd<double>(t, 0xF0) + 0.4);
     VhRun(p, 60);
     if (!he_left) printf("      (stage %d, put %ld, fell %d, at %.2f %.2f %.2f, truck %.2f, outs %d %d %d)\n", g_2nd.s[1].stage, g_2nd.s[1].put, g_2nd.fell_from_seat, Rd<double>(g_2nd.sam[1], 0), Rd<double>(g_2nd.sam[1], 8), Rd<double>(g_2nd.sam[1], 16), Rd<double>(t, 0xF0), g_2nd.s[1].outs[kSeatDriver], g_2nd.s[1].outs[kSeatPicture], g_2nd.s[1].spot[0]);
     Check(he_left && VhKind(g_vh_world[1], kRideKind) == 1, "second seat: he gets off: my Sam stands beside the truck, and then the real one comes");
-    t = SecondStart(p), SecondPress(p), g_2nd.hidden = true, VhRun(p, 60);
+    t = SecondStart(p), SecondPress(p), g_2nd.hidden = true, VhRun(p, 40);
+    const bool blinks = g_2nd.s[1].stage == kSeatInside;
+    g_2nd.hidden = false, VhRun(p, 60);
+    const bool goes_on = g_2nd.s[1].stage == kSeatInside && g_2nd.s[0].carries;
+    Check(blinks && goes_on, "second seat: his truck is not told for a moment: he stays in it");
+    g_2nd.hidden = true, VhRun(p, 120);
     Check(SecondStands(1000 - 1.85, 2000.4) && g_2nd.s[1].outs[kSeatPicture] == 1, "second seat: his truck is not to be seen any more (it broke): he stands where it was");
     t = SecondStart(p), SecondPress(p), VhMeet(p), p.open = false, VhRun(p, 60);
     Check(SecondStands(1000 - 1.85, 2000.4) && !g_2nd.s[0].carries && !g_2nd.s[0].mine.gives && g_2nd.s[1].outs[kSeatLine] + g_2nd.s[1].outs[kSeatDriver] == 1, "second seat: the line is lost: he gets out, and nobody sits in the real one");
@@ -227,7 +234,7 @@ static void RideSeatRehearsal(BYTE* img) {
     const bool still = g_2nd.s[1].stage == kSeatLands;
     VhRun(p, 30);
     Check(still && SecondStands(1000 - 1.85, Rd<double>(t, 0xF0) + 0.4 - 20 * 8 / 60.0) && g_2nd.s[1].outs[kSeatLeaves] == 1, "second seat: Disconnect: he is out and on the ground before the game may save");
-    t = SecondStart(p), SecondPress(p), g_2nd.leaves[0] = true, VhRun(p, 1), g_2nd.leaves[0] = false, VhRun(p, 60);
+    t = SecondStart(p), SecondPress(p), g_2nd.leaves[0] = true, VhRun(p, 1), g_2nd.leaves[0] = false, VhRun(p, 120);
     Check(!g_2nd.s[0].carries && SecondStands(1000 - 1.85, 2000.4) && g_2nd.s[1].outs[kSeatDriver] == 1, "second seat: the driver leaves the game: he takes it back, and my Sam gets out");
     SecondStart(p), SecondPress(p), SecondDrive(p, 60, 10), g_2nd.stands_still = true, SecondDrive(p, 240, 10);
     const bool waits_for_me = g_2nd.s[1].stage == kSeatInside;
@@ -261,7 +268,7 @@ static void RideSeatRehearsal(BYTE* img) {
         SecondStart(p), g_2nd.button[1] = true, VhRun(p, 1);
         const bool asked = g_2nd.s[1].stage == kSeatAsks;
         for (int n = 0; n < 60 && k && g_2nd.s[1].stage != kSeatInside; ++n) VhRun(p, 1);
-        if (k == 2) VhRun(p, 40), g_2nd.button[1] = true, VhRun(p, 3);
+        if (k == 2) VhRun(p, 60), g_2nd.button[1] = true, VhRun(p, 3);
         const bool there = asked && g_2nd.s[1].stage == (k == 0 ? kSeatAsks : k == 1 ? kSeatInside : kSeatLands);
         g_2nd.rides_own = true, VhRun(p, 1);
         const Seats& s = g_2nd.s[1];
@@ -280,36 +287,55 @@ static void RideSeatRehearsal(BYTE* img) {
     Check(lets_go, "second seat: in a scene, a death or a loading he is let go at once, and the game puts him where it wants");
     SecondStart(p), SecondPress(p), g_2nd.state[1] = 25, VhRun(p, 30);
     const bool hurt = g_2nd.s[1].stage == kSeatInside;
-    g_2nd.state[1] = 1, VhRun(p, 60), g_2nd.state[1] = 13, VhRun(p, 100);
-    Check(hurt && SecondStands(1000 - 1.85, 2000.4) && g_2nd.s[1].odd_state == 13, "second seat: a moment of something else he stays, longer and he is out, and the log says what it was");
+    g_2nd.state[1] = 1, VhRun(p, 60), g_2nd.state[1] = 13, VhRun(p, 300);
+    const bool sits_on = g_2nd.s[1].stage == kSeatInside;
+    g_2nd.state[1] = 11, VhRun(p, 100);
+    Check(hurt && sits_on && SecondStands(1000 - 1.85, 2000.4) && g_2nd.s[1].odd_state == 11 && g_2nd.s[1].mine.why == 32 + kSeatState && g_2nd.his[0].why == 32 + kSeatState,
+          "second seat: whatever else his body does he stays; on a rope or a ladder he is out, and both logs say why");
     t = SecondStart(p), SecondPress(p);
     const float over[9] = {0, 0, 1, 0, 1, 0, -1, 0, 0};
     memcpy(t + 0x100, over, 36), VhRun(p, 60);
     Check(g_2nd.s[1].stage == kSeatOutside && g_2nd.s[1].outs[kSeatTurned] == 1 && !g_2nd.fell_from_seat && Rd<float>(g_2nd.sam[1], 24 + 32) > 0.999f, "second seat: it lies on its side: he is out, on his feet");
     t = SecondStart(p), SecondPress(p), PutD(t, 0xE8, 1400), VhRun(p, 60);
     Check(SecondStands(1000 - 1.85, 2000.4) && g_2nd.s[1].outs[kSeatJump] == 1, "second seat: it is suddenly 400 m away: he does not go with it");
-    SecondStart(p), g_2nd.nobody_carries = true, SecondPress(p), SecondDrive(p, 200, 10);
+    SecondStart(p), g_2nd.nobody_carries = true, SecondPress(p), SecondDrive(p, 300, 10);
     Check(g_2nd.s[1].stage == kSeatOutside && g_2nd.s[1].outs[kSeatLost] == 1 && !g_2nd.s[1].put, "second seat: the game does not carry him as it was read: given up, and told");
 
-    SecondStart(p), SecondPress(p), g_2nd_wall[0] = true, g_2nd.button[1] = true, VhRun(p, 60);
+    SecondStart(p), SecondPress(p), VhRun(p, 40), g_2nd_wall[0] = true, g_2nd.button[1] = true, VhRun(p, 60);
     const bool behind = g_2nd.s[1].stage == kSeatOutside && fabs(Rd<double>(g_2nd.sam[1], 0) - 1000) < 0.05 && fabs(Rd<double>(g_2nd.sam[1], 8) - (2000 - 3.7)) < 0.05 && !g_2nd.fell_from_seat;
-    SecondStart(p), SecondPress(p), g_2nd_wall[0] = g_2nd_wall[1] = true, g_2nd.button[1] = true, VhRun(p, 60);
+    SecondStart(p), SecondPress(p), VhRun(p, 40), g_2nd_wall[0] = g_2nd_wall[1] = true, g_2nd.button[1] = true, VhRun(p, 60);
     const bool across = SecondStands(1000 + 1.85, 2000.4);
-    SecondStart(p), SecondPress(p), g_2nd_wall[0] = g_2nd_wall[1] = g_2nd_wall[2] = true, g_2nd.button[1] = true, VhRun(p, 60);
+    SecondStart(p), SecondPress(p), VhRun(p, 40), g_2nd_wall[0] = g_2nd_wall[1] = g_2nd_wall[2] = true, g_2nd.button[1] = true, VhRun(p, 60);
     if (!behind || !across) printf("      (%d %d, at %.2f %.2f %.2f)\n", behind, across, Rd<double>(g_2nd.sam[1], 0), Rd<double>(g_2nd.sam[1], 8), Rd<double>(g_2nd.sam[1], 16));
     Check(behind && across && SecondStands(999.5, 2000.4), "second seat: a wall beside it: he gets out behind it, else on the other side, else where the seat was");
-    t = SecondStart(p), SecondPress(p), g_2nd_ground = 5, g_2nd.hidden = true, VhRun(p, 60);
+    t = SecondStart(p), SecondPress(p), g_2nd_ground = 5, g_2nd.hidden = true, VhRun(p, 130);
     Check(SecondStands(999.5, 2000.4), "second seat: it went over an edge: he is put on the ground below, and does not fall there");
+
+    {
+        LONG* const says = g_2nd.says;
+        SecondStart(p, 4.5);
+        const bool far_quiet = !says[1];
+        SecondStart(p);
+        const bool beside = says[1] == kSaysRideAlong && !says[0] && !g_2nd.s[1].asks;
+        SecondPress(p);
+        const bool in_it = says[1] == kSaysGetOut && !says[0];
+        SecondDrive(p, 40, 8);
+        const bool driving = !says[1] && g_2nd.s[1].stage == kSeatInside;
+        SecondStart(p), SecondDrive(p, 20, 5);
+        const bool passing = !says[1];
+        SecondStart(p), g_2nd.near_own = true, VhRun(p, 2);
+        Check(far_quiet && beside && in_it && driving && passing && !says[1], "second seat: the screen says Ride Along beside his truck and Get Out in it, and nothing from afar, while it drives, or when the key would take a vehicle of this PC");
+    }
 
     SecondStart(p, 4.5), SecondPress(p);
     const bool far_off = !g_2nd.s[1].asks && g_2nd.s[1].too_far == 1;
     SecondStart(p, -2.2), SecondPress(p);
-    const bool his_side = !g_2nd.s[1].asks && g_2nd.s[1].too_far == 1;
+    const bool his_side = g_2nd.s[1].asks == 1 && !g_2nd.s[1].too_far && g_2nd.s[1].stage == kSeatInside && fabs(Rd<double>(g_2nd.sam[1], 0) - 999.5) < 0.05;
     SecondStart(p), SecondDrive(p, 20, 5), g_2nd.button[1] = true, SecondDrive(p, 5, 5);
     const bool too_fast = !g_2nd.s[1].asks && g_2nd.s[1].too_fast == 1;
     SecondStart(p), g_2nd.seat[0] = 0.05, VhRun(p, 90), SecondPress(p);
     const bool middle = !g_2nd.s[1].asks && g_2nd.s[1].no_seat == 1;
-    Check(far_off && his_side && too_fast && middle, "second seat: not from afar, not from the driver's side, not while it drives, and not where the driver sits in the middle");
+    Check(far_off && his_side && too_fast && middle, "second seat: not from afar, but from the driver's side too, and it is still the free seat he gets; not while it drives, and not where the driver sits in the middle");
     SecondStart(p), g_2nd.leaves[0] = true, SecondPress(p);
     Check(g_2nd.s[1].asks == 1 && g_2nd.s[1].turned_away == 1 && g_2nd.s[1].stage == kSeatOutside && !g_2nd.s[1].mine.wants, "second seat: the driver's PC can say no");
     SecondStart(p), p.open = true, g_2nd.gone[0] = false;
@@ -496,10 +522,38 @@ static void RideSeatRehearsal(BYTE* img) {
         memcpy(static_cast<void*>(&g_seats), &was, sizeof(was));
     }
     {
+        static RideWatch w;
+        w = {};
+        LONG64 now = 5000 * g_echo.freq;
+        alignas(16) BYTE car[0x40] = {};
+        const float car_turn[9] = {0, -1, 0, 1, 0, 0, 0, 0, 1};
+        PutD(car, 0, 1000), PutD(car, 8, 2000), PutD(car, 16, 30), memcpy(car + 24, car_turn, 36);
+        double me[3] = {1000, 1990, 30};
+        const int from = g_events_written;
+        g_event_count = 0;
+        for (int i = 0; i < 180; ++i) now += g_echo.freq / 60, me[1] += 3.0 / 60 * (i >= 60), RideWatchStep(w, me, i < 120 ? 1 : 13, nullptr, 0, now);
+        const bool quiet = g_events_written == from;
+        me[2] = 31;
+        for (int i = 0; i < 200; ++i) now += g_echo.freq / 60, g_event_count = 0, RideWatchStep(w, me, 14, car, 1, now);
+        const int lines = g_events_written - from;
+        bool side = false, seat = false, fits = true;
+        for (int i = from; i < from + lines; ++i) {
+            const char* const e = g_events[i % kEvents];
+            side = side || strstr(e, ": 7.") || strstr(e, "s 7."), seat = seat || strstr(e, "state 14: 4.0 0.0 1.0"), fits = fits && strlen(e) < 395;
+        }
+        if (!(quiet && lines >= 5 && lines < 12 && side && seat && fits)) for (int i = from; i < from + lines; ++i) printf("      %s\n", g_events[i % kEvents]);
+        Check(quiet && lines >= 5 && lines < 12 && side && seat && fits, "getting on: the log tells from which side of the vehicle, how fast and by which way he came to the seat, once");
+        for (int i = 0; i < 6000; ++i) now += g_echo.freq / 60, RideWatchStep(w, me, 14, i % 200 < 100 ? car : nullptr, 1, now);
+        const int most = g_events_written;
+        for (int i = 0; i < 600; ++i) now += g_echo.freq / 60, RideWatchStep(w, me, 14, i % 200 < 100 ? car : nullptr, 1, now);
+        RideWatchStep(w, nullptr, 0, nullptr, 0, now);
+        Check(w.told == kWatchTold && g_events_written == most && !w.count, "getting on: told so many times in a session and no more");
+    }
+    {
         const SeatRow good = {1, 0, 3, 5, 1, 0, 0, 0};
         int refused = 0, wrong = 0;
         const auto bad = [&](auto change) { SeatRow r = good; change(r), ++wrong, refused += !GoodSeat(r); };
-        bad([](SeatRow& r) { r.live = 2; }), bad([](SeatRow& r) { r.to = 1; }), bad([](SeatRow& r) { r.wants = -1; }), bad([](SeatRow& r) { r.sits = 2; }), bad([](SeatRow& r) { r.wants = 0; }), bad([](SeatRow& r) { r.gives = -4; }), bad([](SeatRow& r) { r.none = 1; });
+        bad([](SeatRow& r) { r.live = 2; }), bad([](SeatRow& r) { r.to = 1; }), bad([](SeatRow& r) { r.wants = -1; }), bad([](SeatRow& r) { r.sits = 2; }), bad([](SeatRow& r) { r.wants = 0; }), bad([](SeatRow& r) { r.gives = -4; }), bad([](SeatRow& r) { r.why = kSeatWhys; });
         Check(GoodSeat(good) && refused == wrong, "second seat: rows that make no sense are refused");
     }
 }

@@ -60,7 +60,7 @@ struct RidesHis {
     RideRow row[kRideRows] = {};
     RideStand stand[kRideRows] = {};
     bool plays = false;
-    int made = 0, taken = 0, remade = 0, lost = 0, no_room = 0, not_made = 0, no_recipe = 0, waited = 0, held = 0, held_long = 0, no_copy = 0, late = 0, early = 0, before = 0, after = 0, blocked = 0, put_back = 0;
+    int made = 0, taken = 0, remade = 0, lost = 0, no_room = 0, not_made = 0, no_recipe = 0, waited = 0, held = 0, held_long = 0, no_copy = 0, late = 0, early = 0, before = 0, after = 0, blocked = 0, put_back = 0, rested = 0;
     double slowest = 0, off = 0;
     volatile LONG refused = 0;
 };
@@ -81,7 +81,7 @@ inline RidesHis g_his_rides;
 inline Rides g_rides;
 
 struct RidesIn {
-    bool tells, plays;
+    bool tells, plays, rests;
     uint16_t area;
     BYTE* my_ride;
     int my_piece;
@@ -219,6 +219,46 @@ inline void ForgetMine(RideMine& m) {
     if (m.weak.target || m.weak.prev || m.weak.next) SetWeak(&m.weak, nullptr);
     m = {};
 }
+inline RideMine* RowOfRide(RidesMine& a, BYTE* v, int type, uint32_t area) {
+    RideMine *mine = nullptr, *room = nullptr;
+    for (RideMine& m : a.ride)
+        if (m.v == v && RideAlive(v, m.weak)) mine = &m;
+    for (RideMine& m : a.ride)
+        if (!mine && (!room || (room->row.number && (!m.row.number || m.used < room->used)))) room = &m;
+    if (mine) return mine;
+    a.pushed_out += room->row.number != 0;
+    ForgetMine(*room);
+    room->row.number = ++a.numbers, room->row.serial = 1, room->row.type = type, room->row.area = area;
+    room->v = v, SetWeak(&room->weak, v);
+    return room;
+}
+inline int RidesInScene(const RidesMine& a, const BYTE* m, const BYTE* sam, BYTE** out, int room) {
+    int n = 0;
+    double me[3];
+    memcpy(me, sam + 0xE8, 24);
+    for (int i = 0, count = Rd<int>(m, 0x7950); i < count && i < 114 && n < room; ++i) {
+        BYTE* const v = Rd<BYTE*>(m, 0x30 + static_cast<size_t>(i) * 0x110 + 0xA0);
+        if (!v || v == Rd<const BYTE*>(sam, 0x80)) continue;
+        const int type = Rd<int>(v, 0x490), kind = Rd<int>(v, 0x498);
+        const uint64_t flags = Rd<uint64_t>(v, 0x98);
+        if ((type != 1 && type != 2) || kind < 0 || kind > 2 || (flags & 6) != 2 || !(flags >> 27 & 1) || flags >> 29 & 1) continue;
+        double at[3];
+        memcpy(at, v + 0xE8, 24);
+        if (!(Metres(at, me) < kUnheldRideNear)) continue;
+        bool there = false;
+        for (const RideMine& r : a.ride) there = there || (r.v == v && RideAlive(v, r.weak) && r.row.number && r.row.how == kRideParked && Metres(at, r.row.place) < 0.05);
+        if (!there) out[n++] = v;
+    }
+    return n;
+}
+inline int RidesInScene(const BYTE* sam, BYTE** out, int room) {
+    const BYTE* const m = Global(kRideManager);
+    return m && g_rides.on && !g_rides.dead ? RidesInScene(g_my_rides, m, sam, out, room) : 0;
+}
+inline void RideShown(BYTE* v, int piece, LONG64 now) {
+    RideMine* const mine = RowOfRide(g_my_rides, v, Rd<int>(v, 0x490), Rd<uint16_t>(v, 0x510));
+    mine->row.piece = piece, mine->row.how = kRideDriven, mine->used = now, mine->left = 0;
+}
 inline void RidesTell(RidesMine& a, const RidesIn& in) {
     const auto part = [&](double seconds) { return static_cast<LONG64>(seconds * static_cast<double>(g_echo.freq)); };
     BYTE* const v = in.tells ? in.my_ride : nullptr;
@@ -227,17 +267,7 @@ inline void RidesTell(RidesMine& a, const RidesIn& in) {
     if (v && v != a.last && (type == 1 || type == 2) && !goes) ++a.special;
     if (in.tells) a.last = v;
     if (goes) {
-        RideMine *mine = nullptr, *room = nullptr;
-        for (RideMine& m : a.ride)
-            if (m.v == v && RideAlive(v, m.weak)) mine = &m;
-        for (RideMine& m : a.ride)
-            if (!mine && (!room || (room->row.number && (!m.row.number || m.used < room->used)))) room = &m;
-        if (!mine) {
-            a.pushed_out += room->row.number != 0;
-            ForgetMine(*room), mine = room;
-            mine->row.number = ++a.numbers, mine->row.serial = 1, mine->row.type = type, mine->row.area = in.area;
-            mine->v = v, SetWeak(&mine->weak, v);
-        }
+        RideMine* const mine = RowOfRide(a, v, type, in.area);
         if (in.my_piece >= 0) mine->row.piece = in.my_piece;
         mine->row.how = kRideDriven, mine->used = in.now, mine->left = 0;
     }
@@ -397,6 +427,10 @@ inline void RidesPlay(RidesHis& h, const RidesIn& in) {
             continue;
         }
         s.driven = 0;
+        if (in.rests && s.state == kRideStands && same && r.how == kRideParked && r.serial == s.serial && r.area == in.area) {
+            KeepRideShut(s.v), ++h.rested;
+            continue;
+        }
         const bool wanted = here && same && r.how == kRideParked && r.serial == s.serial;
         if (!wanted) {
             if (s.state == kRideStands && here && same && r.how == kRideParked) ++h.remade;
@@ -487,6 +521,8 @@ inline void RidesStep(bool world) {
         RidesIn in = {};
         in.area = co && Rd<BYTE>(co, 0xA8) && !Rd<int>(co, 0x30) ? Rd<uint16_t>(co, 0x50) : 0xFFFF;
         in.tells = calm, in.plays = calm && line.open && in.area != 0xFFFF && g_leave.phase == LeavePhase::Idle;
+        constexpr LONG64 away = 1ll << 13 | 1ll << 14 | 1ll << 24 | 1ll << 31;
+        in.rests = g_two_pcs && line.world && sam && !calm && !(g_echo.s.bits0 & away) && line.open && in.area != 0xFFFF && g_leave.phase == LeavePhase::Idle;
         in.now = Clock(), in.my_ride = calm && IsRide(Rd<BYTE*>(sam, 0x80)) ? Rd<BYTE*>(sam, 0x80) : nullptr, in.my_piece = -1;
         if (sam && line.world) memcpy(in.sam, sam + 0xE8, 24);
         for (int i = 0; in.my_ride && i < kPieces; ++i)

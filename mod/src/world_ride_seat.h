@@ -8,7 +8,8 @@ constexpr uint32_t kSamFalls = 0xFD0160;
 constexpr uint32_t kBodyTall = 0x2FD610;
 constexpr uint32_t kTypeSamButtons = 0x435EAD0;
 constexpr int kGetOn = 0xA8;
-constexpr double kSeatReach = 1.8, kSeatSlow = 1.5, kSeatOutSlow = 3, kSeatLeast = 0.25, kSeatMost = 1.5, kSeatEase = 0.4, kSeatAsk = 2, kSeatOdd = 1, kSeatLand = 0.5, kSeatOwnReach = 2.5, kSeatRefused = 5;
+constexpr double kSeatReach = 2.2, kSeatSlow = 1.5, kSeatOutSlow = 3, kSeatLeast = 0.25, kSeatMost = 1.5, kSeatEase = 0.4, kSeatAsk = 2, kSeatOdd = 1, kSeatLand = 0.5, kSeatOwnReach = 2.5, kSeatRefused = 5;
+constexpr double kSeatBlink = 1, kSeatAstray = 2, kSeatSits = 0.6;
 
 enum SeatWhy { kSeatFine, kSeatButton, kSeatDriver, kSeatPicture, kSeatLine, kSeatLeaves, kSeatWorld, kSeatState, kSeatScene, kSeatTurned, kSeatJump, kSeatLost, kSeatFault, kSeatOwn, kSeatWhys };
 inline const char* const kSeatWords[kSeatWhys] = {"nothing", "the button", "the driver got off or took it back", "his truck is not to be seen", "the line", "I leave the game", "a scene, a loading or another area",
@@ -19,13 +20,14 @@ struct SeatRow {
     int wants, ask;
     int sits;
     int gives, heard;
-    int none;
+    int why;
 };
 static_assert(sizeof(SeatRow) == 32, "sent as it lies here");
 constexpr Field kSeatSent[] = {{0, static_cast<int>(sizeof(SeatRow)), false}};
 struct HisSeat {
     SeatRow row = {};
     volatile LONG refused = 0;
+    int why = 0;
 };
 struct SeatIn {
     bool tells, open, calm, leaves;
@@ -59,7 +61,7 @@ struct Seats {
     SeatRow mine = {};
     SeatStage stage = kSeatOutside;
     SeatMeasure drive = {}, ride = {};
-    LONG64 asked = 0, sat = 0, lands = 0, pressed = 0, odd = 0, gone = 0, astray = 0, seen_at = 0;
+    LONG64 asked = 0, sat = 0, lands = 0, pressed = 0, odd = 0, gone = 0, untold = 0, astray = 0, seen_at = 0, taken = 0;
     double was[3] = {}, speed = 0;
     BYTE from[0x40] = {}, land[0x40] = {};
     LONG ran = 0, before = 0;
@@ -83,7 +85,7 @@ inline HisSeat g_his_seat;
 inline Seats g_seats;
 
 inline bool GoodSeat(const SeatRow& r) {
-    return r.live == 1 && !r.to && !r.none && r.wants >= 0 && r.ask >= 0 && r.gives >= 0 && r.heard >= 0 && (r.sits == 0 || (r.sits == 1 && r.wants));
+    return r.live == 1 && !r.to && r.why >= 0 && r.why % 32 < kSeatWhys && r.wants >= 0 && r.ask >= 0 && r.gives >= 0 && r.heard >= 0 && (r.sits == 0 || (r.sits == 1 && r.wants));
 }
 inline void SetSeatTableAt(Tables* all, SeatRow* row, HisSeat* with) {
     if (!row || all->tables != kSeatTable) return;
@@ -179,7 +181,9 @@ struct SeatKeeps {
 };
 inline SeatKeeps g_seat_keeps;
 inline void SeatOut(Seats& s, const SeatKeeps& keep, SeatWhy why, const BYTE* seat, LONG64 now) {
-    ++s.outs[why];
+    ++s.outs[why], s.mine.why = (s.mine.why / 32 + 1) % 0x1000000 * 32 + why;
+    Event("second seat: out after %.1f s: %s | state %d for %.1f s, %.2f m off the seat at worst, truck %.1f m/s | carried %ld times, no body %ld, refused %ld, slept %ld", SeatSeconds(s.sat, now), kSeatWords[why], s.odd_state,
+          s.odd ? SeatSeconds(s.odd, now) : 0.0, s.worst, s.speed, s.carried, s.no_body, s.not_now, s.asleep);
     if (SeatSeconds(s.sat, now) > s.longest) s.longest = SeatSeconds(s.sat, now);
     if (why == kSeatScene || why == kSeatWorld || why == kSeatOwn) return SeatLetGo(s);
     const int spot = WhereToStand(keep.truck, keep.size, s.ride, seat, s.land);
@@ -192,10 +196,13 @@ inline SeatWhy WhyOut(Seats& s, const HisSeat& his, const SeatIn& in, const Seat
     if (in.leaves) return kSeatLeaves;
     if (!in.open) return kSeatLine;
     if (!in.calm) return kSeatWorld;
-    if (!his.row.live || his.row.gives != s.mine.wants) return kSeatDriver;
+    if (!his.row.live || his.row.gives != s.mine.wants) {
+        if (!s.untold) s.untold = in.now;
+        if (SeatSeconds(s.untold, in.now) > kSeatBlink) return kSeatDriver;
+    } else s.untold = 0;
     if (in.his != s.mine.wants) {
         if (!s.gone) s.gone = in.now;
-        if (SeatSeconds(s.gone, in.now) > 0.1) return kSeatPicture;
+        if (SeatSeconds(s.gone, in.now) > kSeatBlink) return kSeatPicture;
     } else {
         s.gone = 0;
         if (Metres(reinterpret_cast<const double*>(in.his_truck), reinterpret_cast<const double*>(keep.truck)) > 60) return kSeatJump;
@@ -203,7 +210,9 @@ inline SeatWhy WhyOut(Seats& s, const HisSeat& his, const SeatIn& in, const Seat
     }
     if (in.state != 1) {
         if (!s.odd) s.odd = in.now;
-        if (SeatSeconds(s.odd, in.now) > kSeatOdd) return s.odd_state = in.state, kSeatState;
+        s.odd_state = in.state;
+        const bool elsewhere = in.state == 11 || in.state == kOnLadder || in.state == 14 || in.state == 15;
+        if (elsewhere && SeatSeconds(s.odd, in.now) > kSeatOdd) return kSeatState;
     } else s.odd = 0;
     const LONG ran = s.carried + s.not_now + s.no_body;
     const bool moves = ran != s.ran;
@@ -214,27 +223,34 @@ inline SeatWhy WhyOut(Seats& s, const HisSeat& his, const SeatIn& in, const Seat
         if (off > s.worst) s.worst = off;
         if (off < 1.5) s.astray = 0;
         else if (!s.astray) s.astray = in.now;
-        else if (SeatSeconds(s.astray, in.now) > 0.5) return kSeatLost;
+        else if (SeatSeconds(s.astray, in.now) > kSeatAstray) return kSeatLost;
     }
-    if (in.button) {
+    if (in.button && SeatSeconds(s.sat, in.now) > kSeatSits) {
         if (s.speed <= kSeatOutSlow) return kSeatButton;
         ++s.held_in;
     }
     return kSeatFine;
 }
-inline void SeatAsksIn(Seats& s, const HisSeat& his, const SeatIn& in) {
-    double door[3], side[3];
+enum SeatCan { kCanSit, kCanNotNow, kCanNoSeat, kCanTooFar, kCanTooFast, kCanOwnNear };
+inline SeatCan CanSit(const Seats& s, const HisSeat& his, const SeatIn& in) {
     const BYTE* const truck = in.his_truck;
-    if (!in.calm || !in.open || in.leaves || in.state != 1 || in.mine || in.rides || !in.his || !his.row.live) return;
-    const double x = s.ride.hip > 0 ? in.his_size[0] : in.his_size[2];
-    PutInTruck(truck, x, s.ride.at[1], 0, door), PutInTruck(truck, x + (s.ride.hip > 0 ? -1 : 1), s.ride.at[1], 0, side);
+    if (!in.calm || !in.open || in.leaves || in.state != 1 || in.mine || in.rides || !in.his || !his.row.live) return kCanNotNow;
     const double* const me = reinterpret_cast<const double*>(in.sam);
-    const double dx = me[0] - door[0], dy = me[1] - door[1], away = sqrt(dx * dx + dy * dy), out = dx * (side[0] - door[0]) + dy * (side[1] - door[1]);
-    if (away > 6) return;
-    if (!s.ride.good) return void(++s.no_seat);
-    if (away > kSeatReach || out < -0.6 || fabs(me[2] - door[2]) > 2.5) return void(++s.too_far);
-    if (s.speed > kSeatSlow) return void(++s.too_fast);
-    if (in.own_near) return void(++s.own_near);
+    Hull hull;
+    if (!HullOf(truck, in.his_size, &hull)) return kCanNoSeat;
+    double on[2];
+    NearestOn(hull.ends, me, on);
+    const double dx = me[0] - on[0], dy = me[1] - on[1], away = sqrt(dx * dx + dy * dy) - hull.half;
+    if (away > 6) return kCanNotNow;
+    if (!s.ride.good) return kCanNoSeat;
+    if (away > kSeatReach || fabs(me[2] - Rd<double>(truck, 16)) > 2.5) return kCanTooFar;
+    if (s.speed > kSeatSlow) return kCanTooFast;
+    return in.own_near ? kCanOwnNear : kCanSit;
+}
+inline void SeatAsksIn(Seats& s, const HisSeat& his, const SeatIn& in) {
+    const SeatCan can = CanSit(s, his, in);
+    s.no_seat += can == kCanNoSeat, s.too_far += can == kCanTooFar, s.too_fast += can == kCanTooFast, s.own_near += can == kCanOwnNear;
+    if (can != kCanSit) return;
     s.stage = kSeatAsks, s.asked = in.now, s.mine.wants = in.his, s.mine.sits = 0, s.mine.ask = s.mine.ask % 0x3FFFFFFF + 1, ++s.asks;
 }
 inline void SeatRides(Seats& s, SeatKeeps& keep, const HisSeat& his, const SeatIn& in) {
@@ -255,7 +271,7 @@ inline void SeatRides(Seats& s, SeatKeeps& keep, const HisSeat& his, const SeatI
     if (s.stage == kSeatAsks) {
         if (!in.calm || !in.open || in.leaves || in.state != 1 || in.rides || in.his != s.mine.wants || !s.ride.good) return gives_up();
         if (his.row.heard == s.mine.ask && his.row.gives == s.mine.wants) {
-            s.stage = kSeatInside, s.sat = in.now, s.mine.sits = 1, s.odd = s.gone = s.astray = 0, s.snap = true, s.hangs = 1, ++s.times, s.hip = s.ride.hip;
+            s.stage = kSeatInside, s.sat = in.now, s.mine.sits = 1, s.odd = s.gone = s.untold = s.astray = 0, s.odd_state = 0, s.snap = true, s.hangs = 1, ++s.times, s.hip = s.ride.hip;
             memcpy(s.from, in.sam, 0x40);
         } else if (his.row.heard == s.mine.ask) return ++s.turned_away, gives_up();
         else if (SeatSeconds(s.asked, in.now) > kSeatAsk) return ++s.no_answer, gives_up();
@@ -314,7 +330,11 @@ inline void SeatGives(Seats& s, const HisSeat& his, const SeatIn& in) {
     if (r.live && r.ask != s.mine.heard && r.wants) {
         const bool yes = may && s.drive.good && speed < kSeatSlow * 2;
         if (yes || !may || s.drive.good || SeatSeconds(s.drive.since, in.now) > 1) s.mine.heard = r.ask, s.mine.gives = yes ? in.mine : 0, s.given += yes;
-    } else if (!may) s.mine.gives = 0;
+    } else if (may) s.taken = 0;
+    else {
+        if (!s.taken) s.taken = in.now;
+        if (!in.open || in.leaves || SeatSeconds(s.taken, in.now) > kSeatBlink) s.mine.gives = 0;
+    }
     const bool did = s.carries;
     s.carries = may && r.sits && s.mine.gives == in.mine && s.drive.of == in.mine && s.drive.good;
     if (!s.carries) return;
@@ -325,7 +345,7 @@ inline void SeatGives(Seats& s, const HisSeat& his, const SeatIn& in) {
     for (int i = 0; i < 3; ++i) PutAt<double>(truck, static_cast<size_t>(i) * 8, Rd<double>(truck, static_cast<size_t>(i) * 8) + ahead[i]);
     SeatPlace(s.drive, truck, s.beside);
 }
-inline void SeatTick(Seats& s, SeatKeeps& keep, const HisSeat& his, const SeatIn& in) {
+inline void SeatTick(Seats& s, SeatKeeps& keep, HisSeat& his, const SeatIn& in) {
     s.mine.live = in.tells;
     if (!in.tells) s.mine.gives = 0;
     SeatIn once = in;
@@ -333,9 +353,15 @@ inline void SeatTick(Seats& s, SeatKeeps& keep, const HisSeat& his, const SeatIn
     if (in.button && s.pressed && SeatSeconds(s.pressed, in.now) < 0.3) once.button = false;
     if (once.button) s.pressed = in.now;
     SeatGives(s, his, once);
+    if (his.row.live && his.row.why != his.why) Event("second seat: his ride with me ended: %s", kSeatWords[his.row.why % 32]), his.why = his.row.why;
     SeatRides(s, keep, his, once);
     if (s.stage == kSeatOutside) InterlockedExchange(&s.put, 0), InterlockedExchange(&s.no_fall, 0);
     if (s.stage == kSeatOutside && s.hangs) SeatIsDown(s, reinterpret_cast<const double*>(once.sam), once.rides);
+}
+inline SeatSays SeatLine(const Seats& s, const HisSeat& his, const SeatIn& in) {
+    if (s.stage == kSeatInside) return s.speed <= kSeatOutSlow ? kSaysGetOut : kSaysNothing;
+    if (s.stage == kSeatAsks) return kSaysRideAlong;
+    return s.stage == kSeatOutside && CanSit(s, his, in) == kCanSit ? kSaysRideAlong : kSaysNothing;
 }
 inline bool SeatHolds(const Seats& s) { return s.on && (s.stage >= kSeatInside || s.hangs); }
 inline bool SeatHolds() { return SeatHolds(g_seats); }
@@ -458,7 +484,6 @@ inline void SeatStep(bool world, BYTE* sam, bool seen) {
         if (sam) memcpy(in.sam, sam + 0xE8, 0x3C);
         in.button = in.calm && GetOnPressed(sam);
         in.rides = sam && IsRide(Rd<BYTE*>(sam, 0x80));
-        in.own_near = in.button && OwnRideNear(reinterpret_cast<const double*>(in.sam), kSeatOwnReach);
         const BYTE* const riding = in.calm && IsRide(Rd<BYTE*>(sam, 0x80)) ? Rd<const BYTE*>(sam, 0x80) : nullptr;
         for (const RideMine& m : g_my_rides.ride)
             if (riding && m.v == riding && m.row.number && m.row.type == 1 && m.row.how == kRideDriven) in.mine = m.row.number, memcpy(in.my_truck, riding + 0xE8, 0x3C);
@@ -471,9 +496,11 @@ inline void SeatStep(bool world, BYTE* sam, bool seen) {
                         in.his = r.number, memcpy(in.his_truck, q.place, 0x40), memcpy(in.his_size, q.size, 16);
                         memcpy(in.him, g_body.spot, 0x40), in.his_hips_known = HipsOf(g_body.pose, bones, in.his_hips);
                     }
+        in.own_near = in.his && OwnRideNear(reinterpret_cast<const double*>(in.sam), kSeatOwnReach);
         SeatTick(s, g_seat_keeps, g_his_seat, in);
+        SeatButtonTell(SeatLine(s, g_his_seat, in), s.asks + s.outs[kSeatButton], in.now);
     });
-    if (s.dead) SeatTidy();
+    if (s.dead) SeatTidy(), SeatButtonTell(kSaysNothing, 0, Clock());
     if (!world || !sam) s.hangs = 0;
     else if (s.dead && s.hangs) Guarded(&s.down_dead, "is he on the ground again", [&] {
         double me[3];
