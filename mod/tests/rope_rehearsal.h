@@ -122,21 +122,21 @@ static void RopeRehearsal(BYTE* img) {
     Check(g_rope.on && g_rope.hands.target == img + kRopeHands && g_rope.hands.target[0] == 0xE9, "rope: the game's code is as it was read");
     {
         bool off = true;
-        const Detour hook = g_rope.hands;
+        const Detour hook = g_rope.hands, second = g_rope.part_of;
         static NearPage page;
         page.Allocate(img, g_echo.size);
-        PutBack(img + kRopeHands, reinterpret_cast<const BYTE*>(&hook.original8), 8);
+        PutBack(img + kRopeHands, reinterpret_cast<const BYTE*>(&hook.original8), 8), PutBack(img + kRopePartOf, reinterpret_cast<const BYTE*>(&second.original8), 8);
         PrepareRope(page);
         const bool as_read = g_rope.on;
-        for (uint32_t at : {0x12B9900u, 0x12B993Bu, 0x12B9953u, 0x12B9E9Fu, 0x1164069u, 0x116442Fu, 0xDBF534u, 0x116451Eu, 0x1164310u, 0x12C404Eu, 0x12C6525u, 0x12C6F22u}) {
+        for (uint32_t at : {0x12B9900u, 0x12B993Bu, 0x12B9953u, 0x12B9E9Fu, 0x1164069u, 0x116442Fu, 0xDBF534u, 0x116451Eu, 0x1164310u, 0x12C404Eu, 0x12C6525u, 0x12C6F22u, 0x12ECC62u, 0x12ED1B5u, 0x12ED1C7u}) {
             DWORD old;
             VirtualProtect(img + at, 1, PAGE_EXECUTE_READWRITE, &old), img[at] ^= 1;
             PrepareRope(page), off = off && !g_rope.on;
             img[at] ^= 1, VirtualProtect(img + at, 1, old, &old);
         }
-        g_rope.hands = hook, g_rope.on = true;
+        g_rope.hands = hook, g_rope.part_of = second, g_rope.on = true;
         const BYTE* const jump = reinterpret_cast<const BYTE*>(&hook.patched8);
-        PutBack(img + kRopeHands, jump, 8);
+        PutBack(img + kRopeHands, jump, 8), PutBack(img + kRopePartOf, reinterpret_cast<const BYTE*>(&second.patched8), 8);
         Check(as_read && off, "rope: one byte that differs, and only this part stays off");
     }
     BYTE find[14], manager[8];
@@ -224,7 +224,7 @@ static void RopeRehearsal(BYTE* img) {
     };
     const auto drop = [&] {
         if (on >= 0) guest.a[on].part[0x710] &= ~1, Put(guest.a[on].part, 0x80, 0);
-        on = -1, state = 1;
+        on = -1, state = 1, run(7);
     };
     const auto through = [&](const RpWorld::Anchor& a) {
         const double(*const h)[3] = past[(at - kLag + 64) % 64];
@@ -273,7 +273,24 @@ static void RopeRehearsal(BYTE* img) {
         Check(Rd<int>(a.part, 0x580) == 1, "rope: a bend that only this PC finds is taken out again");
     }
     Check(!memcmp(host.a[1].part, before.a[1].part, sizeof(before.a[1].part)) && !host.a[1].steps && !host.a[2].steps, "rope: the other anchors are left alone");
+    {
+        bits = 0x2C, run(20);
+        Check(!(Rd<uint32_t>(a.part, 0x1B8) & 0x20) && through(a), "rope: he holds still: the game here is not told, it would cut the rope off below his hands");
+        const LONG64 since = g_rope.key;
+        const int taken = g_rope.taken;
+        BYTE* const q = guest.a[0].part;
+        bool stays = true;
+        for (int i = 0; i < 4; ++i) q[0x710] &= ~1, run(3), stays = stays && g_rope.phase == 2, q[0x710] |= 1, run(5), stays = stays && through(a);
+        Check(stays && g_rope.key == since && g_rope.taken == taken && away.blinks >= 4, "rope: a hold that blinks on his PC is not let go: the rope does not lie anew each time");
+        bits = 0xC, run(20);
+        Check(RopeHidden(a.b, kRopeSearch) && !RopeHidden(host.a[1].b, kRopeSearch) && !RopeHidden(a.b, kRopeSearch + 0x2C2) && !RopeHidden(nullptr, kRopeSearch), "rope: one rope, one player: the game does not find the one he hangs on, and every other one it does");
+        shown = false, run(12);
+        const bool unseen = !g_rope.phase && RopeHidden(a.b, kRopeSearch);
+        shown = true, run(20);
+        Check(unseen && g_rope.phase == 2, "rope: nor while his body is not shown here");
+    }
     drop(), run(12);
+    Check(!g_rope.taken_by_him, "rope: he is off it: my Sam may take it again");
     Check(RpSame(a, before.a[0]) && !a.b[0x8A1] && g_rope.phase == 0, "rope: he lets go: byte by byte what it was before, and it sleeps");
     grab(0), run(20);
     const bool twice = through(a);
@@ -492,8 +509,9 @@ static void RopeRehearsal(BYTE* img) {
     }
 
     const Detour hook = g_rope.hands;
+    const Detour second_hook = g_rope.part_of;
     g_time_ahead = ahead, InterlockedExchange(&g_event_left_out, 0);
-    g_rope = {}, g_rope.on = true, g_rope.hands = hook, g_rope.hands.call_original = static_cast<decltype(g_rope.hands.call_original)>(own);
+    g_rope = {}, g_rope.on = true, g_rope.part_of = second_hook, g_rope.hands = hook, g_rope.hands.call_original = static_cast<decltype(g_rope.hands.call_original)>(own);
     memcpy(static_cast<void*>(g_builds.his), builds_was, sizeof(builds_was));
     SetGlobal(kBuildings, Rd<void*>(manager, 0)), PutBack(img + kBuildFind, find, 14);
 }

@@ -9,6 +9,9 @@ constexpr uint32_t kRopeClean = 0x12C6F20;
 constexpr int kRopeKind = 0xB, kRopeBends = 30, kRopeFlips = 32, kRopeNodes = 0x140, kRopeNode = 0xD0, kRopeIn = 0x120;
 constexpr uint32_t kRopeSent = 0x23C;
 constexpr int kRopeQuiet = 8;
+constexpr uint32_t kRopePartOf = 0x12ECC60;
+constexpr uint32_t kRopeSearch = 0x12ED1B8;
+constexpr double kRopeBlink = 0.1, kRopeBlinkOn = 0.5;
 constexpr double kRopeSame = 1.5;
 
 struct RopeFlip { LONG64 at; uint32_t flags, unused; };
@@ -31,7 +34,11 @@ struct Rope {
     RopeHeld mine[1] = {}, his[1] = {};
     volatile LONG dead = 0, late_dead = 0, refused = 0;
     bool on = false;
-    Detour hands;
+    Detour hands, part_of;
+    BYTE* volatile taken_by_him = nullptr;
+    volatile LONG not_offered = 0;
+    LONG64 blink = 0;
+    int blinks = 0;
     int holds = 0;
     LONG64 looked = 0, said = 0;
     int phase = 0, ticks = 0, number = 0, again = 0;
@@ -171,7 +178,17 @@ inline void TellRope(Rope& r, const RopeIn& in, BYTE* m) {
         else if (in.state == kOnRope && in.now - r.looked > g_echo.freq / 4) r.looked = in.now, b = FindRope(m, [&](BYTE* o) { return held(o) ? 0.0 : 1e9; });
         if (b) p = held(b);
     }
+    if (p) r.blink = 0;
+    else if (b && h.state == 2) {
+        const BYTE* const part = RopePart(b);
+        if (!r.blink) {
+            r.blink = in.now, ++r.blinks;
+            if (r.lines < 300) ++r.lines, Event("rope: my Sam's hold blinks: part %X, flags %X, his %d, state %d", part ? part[0x710] : 0, part ? Rd<uint32_t>(part, 0x1B8) : 0, part && Rd<BYTE*>(part, 0x80) == in.sam, in.state);
+        }
+        if (static_cast<double>(in.now - r.blink) < (in.state == kOnRope ? kRopeBlinkOn : kRopeBlink) * static_cast<double>(g_echo.freq)) return;
+    }
     if (!p) {
+        r.blink = 0;
         if (h.state && r.lines < 300) ++r.lines, Event("rope: my Sam has let go of anchor %d", r.holds);
         r.holds = 0;
         if (h.state) h = {};
@@ -330,16 +347,25 @@ inline void ShowRope(Rope& r, const RopeIn& in, BYTE* m) {
     if (r.phase == 2) {
         if (r.bends_of != h.bent && (h.bent <= in.shown_at || r.bends_of < 0)) r.bends_of = h.bent, r.bends = h.bends, memcpy(r.bend, h.bend, sizeof(r.bend));
         RopeBend(r, p);
-        Put4(p, 0x1B8, (Rd<uint32_t>(p, 0x1B8) & ~0x23Eu) | 3 | (flags & 0x3C));
+        Put4(p, 0x1B8, (Rd<uint32_t>(p, 0x1B8) & ~0x23Eu) | 3 | (flags & 0x1C));
     }
     PutHand(p, 0x5B0, in.hand[0]), PutHand(p, 0x5C0, in.hand[1]);
     b[0x8A1] = 1;
     if (in.now - r.logged > 5 * g_echo.freq) r.logged = in.now, RopeLine(r, "he holds", m, b, p);
 }
+inline BYTE* RopeTaken(Rope& r, const RopeIn& in, BYTE* m) {
+    const RopeHeld& h = r.his[0];
+    if (!in.world || !m || in.leaving || !in.two || !in.open || h.state != 2) return nullptr;
+    if (r.phase) return r.building;
+    const int by_place = r.by_place;
+    BYTE* const b = RopeOfHis(r, m, h);
+    return r.by_place = by_place, b;
+}
 inline void RopeStep(Rope& r, const RopeIn& in) {
     BYTE* const m = Global(kBuildings);
     TellRope(r, in, m);
     ShowRope(r, in, m);
+    r.taken_by_him = RopeTaken(r, in, m);
 }
 inline bool RopeLed(const BYTE* b) { return g_rope.phase && g_rope.building == b; }
 inline bool RopeBusy(const BYTE* b) {
@@ -361,8 +387,15 @@ inline void RopeHandsHook(BYTE* s) {
     reinterpret_cast<void (*)(BYTE*)>(g_rope.hands.call_original)(s);
 }
 
+inline bool RopeHidden(const BYTE* building, uint32_t back) { return building && back == kRopeSearch && building == g_rope.taken_by_him; }
+inline BYTE* RopePartOfHook(BYTE* building) {
+    if (RopeHidden(building, static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base))) return InterlockedIncrement(&g_rope.not_offered), nullptr;
+    return reinterpret_cast<BYTE* (*)(BYTE*)>(g_rope.part_of.call_original)(building);
+}
+
 inline void RopeStep(bool world, BYTE* sam, bool seen) {
     if (!g_rope.on) return;
+    if (g_rope.dead) g_rope.taken_by_him = nullptr;
     if (g_rope.dead) return RopeGoes("a fault");
     Guarded(&g_rope.dead, "the other player's rope", [&] {
         RopeIn in = {};
@@ -412,22 +445,26 @@ inline void PrepareRope(NearPage& page) {
         {0x12C6520, 16, {0x4C, 0x8B, 0xDC, 0x49, 0x89, 0x5B, 0x10, 0x55, 0x48, 0x8D, 0x6C, 0x24, 0x80, 0x48, 0x81, 0xEC}},
         {0x12C658C, 9, {0x66, 0xC7, 0x83, 0x49, 0x05, 0x00, 0x00, 0x00, 0x00}},
         {0x12C6F20, 16, {0x40, 0x56, 0x8B, 0x81, 0x98, 0x00, 0x00, 0x00, 0x33, 0xF6, 0x83, 0x89, 0x84, 0x00, 0x00, 0x00}},
+        {0x12ECC60, 16, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x99, 0x30, 0x04, 0x00}},
+        {0x12ED1B3, 16, {0xE8, 0xA8, 0xFA, 0xFF, 0xFF, 0x48, 0x85, 0xC0, 0x0F, 0x84, 0xA9, 0x01, 0x00, 0x00, 0xF6, 0x80}},
+        {0x12ED1C1, 13, {0xF6, 0x80, 0x10, 0x07, 0x00, 0x00, 0x01, 0x0F, 0x85, 0x9C, 0x01, 0x00, 0x00}},
         {0x12C6FA1, 7, {0x45, 0x89, 0x5A, 0x74, 0x83, 0xE1, 0xFD}},
     };
     bool same = true;
     for (const auto& k : known) same = same && !memcmp(g_echo.base + k.at, k.bytes, k.n);
-    g_rope.on = same && g_rope.hands.Prepare(page, g_echo.base + kRopeHands, reinterpret_cast<const void*>(&RopeHandsHook), 8);
+    g_rope.on = same && g_rope.hands.Prepare(page, g_echo.base + kRopeHands, reinterpret_cast<const void*>(&RopeHandsHook), 8) &&
+                g_rope.part_of.Prepare(page, g_echo.base + kRopePartOf, reinterpret_cast<const void*>(&RopePartOfHook), 10);
 }
 inline void OpenRope() {
-    if (g_rope.on) g_rope.on = g_rope.hands.Enable();
+    if (g_rope.on) g_rope.on = g_rope.hands.Enable() && g_rope.part_of.Enable();
 }
 inline void LogRope() {
     const Rope& r = g_rope;
     if (!g_log_now || !g_two_pcs) return;
     g_log_now("the rope of an anchor: %s | mine told %d times, holds %d now | his: %s; taken %d, let go %d, by its place %d; no such anchor %d, not ready %d, my Sam on it %d, too far %d, anchor gone %d | no arms asked %ld times | "
-              "refused %ld, not told %d",
+              "refused %ld, not told %d | not offered to my Sam while he hangs on it %ld, my hold blinked %d",
               !r.on ? "OFF (the game's code differs)" : r.dead ? "OFF AFTER A FAULT" : "on", r.told, r.holds, r.phase == 2 ? "runs through his hands" : r.phase ? "just taken" : "nobody", r.taken, r.let_go, r.by_place, r.no_anchor,
-              r.not_ready, r.my_sam, r.too_far, r.gone, r.skipped, r.refused, r.unsafe);
+              r.not_ready, r.my_sam, r.too_far, r.gone, r.skipped, r.refused, r.unsafe, r.not_offered, r.blinks);
 }
 
 }
