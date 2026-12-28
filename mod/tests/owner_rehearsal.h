@@ -118,18 +118,20 @@ static void OwnersRehearsal(BYTE* img) {
     Check(g_owners.on, "owners: the game's code is as it was read");
     {
         static NearPage page;
-        Detour keep[3] = {g_owners.usage, g_owners.accounts, g_owners.likes};
+        Detour keep[3] = {g_owners.usage, g_owners.accounts, g_owners.likes}, grades[3] = {g_grades.profile, g_grades.copy, g_grades.bridge};
+        g_grades.profile.Disable(), g_grades.copy.Disable(), g_grades.bridge.Disable();
         g_owners.usage.Disable(), g_owners.accounts.Disable(), g_owners.likes.Disable(), g_cargo_owner.name.Disable();
         bool off = page.Allocate(img, 0x1000);
-        PrepareOwners(page), off = off && g_owners.on;
+        PrepareOwners(page), off = off && g_owners.on && g_grades.on;
         for (uint32_t at : {0xB59318u, 0x12DF848u, 0x12DF872u, 0xC52918u, 0xC529E1u, 0x1E1B6F8u, 0x1E1B9A4u, 0xC50F88u, 0xC50B1Cu, 0xC5419Fu, 0xC53AA8u, 0xC53BF8u, 0x127B4DCu, 0x127D694u, 0x127D73Du, 0x1E174F0u, 0xC522E8u, 0x1E16BEAu,
                             0xC51D39u, 0x1E17654u, 0x1E13B58u, 0x1632B48u, 0x1E1B487u, 0x1E193C9u, 0x1E15284u, 0x1E15378u, 0x1E15380u}) {
             DWORD old;
             VirtualProtect(img + at, 1, PAGE_EXECUTE_READWRITE, &old), img[at] ^= 1;
-            page.used = 0, PrepareOwners(page), off = off && !g_owners.on && !page.used;
+            page.used = 0, PrepareOwners(page), off = off && !g_owners.on && !g_grades.on && !page.used;
             img[at] ^= 1, VirtualProtect(img + at, 1, old, &old);
         }
-        g_owners.usage = keep[0], g_owners.accounts = keep[1], g_owners.likes = keep[2], g_owners.on = true, OpenOwners(), OpenCargoOwner();
+        g_owners.usage = keep[0], g_owners.accounts = keep[1], g_owners.likes = keep[2], g_owners.on = true;
+        g_grades.profile = grades[0], g_grades.copy = grades[1], g_grades.bridge = grades[2], g_grades.on = true, OpenOwners(), OpenCargoOwner();
         Check(off && g_owners.on, "owners: one byte that differs, and only this part stays off");
     }
     const uint32_t stands[] = {0xA19D0, 0xA2E20, kBuildFind, kBuildRemove, kBuildDrop, 0x2206B30, kSetText, kFreeText, kAccountMake, kAccountGive, kAccountDrop, 0xC4D8A0, 0x13A9110, kLikeNotNow, kLikeLine};

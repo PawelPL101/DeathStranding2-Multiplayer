@@ -158,6 +158,10 @@ inline LikesNow ReadLikes(const Owners& w, int number, int* place, bool take) {
 }
 inline int LikesCut(int64_t v) { return static_cast<int>(v < 0 ? 0 : v > kMostLikes ? kMostLikes : v); }
 
+}
+#include "porter_grade.h"
+namespace ds2coop {
+
 inline uint32_t LineOfLikes(BYTE type, bool use) {
     static const struct { BYTE type; uint32_t hand, use; } lines[] = {
         {1, 0x69B77A03, 0x60A78CC0}, {4, 0x1105A1CF, 0x13DAB346}, {5, 0x2F3B5199, 0x72E1C3B1}, {6, 0x349F83A8, 0x46066B28}, {7, 0x099AB671, 0x1903EB89}, {8, 0x3D7D1EE8, 0x2DE44310},
@@ -314,6 +318,7 @@ inline void OwnerStep(Owners& w, Builds& b, const BuildIn& in) {
     ShowLikes(w, in.now);
 }
 inline void OwnerStep(bool world) {
+    GradeStep(OwnersReady());
     if (g_echo.on_title) {
         for (volatile int& o : g_owners.ours) o = 0;
         return;
@@ -428,18 +433,20 @@ inline void PrepareOwners(NearPage& page) {
         {0x1E15280, 6, {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20}}, {0x1E15377, 2, {0x32, 0xC0}}, {0x1E1537F, 2, {0xB0, 0x01}},
     };
     Owners& w = g_owners;
-    w.on = false;
+    w.on = g_grades.on = false;
     for (const auto& k : known)
         if (memcmp(g_echo.base + k.at, k.bytes, k.n)) return;
     const size_t used = page.used;
     w.on = w.usage.Prepare(page, g_echo.base + kUsage, reinterpret_cast<const void*>(&UsageHook), 15) && w.accounts.Prepare(page, g_echo.base + kAccountsOut, reinterpret_cast<const void*>(&AccountsOutHook), 7) &&
            w.likes.Prepare(page, g_echo.base + kLikesOut, reinterpret_cast<const void*>(&LikesOutHook), 6);
     if (!w.on) page.used = used, w.usage = {}, w.accounts = {}, w.likes = {};
+    else PrepareGrades(page);
 }
 inline void OpenOwners() {
     Owners& w = g_owners;
-    if (!w.on || (w.usage.Enable() && w.accounts.Enable() && w.likes.Enable())) return;
-    w.likes.Disable(), w.accounts.Disable(), w.usage.Disable(), w.on = false;
+    if (!w.on) return;
+    if (w.usage.Enable() && w.accounts.Enable() && w.likes.Enable()) return OpenGrades();
+    w.likes.Disable(), w.accounts.Disable(), w.usage.Disable(), w.on = g_grades.on = false;
 }
 inline void LogOwnerKinds() {
     const Owners& w = g_owners;
@@ -470,6 +477,7 @@ inline void LogOwners() {
     LogOwnerKinds();
     g_log_now("likes: I gave him %d by button, %d by use, on buildings of others %d (told nobody) | he gave me %d by button, %d by use: lines shown %d, waiting %d, no such line %d | kept from the game's service: records of use %ld | last save: accounts left out %ld, likes left out %ld, could not %ld | refused %ld",
               w.gave_hand, w.gave_use, w.third, w.got_hand, w.got_use, w.shown, waiting, w.no_line, w.not_told, w.accounts_kept, w.likes_kept, w.not_kept, w.refused);
+    LogGrades();
 }
 
 }

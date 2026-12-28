@@ -186,6 +186,7 @@ static uint64_t FakeHandler(void*, void*, void*, void*) { return ++g_guard_throu
 #include "quakes_rehearsal.h"
 #include "roads_rehearsal.h"
 #include "owner_rehearsal.h"
+#include "grade_rehearsal.h"
 #include "cargo_hands_rehearsal.h"
 #include "cargo_found_rehearsal.h"
 #include "cargo_mended_rehearsal.h"
@@ -852,6 +853,9 @@ int wmain(int argc, wchar_t** argv) {
             {&g_cargo_gate.writer, reinterpret_cast<const void*>(&CargoWriterHook), 5, "the writer of the cargo"},
             {&g_cargo_gate.record, reinterpret_cast<const void*>(&CargoRecordHook), 5, "what a save keeps of one place for cargo"},
             {&g_cargo_owner.name, reinterpret_cast<const void*>(&MadeUpNameHook), 9, "is a name made up"},
+            {&g_grades.profile, reinterpret_cast<const void*>(&ProfileOfHook), 6, "the profile of a player"},
+            {&g_grades.copy, reinterpret_cast<const void*>(&ProfileCopyHook), 5, "the numbers of a player's profile"},
+            {&g_grades.bridge, reinterpret_cast<const void*>(&BridgeFindHook), 5, "the connection with a player"},
             {&g_cargo_owner.whose, reinterpret_cast<const void*>(&AsksWhoseHook), 5, "whose is the thing one looks at"},
             {&g_lost_hook.step, reinterpret_cast<const void*>(&LostStepHook), 7, "the step of a generator of lost cargo"},
             {&g_found_hooks.take, reinterpret_cast<const void*>(&FoundTakeHook), 5, "a crystal or plant is taken"},
@@ -1037,7 +1041,7 @@ int wmain(int argc, wchar_t** argv) {
         DiceAgain(), MapnameRehearsal(img);
         DiceAgain(), QuakesRehearsal(img);
         DiceAgain(), RoadsRehearsal(img);
-        DiceAgain(), OwnersRehearsal(img);
+        DiceAgain(), OwnersRehearsal(img), GradeRehearsal(img);
         DiceAgain(), CargoHandsRehearsal(img);
         DiceAgain(), CargoFoundRehearsal(img);
         DiceAgain(), SameRehearsal(img);

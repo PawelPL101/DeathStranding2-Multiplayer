@@ -171,7 +171,7 @@ static bool WrRowsSame(int list) {
 static bool WrOld() {
     for (int i = 15; i < kGroundTable; ++i)
         if (!WrRowsSame(i)) return false;
-    return true;
+    return WrRowsSame(kGradeTable) && g_grades.his[0].state == 2;
 }
 static void WrEmpty() {
     for (const Tables* t : {&g_wr.mine, &g_wr.his})
@@ -250,6 +250,7 @@ static void WrFillOld(LONG64 now) {
         r.state = 2;
     }
     g_ship.mine[0] = {2, {4, 5, 6}, 0};
+    g_grades.mine[0] = {2, 0, {1, 20, 300, 4000, 50000, 600000, 7000000000}, {4, 30, 200, 1000000}};
     for (int i = 0; i < kHurts; ++i) {
         Hurt& h = g_hurt.mine[i];
         h = {}, h.when = now, h.number = 1u + i, h.attack = 12, h.area = 120, h.kind = kEnemyKind, h.way = 1, h.amount = 10, h.push[0] = 3, h.at[0] = 5, h.spot = LsId(), h.name = 0x7000u + i, h.key = 1u + i;
@@ -362,7 +363,7 @@ static void WrAll(bool loses) {
            WrSeconds(each[0]), WrSeconds(each[1]), WrSeconds(each[2]), WrSeconds(each[3]), WrSeconds(each[4]), WrSeconds(each[5]), WrSeconds(each[6]), WrSeconds(all), bytes / 1024, packets);
     printf("  wire: the biggest packet %d of %d bytes, the most parcels on their way %d of %d; %s\n", biggest, kPacketMost, waiting, kParcels, differs ? differs : "0 to 14 the same too");
     char what[200];
-    _snprintf_s(what, _TRUNCATE, "wire: every list full at once, %s: every row of all 39 lists is there, nothing is refused, nothing stops, no packet is too big", loses ? "one packet in four lost" : "nothing lost");
+    _snprintf_s(what, _TRUNCATE, "wire: every list full at once, %s: every row of all 40 lists is there, nothing is refused, nothing stops, no packet is too big", loses ? "one packet in four lost" : "nothing lost");
     Check(there && all && quiet && !differs && w.sound && w.his.refused == refused && w.mine.refused == too_big && w.mine.skipped == skipped && biggest <= kPacketMost, what);
 
     WrCount();
@@ -486,7 +487,7 @@ static void WireRehearsal() {
     const LONG events = g_events_written;
     const int64_t ln_now = g_ln_now;
     g_echo.freq = 10000000, g_wr_keeps = 0;
-    WrKeepAll(g_net.mine, g_steps, g_voices, g_effects, g_fx, g_items, g_lights, g_looks, g_shots, g_his_filed, g_streams, g_sky, g_builds, g_people, g_names, g_harm, g_noticed, g_puppets, g_ship_one, g_wears, g_happens, g_roads, g_lead, g_owners, g_ship,
+    WrKeepAll(g_net.mine, g_steps, g_voices, g_effects, g_fx, g_items, g_lights, g_looks, g_shots, g_his_filed, g_streams, g_sky, g_builds, g_people, g_names, g_harm, g_noticed, g_puppets, g_ship_one, g_wears, g_happens, g_roads, g_lead, g_owners, g_grades, g_ship,
               g_hurt, g_rope, g_ground, g_finds, g_my_rides, g_his_rides, g_my_blows, g_his_blows, g_seats, g_his_seat, g_kicks, g_load.refused);
     static TableSet room;
     if (!room.shells && !RoomForAll(&room)) return Check(false, "wire: room for the lists");

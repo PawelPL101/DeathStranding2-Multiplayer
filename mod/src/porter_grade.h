@@ -1,0 +1,281 @@
+#pragma once
+
+namespace ds2coop {
+
+constexpr uint32_t kProfiles = 0x623E688;
+constexpr uint32_t kMyProfile = 0xC60470;
+constexpr uint32_t kProfileOf = 0xC3EE00;
+constexpr uint32_t kProfileCopy = 0xC600D0;
+constexpr uint32_t kBridgeFind = 0xC4CD30;
+constexpr uint32_t kTagAsks = 0x1659D89, kStarsAsk = 0x165CC28, kGradeAsks = 0x15E1A43;
+constexpr uint32_t kGradeTakes = 0x15E19FF, kWordsTake = 0x1472DD1, kStarsFind = 0x165CE7C;
+constexpr uint32_t kMarksTake = 0x1659F14, kContractFind = 0x165AE6C, kLikesAsk = 0x165AF71, kFrameAsks = 0x165925B;
+constexpr int kGradeTable = 59, kGradeNumbers = 7, kGradeMarks = 4, kGradeAgain = 2, kMarkMost = 1000000;
+constexpr size_t kMarksAt[kGradeMarks] = {0x6C, 0x70, 0x74, 0x80};
+constexpr size_t kProfileNumbers = 0x20, kProfileRoom = 0x100;
+constexpr int64_t kGradeMost = 1000000000000000;
+
+struct GradeRow {
+    uint32_t state, spare;
+    int64_t number[kGradeNumbers];
+    int mark[kGradeMarks];
+};
+static_assert(sizeof(GradeRow) == 80);
+struct GradeShown {
+    int handle;
+    int64_t number[kGradeNumbers];
+    int mark[kGradeMarks];
+    char steam[32];
+};
+struct Grades {
+    GradeRow mine[1] = {}, his[1] = {};
+    SRWLOCK lock = SRWLOCK_INIT;
+    GradeShown shown = {};
+    Detour profile, copy, bridge;
+    LONG64 asked = 0;
+    bool on = false, no_room = false;
+    volatile LONG dead = 0, refused = 0, stars = 0, texts = 0, marks = 0, linked = 0, not_linked = 0;
+};
+inline Grades g_grades;
+inline thread_local int t_grade_given = 0;
+
+inline bool GoodGrade(const GradeRow& r) {
+    for (const int64_t v : r.number)
+        if (v < 0 || v > kGradeMost) return false;
+    for (const int v : r.mark)
+        if (v < 0 || v > kMarkMost) return false;
+    return true;
+}
+constexpr Field kGradeSent[] = {{offsetof(GradeRow, number), sizeof(GradeRow) - offsetof(GradeRow, number), false}};
+inline void SetGradeTableAt(Tables* all, GradeRow* row, Grades* with) {
+    if (!row || all->tables < 17 || all->tables > kGradeTable) return;
+    FillTables(all, kGradeTable);
+    Table& t = all->table[kGradeTable];
+    all->tables = kGradeTable + 1;
+    t.first = reinterpret_cast<BYTE*>(row), t.stride = sizeof(GradeRow), t.slots = 1, t.field = kGradeSent, t.fields = 1, t.with = with;
+    t.live = [](const Table&, const BYTE* e, int, uint64_t* key) { return *key = 1, As<GradeRow>(e).state == 2; };
+    t.begin = [](const Table&, BYTE* e) { As<GradeRow>(e).state = 1; };
+    t.good = [](const Table& tb, const BYTE* e) {
+        const bool good = GoodGrade(As<GradeRow>(e));
+        if (!good && tb.with) InterlockedIncrement(&static_cast<Grades*>(tb.with)->refused);
+        return good;
+    };
+    t.ready = [](const Table&, BYTE* e, uint64_t) { As<GradeRow>(e).state = 2; };
+    t.end = [](const Table&, BYTE* e) { As<GradeRow>(e) = {}; };
+}
+inline void SetGradeTable(Tables* all, const TableSet& in) {
+    SetGradeTableAt(all, in.shells == g_shots.his ? g_grades.his : g_net.mine.shells && in.shells == g_net.mine.shells ? g_grades.mine : nullptr, &g_grades);
+}
+
+inline bool GradeOf(Grades& g, int handle, GradeShown* out) {
+    if (!handle || !g.on || g.dead) return false;
+    AcquireSRWLockShared(&g.lock);
+    const bool his = g.shown.handle == handle;
+    if (his) *out = g.shown;
+    ReleaseSRWLockShared(&g.lock);
+    return his;
+}
+inline bool GradeShows(uint32_t back, int handle) {
+    if (back == kGradeAsks) {
+        const int given = t_grade_given;
+        t_grade_given = 0;
+        return given && given == handle;
+    }
+    GradeShown s;
+    return (back == kTagAsks || back == kStarsAsk || back == kLikesAsk || back == kFrameAsks) && GradeOf(g_grades, handle, &s);
+}
+
+inline bool ReadMyGrade(GradeRow* out) {
+    BYTE* const all = Global(kProfiles);
+    if (!all) return false;
+    alignas(16) BYTE own[kProfileRoom];
+    memset(own, 0xFF, sizeof(own));
+    Call<void>(kMyProfile, all, own);
+    GradeRow r = {2, 0, {}, {}};
+    memcpy(r.number, own + kProfileNumbers, sizeof(r.number));
+    for (int i = 0; i < kGradeMarks; ++i) memcpy(&r.mark[i], own + kMarksAt[i], 4);
+    return GoodGrade(r) && (*out = r, true);
+}
+inline int CopyOwner(const Owners& w, const char* name) {
+    BYTE* const t = Global(kAccounts);
+    if (!t || !name) return 0;
+    int found = 0;
+    EnterCriticalSection(AccountLock(t));
+    __try {
+        for (int i = 0; i < kOurs && !found; ++i) {
+            const int handle = w.ours[i];
+            const BYTE* const p = AccountAt(t, handle);
+            const char* const id = p && p[0x16] == kKindOwnName ? Rd<const char*>(p, 8) : nullptr;
+            if (id && !strncmp(id, "n_", 2) && !strcmp(id + 2, name)) found = handle;
+        }
+    } __finally {
+        LeaveCriticalSection(AccountLock(t));
+    }
+    return found;
+}
+inline uint64_t HisSteamId() {
+    const PairWire& w = g_pair.wire;
+    return w.pair.steam ? SteamAt(g_steam_wire, SteamSeatOf(w.peer.sin_addr.s_addr)) : 0;
+}
+struct GradeIn {
+    bool tells;
+    LONG64 now;
+    const char* his_name;
+    uint64_t his_steam;
+};
+inline void GradeStep(Grades& g, const Owners& w, const GradeIn& in) {
+    if (!in.tells) g.mine[0] = {}, g.asked = 0;
+    else if (!g.asked || in.now - g.asked > g_echo.freq * kGradeAgain) {
+        g.asked = in.now;
+        GradeRow r = {};
+        ReadMyGrade(&r);
+        if (memcmp(&r, &g.mine[0], sizeof(r))) g.mine[0] = r;
+    }
+    GradeShown s = {};
+    if (in.his_name && g.his[0].state == 2) s.handle = CopyOwner(w, in.his_name);
+    if (s.handle) {
+        memcpy(s.number, g.his[0].number, sizeof(s.number)), memcpy(s.mark, g.his[0].mark, sizeof(s.mark));
+        if (in.his_steam) _snprintf_s(s.steam, _TRUNCATE, "steam_%llu", in.his_steam);
+    }
+    if (!memcmp(&s, &g.shown, sizeof(s))) return;
+    AcquireSRWLockExclusive(&g.lock);
+    g.shown = s;
+    ReleaseSRWLockExclusive(&g.lock);
+}
+inline void GradeStep(bool ready) {
+    Grades& g = g_grades;
+    if (!g.on) return;
+    GradeIn in = {};
+    in.tells = ready && !g_echo.on_title, in.now = Clock();
+    if (in.tells && g_names.his[0].state == 2) in.his_name = g_names.his[0].text;
+    Guarded(&g.dead, "the porter grade of the other player", [&] {
+        if (in.his_name) in.his_steam = HisSteamId();
+        GradeStep(g, g_owners, in);
+    });
+}
+
+inline BYTE* ProfileOfHook(BYTE* all, const int* account) {
+    const uint32_t back = static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base);
+    Grades& g = g_grades;
+    if (back == kGradeTakes) {
+        alignas(16) static thread_local BYTE entry[0x50], profile[kProfileRoom];
+        t_grade_given = 0;
+        __try {
+            GradeShown s;
+            const int handle = *account;
+            const bool known = GradeOf(g, handle, &s);
+            if (known || (g.on && !g.dead && Ours(g_owners, handle))) {
+                const BYTE* const at = profile;
+                memset(entry, 0, sizeof(entry)), memset(profile, 0xFF, sizeof(profile));
+                entry[0] = 1, memcpy(entry + 0x30, &at, 8);
+                if (known) memcpy(profile + kProfileNumbers, s.number, sizeof(s.number)), InterlockedIncrement(&g.stars);
+                t_grade_given = handle;
+                return entry;
+            }
+        } __except (FeatureFault(GetExceptionInformation(), &g.dead, "the star of the porter grade")) {
+            t_grade_given = 0;
+        }
+    }
+    return reinterpret_cast<BYTE* (*)(BYTE*, const int*)>(g.profile.call_original)(all, account);
+}
+inline uint8_t ProfileCopyHook(void* all, const int* account, BYTE* out, uint8_t quiet) {
+    const uint32_t back = static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base);
+    Grades& g = g_grades;
+    if (back == kWordsTake || back == kMarksTake) {
+        __try {
+            GradeShown s;
+            if (GradeOf(g, *account, &s)) {
+                memcpy(out + kProfileNumbers, s.number, sizeof(s.number));
+                if (back == kMarksTake)
+                    for (int i = 0; i < kGradeMarks; ++i) memcpy(out + kMarksAt[i], &s.mark[i], 4);
+                InterlockedIncrement(back == kMarksTake ? &g.marks : &g.texts);
+                return 0;
+            }
+        } __except (FeatureFault(GetExceptionInformation(), &g.dead, "the words of the porter grade")) {
+        }
+    }
+    return reinterpret_cast<uint8_t (*)(void*, const int*, BYTE*, uint8_t)>(g.copy.call_original)(all, account, out, quiet);
+}
+inline int BridgeWith(const BYTE* list, const char* steam) {
+    BYTE* const t = Global(kAccounts);
+    if (!t || !*steam) return -1;
+    const int count = Rd<int>(list, 0);
+    const BYTE* const* const all = Rd<const BYTE* const*>(list, 8);
+    int found = -1;
+    EnterCriticalSection(AccountLock(t));
+    __try {
+        for (int i = 0; all && i < count && found < 0; ++i) {
+            const BYTE* const p = all[i] ? AccountAt(t, Rd<int>(all[i], 0)) : nullptr;
+            if (!p) continue;
+            const char *const id = Rd<const char*>(p, 8), *const linked = Rd<const char*>(p, 0x20);
+            if ((id && !strcmp(id, steam)) || (linked && !strcmp(linked, steam))) found = i;
+        }
+    } __finally {
+        LeaveCriticalSection(AccountLock(t));
+    }
+    return found;
+}
+inline int BridgeFindHook(const BYTE* list, const int* account) {
+    const uint32_t back = static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base);
+    Grades& g = g_grades;
+    if (back == kStarsFind || back == kContractFind) {
+        __try {
+            GradeShown s;
+            if (GradeOf(g, *account, &s)) {
+                const int at = BridgeWith(list, s.steam);
+                if (back == kStarsFind) InterlockedIncrement(at < 0 ? &g.not_linked : &g.linked);
+                return at;
+            }
+        } __except (FeatureFault(GetExceptionInformation(), &g.dead, "the stars of the connection level")) {
+        }
+    }
+    return reinterpret_cast<int (*)(const BYTE*, const int*)>(g.bridge.call_original)(list, account);
+}
+
+inline void PrepareGrades(NearPage& page) {
+    static const struct { uint32_t at; BYTE n, bytes[24]; } known[] = {
+        {kProfileOf, 16, {0x40, 0x56, 0x41, 0x55, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x40, 0x48, 0x8D, 0xB1, 0x38, 0x01, 0x00}},
+        {kProfileCopy, 16, {0x48, 0x89, 0x6C, 0x24, 0x20, 0x48, 0x89, 0x4C, 0x24, 0x08, 0x56, 0x41, 0x56, 0x41, 0x57, 0x48}},
+        {kBridgeFind, 16, {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0x02, 0x48, 0x8B, 0xF9, 0x48}},
+        {0xC60495, 4, {0x48, 0x8B, 0x4F, 0x30}}, {0xC6049E, 8, {0x48, 0x8B, 0x41, 0x20, 0x48, 0x89, 0x46, 0x20}}, {0xC604CE, 8, {0x48, 0x8B, 0x41, 0x50, 0x48, 0x89, 0x46, 0x50}},
+        {0x1659D84, 7, {0xE8, 0x57, 0x85, 0x5F, 0xFF, 0x84, 0xC0}},
+        {0x165CC23, 7, {0xE8, 0xB8, 0x56, 0x5F, 0xFF, 0x84, 0xC0}},
+        {0x15E1A3E, 7, {0xE8, 0x9D, 0x08, 0x67, 0xFF, 0x84, 0xC0}},
+        {0x15E19FA, 5, {0xE8, 0x01, 0xD4, 0x65, 0xFF}},
+        {0x165CE77, 5, {0xE8, 0xB4, 0xFE, 0x5E, 0xFF}},
+        {0x1472DCC, 9, {0xE8, 0xFF, 0xD2, 0x7E, 0xFF, 0x3C, 0x01, 0x76, 0x91}},
+        {0x15E1A62, 4, {0x41, 0x0F, 0xB6, 0x0E}},
+        {0x15E1AF2, 24, {0x49, 0x8B, 0x46, 0x30, 0x48, 0x85, 0xC0, 0x74, 0x38, 0x48, 0x8B, 0x48, 0x30, 0x48, 0x8B, 0x68, 0x20, 0x4C, 0x8B, 0x68, 0x28, 0x4C, 0x8B, 0x78}},
+        {0x165CEA3, 4, {0x45, 0x03, 0x47, 0x14}},
+        {0xC53A64, 4, {0x48, 0x8D, 0x4E, 0x20}},
+        {0x165AF6C, 7, {0xE8, 0x6F, 0x73, 0x5F, 0xFF, 0x84, 0xC0}},
+        {0x1659256, 7, {0xE8, 0x85, 0x90, 0x5F, 0xFF, 0x84, 0xC0}},
+        {0x1659F0F, 8, {0xE8, 0xBC, 0x61, 0x60, 0xFF, 0x0F, 0xB6, 0xC8}},
+        {0x165AE67, 7, {0xE8, 0xC4, 0x1E, 0x5F, 0xFF, 0x85, 0xC0}},
+        {0x1659F35, 14, {0x8B, 0x45, 0xEC, 0x44, 0x8B, 0x6D, 0xF0, 0x44, 0x8B, 0x65, 0xF4, 0x89, 0x45, 0x78}},
+        {0x165AE80, 4, {0x0F, 0xB6, 0x7F, 0x7C}},
+        {0xC604EC, 6, {0x8B, 0x41, 0x6C, 0x89, 0x46, 0x6C}},
+        {0xC6050A, 12, {0x8B, 0x81, 0x80, 0x00, 0x00, 0x00, 0x89, 0x86, 0x80, 0x00, 0x00, 0x00}},
+    };
+    Grades& g = g_grades;
+    g.on = false;
+    for (const auto& k : known)
+        if (memcmp(g_echo.base + k.at, k.bytes, k.n)) return;
+    const size_t used = page.used;
+    g.on = g.profile.Prepare(page, g_echo.base + kProfileOf, reinterpret_cast<const void*>(&ProfileOfHook), 6) && g.copy.Prepare(page, g_echo.base + kProfileCopy, reinterpret_cast<const void*>(&ProfileCopyHook), 5) &&
+           g.bridge.Prepare(page, g_echo.base + kBridgeFind, reinterpret_cast<const void*>(&BridgeFindHook), 5);
+    if (!g.on) page.used = used, g.profile = {}, g.copy = {}, g.bridge = {};
+}
+inline void OpenGrades() {
+    Grades& g = g_grades;
+    if (!g.on || (g.profile.Enable() && g.copy.Enable() && g.bridge.Enable())) return;
+    g.bridge.Disable(), g.copy.Disable(), g.profile.Disable(), g.on = false, g.no_room = true;
+}
+inline void LogGrades() {
+    const Grades& g = g_grades;
+    g_log_now("porter grade%s%s: mine told %s, his known %s, a building of his here %s, his number on Steam %s | the star was given his numbers %ld times, the words %ld times, the small marks %ld times | connection level: found in my game's own list %ld times, not in it %ld times | refused %ld",
+              g.on ? "" : g.no_room ? " (OFF, NO ROOM)" : " (OFF, DIFFERENT CODE)", g.dead ? " (OFF AFTER A FAULT)" : "", g.mine[0].state == 2 ? "yes" : "no", g.his[0].state == 2 ? "yes" : "no", g.shown.handle ? "yes" : "no", *g.shown.steam ? "known" : "not known",
+              g.stars, g.texts, g.marks, g.linked, g.not_linked, g.refused);
+}
+
+}

@@ -29,7 +29,7 @@ inline bool MadeUpNameHook(BYTE* text) {
     const uint32_t back = static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base);
     CargoOwner& c = g_cargo_owner;
     const bool made_up = reinterpret_cast<bool (*)(BYTE*)>(c.name.call_original)(text);
-    if (!made_up) return false;
+    if (!made_up || GradeShows(back, Rd<int>(text - 8, 0))) return false;
     for (uint32_t place : kShowsName)
         if (back == place && Ours(g_owners, Rd<int>(text - 8, 0))) return InterlockedIncrement(&c.shown), false;
     return true;
