@@ -3,7 +3,18 @@
 namespace ds2coop {
 
 constexpr int kLostLimit = 20, kLostApart = 120;
-
+constexpr int kLeftLoads = 40, kLeftStays = 6;
+constexpr int kLeftPatience = 30, kLeftAgain = 5;
+constexpr char kLeftWaits[] = "The session has ended. You'll return to the title screen once your progress is saved.";
+enum class LeftWhy { Host, Kicked, Lost };
+constexpr const wchar_t* kLeftBig[] = {L"THE HOST HAS LEFT", L"YOU WERE KICKED", L"CONNECTION LOST"};
+constexpr wchar_t kLeftSmall[] = L"Your progress has been saved.";
+inline bool KickedOut();
+inline void ShowLeft(LeftWhy why, int seconds) {
+    JoinScreen& s = g_left_screen;
+    s.big = kLeftBig[static_cast<int>(why)], s.small_ = kLeftSmall;
+    InterlockedExchange64(&s.until, Now() + seconds * g_echo.freq), RunScreen(s);
+}
 enum class LostPhase { Idle, Wanted, Asked };
 struct SaveLost {
     LostPhase phase = LostPhase::Idle;
@@ -15,7 +26,12 @@ struct SaveLost {
     const char* line = "";
     const char* held = nullptr;
     uint64_t reasons = 0;
-    int lost = 0, saved = 0, not_saved = 0;
+    bool guest = false;
+    bool goes = false, told = false, on_way = false;
+    LONG64 go_at = 0;
+    LeftWhy why = LeftWhy::Host;
+    void (*message)(LeftWhy, int) = &ShowLeft;
+    int lost = 0, saved = 0, not_saved = 0, went = 0;
 };
 inline SaveLost g_lost;
 
@@ -28,12 +44,31 @@ inline void LostEnds(SaveLost& s, const char* why) {
 inline void LostStep(SaveLost& s, bool world) {
     const bool open = g_two_pcs && g_pair.open && g_pair.seen == LineState::Open, over = s.was_open && !open;
     s.was_open = open;
+    if (open) s.guest = g_pair.wire.pair.role == PairRole::Join, s.goes = s.on_way = false;
+    if (s.on_way && g_echo.on_title) s.on_way = false, s.message(s.why, kLeftStays);
+    if (g_echo.on_title) s.goes = false;
+    if (s.goes && g_leave.by_itself && g_leave.phase == LeavePhase::Gone) {
+        s.goes = false, s.on_way = true, ++s.went, s.message(s.why, kLeftLoads);
+        Event("title: his progress is saved, he goes back to the title screen (%s)", s.line);
+    }
     if (!g_gate.met || g_echo.on_title || g_leave.phase == LeavePhase::Gone) return void(s.phase = LostPhase::Idle);
-    if (over && !g_pair.wire.left && g_saves_together) {
+    if (over && (!g_pair.wire.left || KickedOut())) {
         const Line* const l = g_net.play;
-        s.line = WhyClosed(l && l->state == LineState::Closed ? l->end : LineEnd::Left), ++s.lost;
-        if (s.phase == LostPhase::Idle) s.phase = LostPhase::Wanted, s.since = s.asked = 0;
-        Event("save: the line is over (%s): the game is asked to save", s.line);
+        const LineEnd end = l && l->state == LineState::Closed ? l->end : LineEnd::Left;
+        s.line = WhyClosed(end), ++s.lost;
+        s.why = KickedOut() ? LeftWhy::Kicked : end == LineEnd::Left ? LeftWhy::Host : LeftWhy::Lost;
+        s.goes = s.guest, s.told = false, s.go_at = Now() + (s.why == LeftWhy::Lost ? kLeftPatience * g_echo.freq : 0);
+        const bool asks = g_saves_together && (!s.goes || s.why == LeftWhy::Lost);
+        if (asks && s.phase == LostPhase::Idle) s.phase = LostPhase::Wanted, s.since = s.asked = 0;
+        Event("save: the line is over (%s)%s%s", s.line, asks ? ": the game is asked to save" : "", s.goes ? ": this guest is saved and goes back to the title" : "");
+    }
+    if (s.goes && Now() >= s.go_at && world && s.phase == LostPhase::Idle && g_leave.phase == LeavePhase::Idle && !(g_echo.s.bits0 & kLeaveBits) && !SaveWaits() && !SaveJobRuns()) {
+        s.go_at = Now() + kLeftAgain * g_echo.freq;
+        if (g_leave_dead || !CanGoTitle()) return void((s.goes = false, Event("title: the game's code differs, or the save on Disconnect is off: he stays in his world")));
+        if (WhatRefuses()) {
+            if (!s.told && ShowInFeedAs(kLeftWaits, kFeedGone)) s.told = true;
+        } else LeaveBegins(g_leave);
+        return;
     }
     if (s.phase == LostPhase::Idle || !world || g_leave.phase != LeavePhase::Idle) return;
     if (s.phase == LostPhase::Asked) {
@@ -64,7 +99,7 @@ inline void SavingStep(bool world) {
 inline void LogSaving() {
     const SaveLost& s = g_lost;
     LogCopy(), LogClock();
-    if (g_log_now && s.lost) g_log_now("saves, when the line is over: %d times (the last: %s), saved %d, not saved %d%s", s.lost, s.line, s.saved, s.not_saved, s.phase == LostPhase::Idle ? "" : ", UNDER WAY");
+    if (g_log_now && s.lost) g_log_now("saves, when the line is over: %d times (the last: %s), saved %d, not saved %d, gone to the title after it %d%s%s", s.lost, s.line, s.saved, s.not_saved, s.went, s.goes ? ", STILL TO GO" : "", s.phase == LostPhase::Idle ? "" : ", UNDER WAY");
 }
 
 }

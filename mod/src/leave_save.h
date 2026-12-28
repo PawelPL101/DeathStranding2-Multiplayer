@@ -13,6 +13,10 @@ constexpr uint32_t kYesBox = 0x14D8120;
 constexpr uint32_t kYesJump = 0x14E7090;
 constexpr uint32_t kQuestionText = 0x14A0840;
 constexpr WORD kLeaveOptions = 1 | 2 | 0x40;
+constexpr uint32_t kGoTitle = 0x70A100;
+constexpr BYTE kGoTitleCode[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x50, 0x48};
+inline bool CanGoTitle() { return !memcmp(g_echo.base + kGoTitle, kGoTitleCode, sizeof(kGoTitleCode)); }
+inline void GoTitle() { Call<void>(kGoTitle, static_cast<BYTE>(1), static_cast<BYTE>(1), static_cast<BYTE>(0)); }
 constexpr char kNotSaved[] = "Your progress could not be saved. Your last save is kept.";
 constexpr char kWillSave[] = "Your progress will be saved, and you will return to the title screen.";
 constexpr int kSaveLimit = 20, kClearLimit = 3;
@@ -113,21 +117,29 @@ inline bool DropSave() {
     return job[0x154] = 1, true;
 }
 inline void LeaveEnds(LeaveSave& s, const char* why, bool failed) {
-    s.open = false, s.failed = failed, s.phase = LeavePhase::Tidy;
+    s.open = false, s.failed = failed && !s.by_itself, s.phase = LeavePhase::Tidy;
     if (!s.passed && SaveWaits() && s.asked) Call<void>(kSaveForget, Global(kSaveManager) + 0x100);
     Event("disconnect: %s", why);
-    if (failed && TitleAsked()) Call<void>(kSayNo, s.menu);
+    if (failed && !s.by_itself && TitleAsked()) Call<void>(kSayNo, s.menu);
 }
 inline void LeaveNow(LeaveSave& s) {
     s.open = false, s.failed = s.told = false, s.phase = LeavePhase::Gone, s.since = Now();
+    if (s.by_itself) return s.title ? s.title() : GoTitle();
     Call<void>(kSayYes, s.menu);
+}
+inline bool LeaveBegins(LeaveSave& s) {
+    if (s.phase != LeavePhase::Idle || !CanGoTitle()) return false;
+    s.menu = nullptr, s.thread = 0, s.since = Now(), s.passed = s.saw = s.asked = s.failed = s.told = false, s.top = 0, s.by_itself = true;
+    s.phase = LeavePhase::Clear;
+    Event("disconnect: the session is over: the game saves, then it goes to the title");
+    return true;
 }
 inline bool LeavePressed(LeaveSave& s, BYTE* menu, bool together) {
     if (!together || !TitleAsked()) return false;
     if (s.phase == LeavePhase::Gone) return false;
     if (s.phase != LeavePhase::Idle) return true;
     if (s.told) return Event("disconnect: leaves without a save, as the question said"), s.told = s.failed = false, s.phase = LeavePhase::Gone, s.since = Now(), false;
-    s.menu = menu, s.thread = GetCurrentThreadId(), s.since = Now(), s.passed = s.saw = s.asked = false, s.top = 0;
+    s.by_itself = false, s.menu = menu, s.thread = GetCurrentThreadId(), s.since = Now(), s.passed = s.saw = s.asked = false, s.top = 0;
     s.phase = LeavePhase::Clear;
     Event("disconnect: pressed, the game saves first");
     return true;
@@ -147,7 +159,7 @@ inline void LeaveStep(LeaveSave& s) {
         if (!SaveJobRuns()) HideHisBuilds(g_builds, false), s.phase = LeavePhase::Idle;
         return;
     }
-    if (!TitleAsked()) return LeaveEnds(s, "taken back, he stays", false);
+    if (!s.by_itself && !TitleAsked()) return LeaveEnds(s, "taken back, he stays", false);
     if (s.phase == LeavePhase::Clear) {
         if (CopyHolds() && waited < kClearLimit) return;
         GuardNumbers();
@@ -189,7 +201,7 @@ inline void LeaveStep(LeaveSave& s) {
         if (job && Rd<int>(job, 0x10) > s.top) s.top = Rd<int>(job, 0x10);
     } else if (!SaveWaits()) {
         if (s.passed && s.saw && s.top >= 4 && Rd<BYTE>(h, 0x42B) == 1) {
-            if (GetCurrentThreadId() != s.thread && waited < kSaveLimit) return;
+            if (!s.by_itself && GetCurrentThreadId() != s.thread && waited < kSaveLimit) return;
             if (s.guarded && !g_guard.calls && Global(kBuildings)) {
                 InterlockedExchange(&g_guard.dead, 1);
                 return LeaveEnds(s, "the save guard was passed by: THE SAVE MAY HOLD HIS BUILDINGS", true);

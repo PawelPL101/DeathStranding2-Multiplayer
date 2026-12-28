@@ -90,6 +90,7 @@ inline KickDo KickStep(Kicks& k, const KickIn& in) {
     return what;
 }
 inline bool KickHolds() { return g_kicks.on && !g_kicks.dead; }
+inline bool KickedOut() { return g_kicks.out; }
 inline void KickedStaysOut() {
     Kicks& k = g_kicks;
     if (!k.out) return;
