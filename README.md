@@ -74,7 +74,7 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 
 **Vehicles**
 
-- You can't drive the other player's vehicle
+- Driving the other player's vehicle works in two hidden games on one PC, in the last test between two PCs it did not
 - Parked vehicles can disappear, look badly damaged, or not show up at all, like the coffin
 - There is no animation for getting into the passenger seat
 

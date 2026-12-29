@@ -30,8 +30,8 @@ def jumps(rows,c=4):
     return sorted(o)
 def way(rows): return sum(math.dist(a[4:7],b[4:7]) for a,b in zip(rows,rows[1:]))
 def tell(name,j,m): print("NOT DRIVEN: " if m<10 else "","%-22s %4d m, %4d frames | off the straight line: mean %.2f  95%% %.1f  largest %.1f cm"%(name,m,len(j),sum(j)/len(j),j[int(.95*len(j))],j[-1]) if j else name+" no frames")
-def drive(who,other,kind,at=(-426.6,-962.0,204.0),legs=((0,1.0,7),(.3,.8,8),(-.3,.8,8),(0,1.0,7))):
-    ready(who,kind,at); print(who,"on",bool(get_on(who,kind,r=1.2 if kind!=1 else 2.2)))
+def drive(who,other,kind,owner,at=(-426.6,-962.0,204.0),legs=((0,1.0,7),(.3,.8,8),(-.3,.8,8),(0,1.0,7))):
+    ready(owner,kind,at); print(who,"on",bool(get_on(who,kind,r=1.2 if kind!=1 else 2.2)))
     if not on_it(who): return
     every={who:[],other:[]}; ways={who:0,other:0}
     for steer,gas,s in legs:
@@ -43,5 +43,5 @@ def drive(who,other,kind,at=(-426.6,-962.0,204.0),legs=((0,1.0,7),(.3,.8,8),(-.3
             r=[r for r in load(g) if t0<r[0]<t1]; j=jumps(r); every[g]+=j; m=way(r); ways[g]+=m; tell("steer %+.1f, on %s"%(steer,g),j,m)
     for g in every: tell("ALL, on "+g+(" (drives)" if g==who else ""),sorted(every[g]),ways[g])
 if __name__=="__main__":
-    a=sys.argv[1:]+[""]*2; who=a[1] or "host"; other="g1" if who=="host" else "host"
-    drive(who,other,int(a[0] or 2)); lastlog(other,"a real one here")
+    a=sys.argv[1:]+[""]*3; who=a[1] or "host"; other="g1" if who=="host" else "host"
+    drive(who,other,int(a[0] or 2),a[2] or who); lastlog(other,"a real one here")
