@@ -44,6 +44,42 @@ inline int HiddenTell(char* json, int room) {
     t.Put(",\"rides\":{\"told\":%d,\"his_here\":%d,\"dead\":%ld},\"people\":{\"now\":%d,\"bandits\":%d,\"porters\":%d}", told, here, g_rides.dead, g_people.now, g_people.bandits, g_people.porters);
     return t.n;
 }
+inline void HiddenDoors(HiddenText& t, float metres) {
+    const BYTE *const m = Rd<const BYTE*>(g_echo.base, 0x623F9B0), *const sam = LocalPlayerEntity();
+    t.Put("{\"ok\":true,\"near\":[");
+    bool any = false;
+    const BYTE* const* const all = m && sam ? Rd<const BYTE* const*>(m, 0x11D8) : nullptr;
+    for (int i = 0, n = all ? Rd<int>(m, 0x11D0) : 0; i < n && i < 4096; ++i) {
+        const BYTE* const* const one = all[i] ? Rd<const BYTE* const*>(all[i], 0x30) : nullptr;
+        for (int k = 0, had = one ? Rd<int>(all[i], 0x28) : 0; k < had && k < 4096; ++k) {
+            const BYTE *const d = one[k], *const e = d ? Rd<const BYTE*>(d, 0x30) : nullptr;
+            if (!e || Metres(reinterpret_cast<const double*>(e + 0xE8), reinterpret_cast<const double*>(sam + 0xE8)) > metres) continue;
+            t.Put("%s[\"%08x%08x\",\"%p\",%d,%u,\"%08X\",\"%08X\",\"%08X\",%u,%u,%.3f,%.3f,%.3f,%u]", any ? "," : "", Rd<uint32_t>(d, 8), Rd<uint32_t>(d, 12), d, i, Rd<uint32_t>(d, 0xC4), Rd<uint32_t>(d, 0xC8), Rd<uint32_t>(d, 0xCC), Rd<uint32_t>(d, 0xD0),
+                  Rd<uint32_t>(d, 0xD4), Rd<uint32_t>(d, 0xD8), Rd<double>(e, 0xE8), Rd<double>(e, 0xF0), Rd<double>(e, 0xF8), static_cast<uint32_t>(Rd<uint64_t>(e, 0x98) >> 9 & 1));
+            any = true;
+        }
+    }
+    t.Put("],\"him\":[%.4f,%.4f,%.4f],\"plates\":[", Rd<double>(g_body.spot, 0), Rd<double>(g_body.spot, 8), Rd<double>(g_body.spot, 16));
+    any = false;
+    for (const Plate& p : g_doors.plate)
+        if (!None(p.who)) t.Put("%s[%.4f,%.4f,%.4f,%.4f,%d]", any ? "," : "", Rd<double>(p.home, 0), Rd<double>(p.home, 8), Rd<double>(p.home, 16), p.moved ? p.off[2] : p.mine[2], p.moved ? 1 : 0), any = true;
+    t.Put("]}");
+}
+inline uint8_t HiddenTakes(const RayFilter*, BYTE* const*) { return 1; }
+inline void HiddenProbe(HiddenText& t, double x, double y, double high, double low) {
+    static const void* const calls[4] = {reinterpret_cast<const void*>(&RayFilterEnd), reinterpret_cast<const void*>(&RayFilterClear), reinterpret_cast<const void*>(&RayFilterOn), reinterpret_cast<const void*>(&HiddenTakes)};
+    t.Put("{\"ok\":true,\"hits\":[");
+    for (int i = 0; i < 24 && WorldCanAnswer(); ++i) {
+        const double ray[6] = {x, y, high, x, y, low};
+        alignas(16) RayHit h = {};
+        h.body = ~0ull;
+        RayFilter f = {calls, kLegLayer, 0xFF, 0, 0, 0, 0, nullptr, kFootTakes, {}, {}, 0};
+        if (Call<int>(kCastRay, static_cast<void*>(nullptr), static_cast<const double*>(ray), &h, 1, &f, static_cast<void*>(nullptr), static_cast<uint8_t>(1)) != 1) break;
+        t.Put("%s[\"%p\",%u,%.3f,%.2f,\"%llX\",%.4f]", i ? "," : "", h.thing, h.thing ? Rd<uint32_t>(h.thing, 0x50) & 0x7F : 0, h.at[2], h.normal[2], h.body, h.share);
+        high = h.at[2] - 0.02;
+    }
+    t.Put("]}");
+}
 inline void HiddenPeople(HiddenText& t, float metres) {
     const BYTE *const m = Global(kNpcManager), *const sam = LocalPlayerEntity();
     t.Put("{\"ok\":true,\"owns\":%s,\"elsewhere\":%ld,\"near\":[", OwnsPeople() ? "true" : "false", g_guest_elsewhere);
@@ -67,6 +103,9 @@ inline void HiddenPeople(HiddenText& t, float metres) {
 inline bool HiddenCommand(const char* line, char* json, int room) {
     HiddenText t{json, room};
     float metres = 60;
+    double at[4] = {};
+    if (!strncmp(line, "probe", 5)) return sscanf_s(line + 5, "%lf %lf %lf %lf", &at[0], &at[1], &at[2], &at[3]), HiddenProbe(t, at[0], at[1], at[2], at[3]), true;
+    if (!strncmp(line, "doors", 5)) return sscanf_s(line + 5, "%f", &metres), HiddenDoors(t, metres), true;
     if (!strncmp(line, "present ", 8)) return InterlockedExchange(&g_present.dead, line[8] == '0'), t.Put("{\"ok\":true,\"dead\":%ld,\"on\":%d,\"sent\":%d}", g_present.dead, g_present.on ? 1 : 0, g_present.sent_out), true;
     if (!strncmp(line, "people", 6)) return sscanf_s(line + 6, "%f", &metres), HiddenPeople(t, metres), true;
     if (!strncmp(line, "rides", 5)) {

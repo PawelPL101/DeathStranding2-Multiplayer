@@ -292,6 +292,9 @@ void LogShipCourse();
 void PrepareRope(NearPage& page);
 void OpenRope();
 void LogRope();
+void PrepareDoors(NearPage& page);
+void OpenDoors();
+void LogDoors();
 void RopeGoes(const char* why);
 void PrepareRides(NearPage& page);
 void OpenRides();
@@ -693,6 +696,7 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
     PrepareLand(e.page);
     PrepareShipCourse(e.page);
     PrepareRope(e.page);
+    PrepareDoors(e.page);
     PrepareShipPlace(e.page);
     PrepareRides(e.page);
     PrepareRideLife(e.page);
@@ -760,6 +764,7 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
         OpenPresent();
         OpenLead();
         OpenRope();
+        OpenDoors();
         OpenRides();
         OpenRideLife();
         OpenRideLead();
@@ -928,6 +933,7 @@ inline void EchoLogLoop(LogFn log) {
         LogLand();
         LogShipCourse();
         LogRope();
+        LogDoors();
         LogRides();
         LogRideLife();
         LogRideDirt();

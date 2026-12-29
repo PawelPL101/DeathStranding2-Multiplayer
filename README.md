@@ -49,6 +49,7 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 
 - **Enemies:** each enemy belongs to one player's game, and the other game follows it. In the last test, enemies did not work at all
 - **Multiplayer menu:** pressing an open game, or Host Game, asks which save to use and loads it, so there is no Continue to press. It works in two hidden games on one PC. Joining without any save has not been tried
+- **Facility lift:** when one player takes the lift to the private room, the other sees the floor open, the ring light up and the lift go down and come back. Whoever stands on it rides along, and whoever walks into the open shaft falls in and is brought back up. It works in two hidden games on one PC
 - **Private room:** a player who joins with a save from a private room sees day or night outside the window as the host has it. It works in the hidden games
 - **Porter Grade:** star, grade and numbers on the sign of the other player's buildings. It works in the hidden games; the map and Steam have not been looked at
 - **Ropes:** only one player can use a rope at a time, and both see it in the same place
@@ -88,7 +89,7 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 
 **DHV Magellan and rooms**
 
-- The doors and the vehicle lift don't move for the other player
+- The doors and the vehicle lift of the ship don't move for the other player
 - A private room can show night when it is day
 - The player who joins is not moved to the closest facility if their story hasn't unlocked fast travel yet
 

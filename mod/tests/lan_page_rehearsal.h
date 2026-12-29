@@ -423,7 +423,7 @@ static void PageRehearsal(BYTE* img) {
     static Tables his_tb, short_tb;
     SetTables(&his_tb, Played());
     short_tb.tables = 31, SetKickTableAt(&short_tb, near_k.his, &near_k);
-    Check(his_tb.tables == 61 && his_tb.table[43].first == reinterpret_cast<BYTE*>(g_kicks.his) && OpenTables(&his_tb) && short_tb.tables == 31, "kick: its list has number 43");
+    Check(his_tb.tables == kListsBuilt && his_tb.table[43].first == reinterpret_cast<BYTE*>(g_kicks.his) && OpenTables(&his_tb) && short_tb.tables == 31, "kick: its list has number 43");
 
     g_kicks = {}, g_players.ask = 0, wire_line.state = LineState::Open, g_pair.wire.pair.role = PairRole::Join, g_pair.wire.left = 0, named(g_names.his[0], "Lou"), g_lan.wants = PairRole::Join, g_lan.picked = true;
     pause_opens(), PlayersStep(true), press_load(), MsrFrame();
