@@ -92,7 +92,7 @@ inline bool SeatHolds() { return g_seats.truck != nullptr; }
 inline RideControls RideControlsOfHis() { return g_his_seat.row.live && g_his_seat.row.drives == g_lead_ride.number && g_lead_ride.number ? g_his_seat.row.says : kHandsOff; }
 inline bool RideSeatFree(const BYTE* v) {
     const RideLead& l = g_lead_ride;
-    return SeatOn() && RideIsLed(v) && l.shown && Rd<int>(v, 0x490) == 1 && !SomebodyRides(v) && !ds2more::RideAsk(&ds2more::Rides::sits, kSeat, v) &&
+    return SeatOn() && RideIsLed(v) && l.shown && l.number > 0 && Rd<int>(v, 0x490) == 1 && !SomebodyRides(v) && !ds2more::RideAsk(&ds2more::Rides::sits, kSeat, v) &&
            l.speed[0] * l.speed[0] + l.speed[1] * l.speed[1] + l.speed[2] * l.speed[2] < static_cast<float>(kSeatSlow * kSeatSlow);
 }
 inline bool RideSoundsThere() {
@@ -249,7 +249,7 @@ inline void SeatStep(bool world, BYTE* sam, bool) {
         if (!line.world || !sam) return SeatTidy();
         const bool calm = g_two_pcs && !(g_echo.s.bits0 & kLeaveBits);
         SeatAlong(s, sam, line.open && g_leave.phase == LeavePhase::Idle, now);
-        s.mine.live = calm, s.mine.leads = g_lead_ride.shown ? g_lead_ride.number : 0, s.mine.along = s.truck && RideIsLed(s.truck) ? g_lead_ride.number : 0;
+        s.mine.live = calm, s.mine.leads = g_lead_ride.shown && g_lead_ride.number > 0 ? g_lead_ride.number : 0, s.mine.along = s.truck && RideIsLed(s.truck) && g_lead_ride.number > 0 ? g_lead_ride.number : 0;
         const BYTE* const in = calm && !s.truck && IsRide(Rd<BYTE*>(sam, 0x80)) ? Rd<const BYTE*>(sam, 0x80) : nullptr;
         const BYTE* const riding = RidesAlong(in) ? nullptr : in;
         s.mine.to = in && !riding ? ds2more::NameRide(kSeat, in) : 0;

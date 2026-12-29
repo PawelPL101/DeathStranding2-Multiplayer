@@ -146,6 +146,16 @@ static void MoreRehearsal() {
     FindPacket(told, kNextSeat, 0x1234, 0x777, 0x55, 5001), told[40] ^= 1, bad += PairSentOn(&his, told, sizeof(told));
     FindPacket(told, kNextSeat, 0x1234, 0x777, 0x55, 5001), his_line.state = LineState::Open, bad += PairSentOn(&his, told, sizeof(told));
     Check(goes && again && !bad && his.peer.sin_port == NetOrder(5000), "more players: the friend goes to the place he is sent to, begins with the first one again next time, and does not follow nonsense");
+    his_line.state = LineState::Calling;
+    FindPacket(told, kNextSeat, 0x1234, 0x777, 0x55, 5001);
+    const bool sent_on = PairSentOn(&his, told, sizeof(told)) && his.sent_on;
+    const int64_t since_then = his.sent_on;
+    PairAsksAgain(&his, since_then + 2 * kSecond);
+    const bool patient = his.peer.sin_port == NetOrder(5001);
+    PairAsksAgain(&his, since_then + 4 * kSecond);
+    const bool asks_again = his.peer.sin_port == NetOrder(5000) && !his.sent_on;
+    PairSentOn(&his, told, sizeof(told)), his_line.state = LineState::Open, PairAsksAgain(&his, his.sent_on + 4 * kSecond);
+    Check(sent_on && patient && asks_again && his.peer.sin_port == NetOrder(5001), "more players: whose place was taken by somebody quicker asks the host again after 3 s, and who got in stays there");
 
     MrClears(t), g_roster.me = 0, g_roster.at = 0;
     memcpy(static_cast<void*>(&g_pair.wire.pair), &his.pair, sizeof(Pair)), g_pair.wire.pair.local = MrAt(9), line.state = LineState::Open;
@@ -213,6 +223,22 @@ static void MoreRehearsal() {
     const bool driven = !RideGoesWithAnother(s, row, in) && !RideGoesWithAnother(s, row, in);
     Check(gone && goes_along && waits && told_place && too_long && driven,
           "more players: a vehicle that a third player drives is left to his line, and stays where he left it until its owner tells the new place, 6 s at the most");
+
+    {
+        static BYTE truck[0x900];
+        const int truck_type = 1;
+        const uint64_t nobody = ~0ull;
+        const bool seats_on = g_seats.on, lead_on = g_lead_ride.on, shown = g_lead_ride.shown;
+        BYTE* const v_was = g_lead_ride.v;
+        const int number = g_lead_ride.number;
+        MrClears(t), memcpy(truck + 0x490, &truck_type, 4), memcpy(truck + 0x4B0, &nobody, 8);
+        g_seats.on = true, g_lead_ride.on = true, g_lead_ride.shown = true, g_lead_ride.v = truck, g_lead_ride.number = 5;
+        const bool player = RideSeatFree(truck);
+        g_lead_ride.number = -1;
+        const bool stolen = RideSeatFree(truck);
+        g_seats.on = seats_on, g_lead_ride.on = lead_on, g_lead_ride.shown = shown, g_lead_ride.v = v_was, g_lead_ride.number = number;
+        Check(player && !stolen, "more players: there is a second seat in a truck of a player, and none is offered in a stolen one, where nobody could stay");
+    }
 
     memcpy(static_cast<void*>(&t), &table_was, sizeof(t)), memcpy(static_cast<void*>(&g_pair), &pair_was, sizeof(g_pair));
     g_two_pcs = two_was, g_echo.off = off_was, g_net.play = play_was, g_roster.me = 0, g_roster.at = 0, g_roster_out = 0;

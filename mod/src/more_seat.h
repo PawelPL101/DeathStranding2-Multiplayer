@@ -150,8 +150,14 @@ inline bool PairSentOn(PairWire* w, const BYTE* packet, int n) {
     if (w->pair.role != PairRole::Join || w->line->state == LineState::Open || !GoodFindPacket(packet, n, kNextSeat)) return false;
     const uint64_t port = Rd<uint64_t>(packet, 37);
     if (port <= w->pair.his_port || port > static_cast<uint64_t>(w->pair.his_port) + ds2more::kSeats) return false;
-    w->peer.sin_port = NetOrder(static_cast<uint16_t>(port));
+    w->peer.sin_port = NetOrder(static_cast<uint16_t>(port)), w->sent_on = ToMicro(Now());
     return true;
+}
+constexpr int64_t kSentOnFor = 3 * kSecond;
+inline void PairAsksAgain(PairWire* w, int64_t now) {
+    if (!w->sent_on || now - w->sent_on < kSentOnFor) return;
+    w->sent_on = 0;
+    if (w->pair.role == PairRole::Join && w->pair.partner && w->line->state != LineState::Open) w->peer.sin_port = NetOrder(w->pair.his_port);
 }
 inline void MoreStep() {
     InterlockedExchange(&ds2more::g_table.leaving, static_cast<LONG>(g_leave.phase));

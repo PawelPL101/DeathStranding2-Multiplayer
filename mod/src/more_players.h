@@ -119,6 +119,8 @@ struct Seat {
     void (*shows)() = nullptr;
     long (*leaks)() = nullptr;
     bool (*cargo)(uint64_t id) = nullptr;
+    bool (*person)(uint64_t id) = nullptr;
+    bool (*wants)(uint64_t id, double* far_off, bool* seen) = nullptr;
     bool (*ride)(const void* v) = nullptr;
     Rides rides;
     bool (*built)(int number) = nullptr;
@@ -155,6 +157,11 @@ inline bool CargoOfAnother(int seat, uint64_t id) {
 inline bool RideOfAnother(int seat, const void* v) {
     for (int i = 1; i <= kSeats; ++i)
         if (i != seat && g_table.seat[i].ride && g_table.seat[i].ride(v)) return true;
+    return false;
+}
+inline bool PersonOfAnother(int seat, uint64_t id) {
+    for (int i = 1; i <= kSeats; ++i)
+        if (i != seat && g_table.seat[i].person && g_table.seat[i].person(id)) return true;
     return false;
 }
 inline bool BuiltForAnother(int seat, int number) {

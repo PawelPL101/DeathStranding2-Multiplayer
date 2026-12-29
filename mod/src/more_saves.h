@@ -23,6 +23,12 @@ inline void MoreOpens() {
     ds2more::Seat& s = ThisSeat();
     s.cargo = &GateHolds, s.ride = &MoreRide;
     s.built = [](int number) { return MadeHere(g_builds, number); };
+    s.person = [](uint64_t id) { return OwnedOf(g_puppets, id, true) != nullptr; };
+    s.wants = [](uint64_t id, double* far_off, bool* seen) {
+        const Owned* const o = OwnedOf(g_puppets, id, false);
+        if (!o || !o->asks || Clock() - o->asks > g_echo.freq) return false;
+        return *far_off = o->far_off, *seen = o->seen, true;
+    };
     ds2more::Rides& r = s.rides;
     r.number = [](const void* v) {
         for (const RideMine& m : g_my_rides.ride)

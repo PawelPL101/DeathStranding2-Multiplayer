@@ -174,6 +174,7 @@ struct PairWire {
     int64_t misfit_answered;
     volatile LONG byes;
     LONG both_join;
+    int64_t sent_on;
 };
 
 inline u_short NetOrder(uint16_t port) { return static_cast<u_short>((port << 8) | (port >> 8)); }
@@ -204,7 +205,7 @@ inline bool OpenPairWire(PairWire* w, const Pair& pair) {
     InitializeSRWLock(&w->lock);
     w->pair = pair, w->s = INVALID_SOCKET, w->stop = 0, w->peer = {}, w->own_port = true, w->heard = 0, w->error = nullptr, w->thread = nullptr;
     w->unsent = w->dead = w->left = 0, w->strangers = w->outside = w->nobody = 0, w->asked = 0, w->answered = 0, w->misfits = 0, w->misfit_game = false, w->misfit_answered = 0;
-    w->byes = w->both_join = 0;
+    w->byes = w->both_join = 0, w->sent_on = 0;
     if (pair.role == PairRole::Alone || (pair.role == PairRole::Join && !pair.partner)) return w->error = "nobody to play with", false;
     if (const char* why = pair.steam ? LoadSteamSockets(&f, pair.steam) : LoadSockets(&f)) return w->error = why, false;
     w->s = f.make(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -278,6 +279,7 @@ constexpr BYTE kWhoseGame = 0x4C, kMyName = 0x4D, kNextSeat = 0x4E, kRoster = 0x
 inline bool SeatFree();
 inline bool PairSendsOn(PairWire* w, const BYTE* packet, int n, const sockaddr_in& from);
 inline bool PairSentOn(PairWire* w, const BYTE* packet, int n);
+inline void PairAsksAgain(PairWire* w, int64_t now);
 inline void RosterIn(const PairWire& w, const BYTE* packet, int n, int64_t now);
 inline void RosterOut(PairWire* w, int64_t now);
 constexpr uint64_t kMarkJoins = 1ull << 63;
@@ -349,6 +351,7 @@ inline void PairStillHere(PairWire* w) {
         const int64_t now = ToMicro(Now());
         Line* const l = w->line;
         if (!w->pair.partner && w->peer.sin_family && l->state == LineState::Calling && now - w->heard > kCallerForgot) w->peer = {};
+        PairAsksAgain(w, now);
         if (now - w->last_step > 3 * kSecond / 4) l->my_word |= kWordNoSteps;
         if (now - w->last_step > kSecond / 5) KeepLine(l, now);
     } __finally {

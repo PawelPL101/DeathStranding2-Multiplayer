@@ -154,7 +154,9 @@ inline void CrewTell(Crew& c, const LeadIn& in, bool decides, const BYTE* my_rid
         }
         const uint64_t driver = DriverOf(v);
         const CrewRow* const his = CrewRowOf(c.his, name);
-        const bool sam = v == my_ride && PlayerDrives(v), drives = sam || (driver && !PlayerDrives(v) && !OtherOwns(driver));
+        const bool sam = v == my_ride && PlayerDrives(v);
+        if (g_friend_link ? !sam : ds2more::RideAsk(&ds2more::Rides::led, kSeat, v)) return;
+        const bool drives = sam || (driver && !PlayerDrives(v) && !OtherOwns(driver));
         if (sqrt(me < him ? me : him) > kCrewTold || (PlayerDrives(v) && !sam)) return;
         CrewLife* const l = CrewHurt(c, v, name, his);
         if (!l) return;

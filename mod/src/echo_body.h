@@ -761,10 +761,15 @@ inline void SeatWorld(bool world, BYTE* sam, bool seen) {
     if (host) SkyStep(world);
     BuildStep(world), WearStep(world), OwnerStep(world), GuardStep(world);
     CargoGateStep(), LedgerStep(world), GroundStep(world, sam), FoundStep(world);
-    if (host) PeopleStep(world), HarmStep(world), PuppetsStep(world), PresentStep(world), LeadStep(world), HappenStep(world), HurtStep(world), VolleyStep(world), NoticedStep(world);
+    PeopleStep(world), HarmStep(world);
+    if (host) PuppetsStep(world), PresentStep(world);
+    CrewStep(world);
+    if (host) LeadStep(world), HappenStep(world);
+    HurtStep(world), VolleyStep(world), ScannedStep(world);
+    if (host) NoticedStep(world);
     NamesStep(world);
     if (host) ShipLookStep(world), ShipPlaceStep(world, sam), LandStep(world), CourseStep(world);
-    RidesStep(world), SeatStep(world, sam, seen), RideWatchStep(world, sam), RopeStep(world, sam, seen), GateStep(world, sam);
+    RidesStep(world), SeatStep(world, sam, seen), RideWatchStep(world, sam), RopeStep(world, sam, seen), DoorsStep(world), GateStep(world, sam);
     if (host) SpotStep(world), LiftStep(world), RoadsStep(world), SameStep(world);
 }
 inline void BodyTick(bool world, BYTE* sam) {

@@ -297,6 +297,31 @@ static void PuppetsRehearsal(BYTE* img) {
         Check(gets && not_hit && g_pus.hits == 1 && Rd<int>(host.low[hs], 0x2D8) == 4 && Rd<int>(guest.low[gs], 0x2D8) == 4, "one owner: who sleeps at the host's is the guest's, and lies there when the host comes and he wakes");
         watch(10);
         Check(host_has(1) && !guest_has(1), "one owner: then he is the host's again");
+        {
+            ds2more::Seat& third = ds2more::g_table.seat[2];
+            const auto person_was = third.person;
+            const auto wants_was = third.wants;
+            static uint64_t asked;
+            static double third_far;
+            start(), owners = true, host_x = 1000, guest_x = 1050, g_pus.falls = true;
+            PuAdd(host, 1, 1040, 5, 1), PuAdd(guest, 1, 1040, 5, 9), watch(3);
+            asked = hp.mine[mine_at(hp, 1)].id, third_far = 200;
+            third.person = [](uint64_t id) { return id == asked; };
+            host_x = 900, watch(8);
+            const Owned* const o = OwnedOf(hu, asked, false);
+            const bool one_only = host_has(1) && !guest_has(1) && !hu.gave && o && o->asks && now - o->asks < g_echo.freq && o->far_off > 5 && o->far_off < 15 && !OwnedOf(hu, asked, true);
+            Check(one_only, "one owner: whom another player on this PC's list already has is not given a second time, but it is noted who would like him");
+            third.person = nullptr, watch(8);
+            const bool given = guest_has(1) && !host_has(1) && hu.gave == 1 && OwnedOf(hu, asked, true) && !OwnedOf(hu, asked + 1, true);
+            third.wants = [](uint64_t id, double* far_off, bool* seen) { return *far_off = third_far, *seen = third_far < 20, id == asked; };
+            watch(12);
+            const bool stays = guest_has(1) && !hu.took;
+            third_far = 2, watch(4);
+            third.person = [](uint64_t id) { return id == asked; };
+            watch(4);
+            Check(given && stays && host_has(1) && !guest_has(1) && hu.took == 1, "one owner: he goes on to a third player only when that one is clearly nearer, and not back at once");
+            third.person = person_was, third.wants = wants_was;
+        }
         for (int way_to = 0; way_to < 2; ++way_to) {
             start(), owners = true, host_x = way_to ? 400 : 900, guest_x = 1050, g_pus.falls = true;
             const int hl1 = PuAdd(host, 1, 1040, 5, 1), hl2 = PuAdd(host, 2, 1044, 5, 2), gl1 = PuAdd(guest, 1, 1040, 5, 9);
