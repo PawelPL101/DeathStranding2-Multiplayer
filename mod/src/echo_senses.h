@@ -168,7 +168,7 @@ struct Listener {
 };
 inline Listener g_ears;
 void KeepSound(BYTE* wrapper, BYTE* resource, BYTE* owner, int whose, void* loop);
-void KeepVoice(BYTE* resource);
+void KeepVoice(BYTE* resource, bool groan = false);
 void EndSound(void* inst);
 void FadeHis(BYTE* inst, bool lasting, const BYTE* joint = nullptr);
 void ForgetHis(void* inst);
@@ -192,6 +192,7 @@ inline bool VoiceLike(const char* name) {
     if (SaidByNumber(name)) return true;
     return strstr(name, "_vox") || !strncmp(name, "sd_sfx_sam_mvmt_tired_", 22) || !strncmp(name, "sd_sfx_sam_idle_rest_sleep", 26);
 }
+inline bool GroanLike(const char* name) { return !strcmp(name, "sam_2521"); }
 inline bool NotShared(const char* name) {
     for (const char* start : {"sd_sfx_bandit_", "sd_sfx_mule_", "sd_sfx_odr_bandit_"})
         if (!strncmp(name, start, strlen(start))) return true;
@@ -370,7 +371,7 @@ inline void NoteTalk(BYTE* comp, BYTE* msg) {
         h.marks[5] = Rd<void*>(s, 0x48) != nullptr;
         h.allowed = whose == 0 && h.marks[0] != 2;
         Hear(h);
-        if (h.allowed) KeepVoice(Rd<BYTE*>(s, 0x38));
+        if (h.allowed) KeepVoice(Rd<BYTE*>(s, 0x38), !h.marks[1] && !h.marks[2] && !h.marks[3] && !h.marks[5]);
     }
 }
 constexpr LONG kMostListenFaults = 200, kFaultInMod = 0x80;
