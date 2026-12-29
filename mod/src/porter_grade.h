@@ -15,7 +15,7 @@ constexpr uint32_t kMapAsks = 0x16C5B8E, kMapLevel = 0x1481614, kMapContract = 0
 constexpr int kGradeTable = 59, kGradeNumbers = 7, kGradeMarks = 4, kGradeAgain = 2, kMarkMost = 1000000;
 constexpr size_t kMarksAt[kGradeMarks] = {0x6C, 0x70, 0x74, 0x80};
 constexpr size_t kProfileNumbers = 0x20, kProfileRoom = 0x100;
-constexpr int kStrangerTable = 62, kStrangers = 128;
+constexpr int kStrangerTable = 61, kStrangers = 128;
 constexpr size_t kProfileTable = 0x138, kProfileRow = 0x50, kProfileLock = 0x168;
 constexpr int kProfilesMost = 4096;
 constexpr int64_t kGradeMost = 1000000000000000;
