@@ -17,7 +17,7 @@ namespace ds2coop {
 constexpr int kSeat = DS2COOP_SEAT;
 inline bool g_friend_link = false;
 #ifndef DS2COOP_RELEASE
-#define DS2COOP_ECHO_BUILD "echo-test-67"
+#define DS2COOP_ECHO_BUILD "echo-test-68"
 #endif
 constexpr char kEchoBuild[] = DS2COOP_ECHO_BUILD;
 constexpr char kBuiltAt[] = __DATE__ " " __TIME__;

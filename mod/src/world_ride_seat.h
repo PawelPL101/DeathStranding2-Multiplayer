@@ -240,6 +240,7 @@ inline void SeatAlong(Seats& s, const BYTE* sam, bool stays, LONG64 now) {
     else if (!s.alone) s.alone = now;
     else if (SeatSeconds(s.alone, now) > kSeatAlone && !s.out_at && in_for > 2.5 && SeatSeconds(s.ordered, now) > 1) s.ordered = now, ++s.sent_out, Call<void>(kGetOffNow);
 }
+inline BYTE* SeatNamed(int name) { return name >> 30 == 1 ? CrewNumbered(name) : static_cast<BYTE*>(ds2more::NamedRide(name)); }
 inline void SeatStep(bool world, BYTE* sam, bool) {
     Seats& s = g_seats;
     if (!s.on) return;
@@ -253,9 +254,11 @@ inline void SeatStep(bool world, BYTE* sam, bool) {
         const BYTE* const in = calm && !s.truck && IsRide(Rd<BYTE*>(sam, 0x80)) ? Rd<const BYTE*>(sam, 0x80) : nullptr;
         const BYTE* const riding = RidesAlong(in) ? nullptr : in;
         s.mine.to = in && !riding ? ds2more::NameRide(kSeat, in) : 0;
+        if (in && !riding && !s.mine.to) s.mine.to = CrewNumber(in);
         s.mine.drives = 0;
         for (const RideMine& m : g_my_rides.ride)
             if (riding && m.v == riding && m.row.number && m.row.how == kRideDriven) s.mine.drives = m.row.number;
+        if (!s.mine.drives && riding && !(Rd<uint64_t>(riding, 0x4B0) >> 56)) s.mine.drives = CrewNumber(riding);
         AcquireSRWLockShared(&s.lock);
         s.mine.says = s.mine.drives ? s.own : kHandsOff;
         ReleaseSRWLockShared(&s.lock);
@@ -264,7 +267,7 @@ inline void SeatStep(bool world, BYTE* sam, bool) {
         if (!s.mine.along && !s.mine.to) memset(s.mine.at, 0, sizeof(s.mine.at)), memset(s.mine.turn, 0, sizeof(s.mine.turn));
         if (!calm) s.mine = {};
         const SeatRow& r = g_his_seat.row;
-        const BYTE* const his = r.live && s.mine.drives && r.along == s.mine.drives ? riding : r.live && r.to ? static_cast<const BYTE*>(ds2more::NamedRide(r.to)) : nullptr;
+        const BYTE* const his = r.live && s.mine.drives && r.along == s.mine.drives ? riding : r.live && r.to ? SeatNamed(r.to) : nullptr;
         const bool sits = line.open && his && (r.turn[0] || r.turn[1] || r.turn[2]);
         if (!sits) s.carrier = nullptr;
         else {
@@ -302,7 +305,7 @@ inline bool SeatAfter() {
         Relative(truck + 0xE8, sam + 0xE8, at, s.mine.turn);
         for (int i = 0; i < 3; ++i) s.mine.at[i] = static_cast<float>(at[i]);
     }
-    if (!s.carrier || (s.others ? ds2more::NamedRide(g_his_seat.row.to) : Rd<BYTE*>(sam, 0x80)) != s.carrier) return false;
+    if (!s.carrier || (s.others ? SeatNamed(g_his_seat.row.to) : Rd<BYTE*>(sam, 0x80)) != s.carrier) return false;
     alignas(16) BYTE truck[0x40] = {}, to[0x40];
     memcpy(truck, s.carrier + 0xE8, 0x3C), SeatIn(truck, s.at, s.turn, to);
     HeGoes(g_body.spot, to), ++s.carried;

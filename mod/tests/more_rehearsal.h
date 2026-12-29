@@ -237,7 +237,25 @@ static void MoreRehearsal() {
         g_lead_ride.number = -1;
         const bool stolen = RideSeatFree(truck);
         g_seats.on = seats_on, g_lead_ride.on = lead_on, g_lead_ride.shown = shown, g_lead_ride.v = v_was, g_lead_ride.number = number;
-        Check(player && !stolen, "more players: there is a second seat in a truck of a player, and none is offered in a stolen one, where nobody could stay");
+        Check(player && !stolen, "more players: there is a second seat in a truck with a number, a stolen one has its own, and none is offered in a truck without one");
+    }
+    {
+        static BYTE list[0x8000], stolen[2][0x900];
+        const void* const list_was = Global(kRideManager);
+        memset(list, 0, sizeof(list)), memset(stolen, 0, sizeof(stolen));
+        const int count = 2;
+        const uint64_t looks = reinterpret_cast<uint64_t>(g_echo.base + kRideVtables[0]);
+        for (int i = 0; i < 2; ++i) {
+            const uint64_t v = reinterpret_cast<uint64_t>(stolen[i]);
+            memcpy(stolen[i], &looks, 8), memcpy(stolen[i] + 0x498, &kOfEnemies, 4), stolen[i][0x720] = static_cast<BYTE>(i + 1);
+            memcpy(list + 0x30 + static_cast<size_t>(i) * 0x110 + 0xA0, &v, 8);
+        }
+        memcpy(list + 0x7950, &count, 4), SetGlobal(kRideManager, list);
+        const int one_number = CrewNumber(stolen[0]), two_number = CrewNumber(stolen[1]);
+        const bool found = one_number > 0 && two_number > 0 && one_number != two_number && SeatNamed(one_number) == stolen[0] && SeatNamed(two_number) == stolen[1];
+        const bool nobody = !SeatNamed(0) && !SeatNamed(one_number ^ two_number ^ 0x40000001) && !SeatNamed(2 << ds2more::kRideOwner | 9);
+        SetGlobal(kRideManager, list_was);
+        Check(found && nobody, "more players: a third player finds the stolen truck somebody sits in by its number, and no truck for any other number");
     }
 
     memcpy(static_cast<void*>(&t), &table_was, sizeof(t)), memcpy(static_cast<void*>(&g_pair), &pair_was, sizeof(g_pair));

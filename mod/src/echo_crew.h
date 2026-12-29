@@ -14,6 +14,7 @@ struct CrewRow {
     int32_t at[3];
     uint32_t turn, says;
     uint32_t hurt;
+    int32_t aim[3];
 };
 struct CrewLife {
     uint32_t name;
@@ -46,7 +47,7 @@ struct Crew {
     RideWheel wheel[kCrewLed] = {};
     LONG64 last = 0;
     bool on = true;
-    volatile LONG dead = 0, refused = 0;
+    volatile LONG dead = 0, refused = 0, gun = 0;
     int told = 0, led = 0, begun = 0, brought = 0, unknown = 0, full = 0, out = 0, carried = 0, blows = 0;
     double worst = 0;
 };
@@ -68,6 +69,15 @@ inline void EachCrewTruck(F f) {
         if (BYTE* const v = Rd<BYTE*>(m, 0x30 + static_cast<size_t>(i) * 0x110 + 0xA0); v && !(Rd<uint64_t>(v, 0x98) >> 29 & 1))
             if (const uint32_t name = CrewName(v)) f(v, name);
 }
+inline int CrewNumber(const BYTE* v) {
+    const uint32_t name = CrewName(v);
+    return name ? static_cast<int>(name >> 1 & 0x3FFFFFFF | 0x40000000) : 0;
+}
+inline BYTE* CrewNumbered(int number) {
+    BYTE* found = nullptr;
+    if (number >> 30 == 1) EachCrewTruck([&](BYTE* v, uint32_t) { if (CrewNumber(v) == number) found = v; });
+    return found;
+}
 inline BYTE* CrewTruckOf(uint32_t name) {
     BYTE* found = nullptr;
     if (name) EachCrewTruck([&](BYTE* v, uint32_t n) { if (n == name) found = v; });
@@ -82,7 +92,7 @@ inline uint32_t CrewSeat(const BYTE* body) {
     return name ? name | (DriverOf(v) == Rd<uint64_t>(body, 0x320) ? 1u : 0u) : 0;
 }
 
-constexpr Field kCrewSent[] = {{offsetof(CrewRow, name), 8, false}, {offsetof(CrewRow, time), 8, true}, {offsetof(CrewRow, at), 24, false}};
+constexpr Field kCrewSent[] = {{offsetof(CrewRow, name), 8, false}, {offsetof(CrewRow, time), 8, true}, {offsetof(CrewRow, at), 36, false}};
 inline void SetCrewTable(Tables* all, const TableSet& in) {
     CrewRow* const rows = in.shells == g_shots.his ? g_crew.his : g_net.mine.shells && in.shells == g_net.mine.shells ? g_crew.mine : nullptr;
     if (!rows || all->tables < 17 || all->tables > kCrewTable) return;
@@ -94,8 +104,9 @@ inline void SetCrewTable(Tables* all, const TableSet& in) {
     t.begin = [](const Table&, BYTE* e) { As<CrewRow>(e).state = 1; };
     t.good = [](const Table&, const BYTE* e) {
         const CrewRow& r = As<CrewRow>(e);
-        bool good = r.name && !(r.name & 1) && r.time > 0 && !(r.says >> 27) && r.hurt < 10000000;
+        bool good = r.name && !(r.name & 1) && r.time > 0 && !(r.says >> 28) && r.hurt < 10000000;
         for (int32_t v : r.at) good = good && v < 100000000 && v > -100000000;
+        for (int32_t v : r.aim) good = good && v < 100000000 && v > -100000000;
         if (!good) InterlockedIncrement(&g_crew.refused);
         return good;
     };
@@ -144,6 +155,27 @@ inline CrewLife* CrewHurt(Crew& c, BYTE* v, uint32_t name, const CrewRow* his) {
     }
     return l;
 }
+inline BYTE* CrewArm(const BYTE* v) {
+    const BYTE* kid = Rd<const BYTE*>(v, 0x88);
+    for (int i = 0; kid && i < 64; ++i, kid = Rd<const BYTE*>(kid, 0x90)) {
+        BYTE* const* const parts = Rd<BYTE* const*>(kid, 0xA8);
+        for (int k = 0, n = Rd<int>(kid, 0xA0); parts && k < n && k < 64; ++k)
+            if (parts[k] && Rd<const BYTE*>(parts[k], 0) == g_echo.base + 0x33AF4B0) return parts[k];
+    }
+    return nullptr;
+}
+inline void CrewAims(const Crew& c, const BYTE* my_ride) {
+    for (const CrewRow& r : c.his) {
+        if (r.state != 2 || !(r.says >> 25 & 1)) continue;
+        const CrewRow* const mine = CrewRowOf(c.mine, r.name);
+        BYTE* const v = mine && mine->says >> 25 & 1 ? nullptr : CrewTruckOf(r.name);
+        BYTE* const arm = v && v != my_ride ? CrewArm(v) : nullptr;
+        if (!arm) continue;
+        const bool aims = r.says >> 27 & 1;
+        for (int k = 0; k < 3 && aims; ++k) PutAt<double>(arm, 0x50 + static_cast<size_t>(k) * 8, r.aim[k] / 1000.0);
+        if (arm[0x98] != static_cast<BYTE>(aims)) arm[0x98] = aims;
+    }
+}
 inline void CrewTell(Crew& c, const LeadIn& in, bool decides, const BYTE* my_ride) {
     bool kept[kCrewRows] = {};
     EachCrewTruck([&](BYTE* v, uint32_t name) {
@@ -190,6 +222,12 @@ inline void CrewTell(Crew& c, const LeadIn& in, bool decides, const BYTE* my_rid
         const BYTE* const wheel = Rd<const BYTE*>(v, 0x5C0);
         const RideControls s = drives && wheel ? WheelHeard(wheel) : kHandsOff;
         now.says = OneByte(s.accel) | OneByte(s.steer) << 8 | OneByte(s.throttle) << 16 | (tells && drives ? 1u << 24 : 0) | (tells ? 1u << 25 : 0) | (tells && sam ? 1u << 26 : 0);
+        if (const BYTE* const arm = tells ? CrewArm(v) : nullptr; arm && arm[0x98]) {
+            bool near_it = true;
+            for (int k = 0; k < 3; ++k) near_it = near_it && fabs(Rd<double>(arm, 0x50 + static_cast<size_t>(k) * 8) - Rd<double>(v, 0xE8 + static_cast<size_t>(k) * 8)) < 2000;
+            for (int k = 0; k < 3 && near_it; ++k) now.aim[k] = static_cast<int32_t>(floor(Rd<double>(arm, 0x50 + static_cast<size_t>(k) * 8) * 1000 + 0.5));
+            now.says |= near_it ? 1u << 27 : 0;
+        }
         r = now;
     });
     c.told = 0;
@@ -241,7 +279,7 @@ inline BYTE* CrewOfHisSam(const RidesIn& in, int* copy) {
             if (const double off = Metres(there, told); off < best) best = off, *copy = k;
         }
         BYTE* const v = *copy >= 0 ? CrewTruckOf(r.name) : nullptr;
-        return v && v != in.my_ride && !SomebodyRides(v) ? v : nullptr;
+        return v && v != in.my_ride && (!SomebodyRides(v) || RidesAlong(v)) ? v : nullptr;
     }
     return nullptr;
 }
@@ -364,7 +402,7 @@ inline int CrewGives(int i, int there, const BYTE* body, bool given, uint32_t hi
     return given;
 }
 
-inline uint64_t CrewGunner(const BYTE* v) { return CrewOn() && !PlayerDrives(v) && CrewName(v) ? DriverOf(v) : 0; }
+inline uint64_t CrewGunner(const BYTE* v) { return CrewOn() && !PlayerDrives(v) && CrewName(v) ? InterlockedIncrement(&g_crew.gun), DriverOf(v) : 0; }
 inline void CrewOut() { ++g_crew.out; }
 inline void CrewStep(bool world) {
     Crew& c = g_crew;
@@ -377,15 +415,15 @@ inline void CrewStep(bool world) {
             return;
         }
         c.last = in.now;
-        CrewTell(c, in, !SkyInNow(true).guest, g_items.my_ride), CrewFollow(c, in, g_items.my_ride);
+        CrewTell(c, in, !SkyInNow(true).guest, g_items.my_ride), CrewFollow(c, in, g_items.my_ride), CrewAims(c, g_items.my_ride);
     });
     if (c.dead) CrewStops();
 }
 inline void LogCrew() {
     const Crew& c = g_crew;
     if (!g_log_now || !g_two_pcs) return;
-    g_log_now("the MULEs' trucks: %s | told %d, led %d (begun %d, brought %d, not here %d, no room %d, worst %.2f m) | seated in both %d, carried %d, got out %d, hurt for him %d times | refused %ld", c.dead ? "OFF AFTER A FAULT" : CrewOn() ? "on" : "off",
-              c.told, c.led, c.begun, c.brought, c.unknown, c.full, c.worst, g_lead.no[static_cast<int>(LeadNo::Sits)], c.carried, c.out, c.blows, c.refused);
+    g_log_now("the MULEs' trucks: %s | told %d, led %d (begun %d, brought %d, not here %d, no room %d, worst %.2f m) | seated in both %d, carried %d, got out %d, hurt for him %d times | from its gun %ld | refused %ld", c.dead ? "OFF AFTER A FAULT" : CrewOn() ? "on" : "off",
+              c.told, c.led, c.begun, c.brought, c.unknown, c.full, c.worst, g_lead.no[static_cast<int>(LeadNo::Sits)], c.carried, c.out, c.blows, c.gun, c.refused);
 }
 
 }

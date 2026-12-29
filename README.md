@@ -12,9 +12,9 @@ A fan-made co-op mod for **Death Stranding 2: On the Beach** on PC. It is unfini
 
 This is the source code only. **There is no download to play yet.**
 
-*As of December 29, 2026, build 67*
+*As of December 29, 2026, build 68*
 
-Build 67 is the newest code. **It is not fully tested:** it was tried in two hidden games on one PC, but nobody has played it with two PCs yet, and some of its automatic tests are out of date and fail. So this page keeps apart what was seen in the real game and what is only written.
+Build 68 is the newest code. **It is not fully tested:** it was tried in two hidden games on one PC, but nobody has played it with two PCs yet, and some of its automatic tests are out of date and fail. So this page keeps apart what was seen in the real game and what is only written.
 
 ## Works, seen in the real game with two PCs
 
@@ -48,7 +48,7 @@ Build 67 is the newest code. **It is not fully tested:** it was tried in two hid
 These are fixes for bugs from the last sessions. Until somebody has played them, count them as broken.
 
 - **Enemies (MULEs and other people):** each enemy belongs to one player's game, and the other game follows it: where they stand, how they move, whom they fight, their shots and spears, and what their Odradek does. Knocked out or tied up by one player means the same for both. A kill is a kill only for the one who did it; for the other player that enemy is knocked out. It works in two hidden games on one PC. BTs and bosses are not shared yet
-- **MULE trucks:** both players see the same truck with the same crew in it, and either player can steal it. It works in two hidden games on one PC. A stolen one has no second seat: the passenger was put out again after three seconds, so the seat is not offered. The truck's own mounted gun has not been tested
+- **MULE trucks:** both players see the same truck with the same crew in it, and either player can steal it. It works in two hidden games on one PC. The second player can sit in a stolen one, and its mounted gun aims and fires the same for both
 - **Cargo:** what one player puts down or throws, the other sees and can take. It works in two hidden games on one PC
 - **Scan:** the other player gets a blue outline when you scan them with the Odradek. It works in the hidden games, tried in one direction only
 - **DHV Magellan's garage and private room:** the gate, the vehicle lift, the round door and the lights move for both. It works in the hidden games
