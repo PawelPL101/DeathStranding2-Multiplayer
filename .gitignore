@@ -19,3 +19,7 @@ __pycache__/
 saves/
 installer/build/
 payload.*
+
+# The test environment: copies of saves, runs with logs, the Steam id
+livetest/testenv-*/
+livetest/build/

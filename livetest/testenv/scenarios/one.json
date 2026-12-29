@@ -1,0 +1,13 @@
+{
+ "text": "One hidden game with the mod goes from the title into the world and stays there",
+ "user_settings": true, "timeout": 900, "leave_cpus": 6, "ram_gb": 7.5,
+ "games": [{"name": "solo", "save": "start", "set": {"session": {"role": "off"}, "game": {"start": "continue"}}}],
+ "steps": [
+  {"wait": "game_state.phase == title", "timeout": 240, "text": "at the title"},
+  {"shot": "title"},
+  {"wait": "game_state.phase == world", "timeout": 300, "text": "in the world"},
+  {"sleep": 15},
+  {"shot": "world"},
+  {"check": ["game_state.phase == world"], "text": "still there"}
+ ]
+}

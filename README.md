@@ -50,7 +50,7 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 - **Enemies:** each enemy belongs to one player's game, and the other game follows it. In the last test, enemies did not work at all
 - **Ropes:** only one player can use a rope at a time, and both see it in the same place
 - **Ladders:** the ladder stays in the other player's hands while they place it or climb it
-- **Passenger seat:** "Ride Along" in the other player's truck. In the last test you were thrown out after a few seconds
+- **Passenger seat:** getting into the other player's truck, written anew. It works in two hidden games on one PC; jumping off while it drives is still being worked on
 - **The host leaves, kicks you, or the connection is lost:** your progress is saved, a message says why, and you return to the title screen. After a lost connection it waits 30 seconds first. In the last test nothing was saved when the connection ended
 - **Joining:** a warning over the whole screen, and your controls are locked until you are in
 - **Short scenes, like the garage:** the other player and the truck stay visible
@@ -125,6 +125,7 @@ python tools\mod_check.py
 | `mod/tests` | its tests |
 | `installer` | setup, uninstall and log fetcher |
 | `tools` | building, packing and testing |
+| `livetest`, `mod/hidden` | testing in the real game with two hidden copies on one PC, see [livetest/README.md](livetest/README.md) |
 
 ## Who made this
 
@@ -133,6 +134,12 @@ I'm PawelPL101, and I made this mod together with Claude, an AI.
 - **Me:** the idea, how everything should work and look, every decision, testing it in the real game on two PCs, and the song in the intro.
 - **Claude:** wrote the code and its tests, and dug through how the game works inside.
 - **[SzymQ489](https://github.com/SzymQ489)**, with their own Claude: the landing button, the names and Porter Grade on buildings, and the like pop-up.
+
+**From others:**
+
+- The test environment in `livetest` and `mod/hidden`. Includes code from Stranded Together 2 by TrollTaylor, https://github.com/TrollTaylor/stranded-together-2. Copyright (C) 2026 TrollTaylor and contributors, GPL-3.0, changed. The mod that you play does not contain it.
+- The truck code is our own, but which of the game's functions it needs was learned from the notes of Stranded Together 2.
+- [MinHook](https://github.com/TsudaKageyu/minhook) by Tsuda Kageyu, in `mod/hidden` only.
 
 Without Claude this mod would not exist. Without me it wouldn't either.
 
