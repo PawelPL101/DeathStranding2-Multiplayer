@@ -50,7 +50,7 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 - **Enemies:** each enemy belongs to one player's game, and the other game follows it. In the last test, enemies did not work at all
 - **Ropes:** only one player can use a rope at a time, and both see it in the same place
 - **Ladders:** the ladder stays in the other player's hands while they place it or climb it
-- **Passenger seat:** getting into the other player's truck, written anew. It works in two hidden games on one PC; jumping off while it drives is still being worked on
+- **Passenger seat:** getting into the other player's truck, written anew. It works in two hidden games on one PC; jumping off while it drives (he rolls over the ground and the truck goes on) worked there too. Getting off just as the truck starts does not yet
 - **The host leaves, kicks you, or the connection is lost:** your progress is saved, a message says why, and you return to the title screen. After a lost connection it waits 30 seconds first. In the last test nothing was saved when the connection ended
 - **Joining:** a warning over the whole screen, and your controls are locked until you are in
 - **Short scenes, like the garage:** the other player and the truck stay visible

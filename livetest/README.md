@@ -61,4 +61,6 @@ ask("g1", "trace 0xADDRESS")                # who calls a function
 
 `tools/watch.py` has `watch(game, address)`: the processor says which code writes to an address. The buttons are those of an Xbox controller: `a b x y lb rb l3 r3 up down left right start back`. Getting off a vehicle needs `x` held for more than a second.
 
+`tools/jitter.py` rides in the truck and writes down every frame (`load(game)` reads them). `tools/ride2.py leap` lets the passenger jump off at speed, `tools/leapsee.py [host]` makes one sheet of its pictures.
+
 Movement looks fine on single pictures even when it jitters. Compare the places of many frames.

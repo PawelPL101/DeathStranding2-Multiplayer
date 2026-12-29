@@ -51,7 +51,9 @@ struct Seats {
     LONG64 sat_since = 0;
     double longest = 0;
     bool leaps = false;
-    int leapt = 0, freed = 0;
+    volatile float climbed = 0;
+    float side = 0;
+    int leapt = 0, freed = 0, tumbled = 0;
 };
 inline HisSeat g_his_seat;
 inline Seats g_seats;
@@ -127,25 +129,36 @@ inline uint64_t SideOffHook(BYTE* plugin) {
     const auto way = reinterpret_cast<uint64_t (*)(BYTE*)>(g_seats.side_off.call_original);
     const bool along = g_seats.truck != nullptr;
     BYTE* const system = SeatOn() && (along || g_seats.company) ? Global(kPlayerSystem) : nullptr;
-    if (along) g_seats.out_at = Clock(), g_seats.leaps = LedSpeed() > kSeatLeaps, g_seats.leapt += g_seats.leaps;
+    if (along) g_seats.climbed = 0, g_seats.out_at = Clock(), g_seats.leaps = LedSpeed() > kSeatLeaps, g_seats.leapt += g_seats.leaps;
     if (!system) return way(plugin);
     const BYTE ordered = system[0x2264BC];
     const int side = Rd<int>(system, 0x2264C0);
-    system[0x2264BC] = 1, PutAt<int>(system, 0x2264C0, !along ? 1 : g_seats.leaps ? 2 : 0);
+    system[0x2264BC] = 1, PutAt<int>(system, 0x2264C0, along ? 0 : 1);
     const uint64_t is = way(plugin);
     system[0x2264BC] = ordered, PutAt<int>(system, 0x2264C0, side);
     return is;
 }
+constexpr uint32_t kAskFall = 0xFD5090;
+constexpr float kSeatTumbles = 5;
+inline void SeatTumble(BYTE* state) {
+    static uint64_t nobody = ~0ull;
+    static const BYTE begins[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x30};
+    BYTE* const plugins = Rd<BYTE*>(state, 0x80);
+    BYTE* const falls = plugins ? Rd<BYTE*>(plugins, 0x38) : nullptr;
+    if (!falls || Rd<const BYTE*>(falls, 0x30) != g_echo.sam_entity || memcmp(g_echo.base + kAskFall, begins, sizeof(begins))) return;
+    Call<void>(kAskFall, falls, 2u, static_cast<const void*>(static_cast<const BYTE*>(g_echo.sam_entity) + 0xE8), 0.f, 0.f, &nobody), ++g_seats.tumbled;
+}
 inline void OffStepHook(BYTE* state, float dt) {
     reinterpret_cast<void (*)(BYTE*, float)>(g_seats.off_step.call_original)(state, dt);
     Seats& s = g_seats;
-    if (!s.truck || !SeatOn() || s.leaps || !(LedSpeed() > kSeatRolls)) return;
+    if (!s.truck || !SeatOn() || !(LedSpeed() > kSeatRolls)) return;
     __try {
         double at[3];
         float turn[9];
         Relative(s.truck + 0xE8, static_cast<const BYTE*>(g_echo.sam_entity) + 0xE8, at, turn);
         if (!(Rd<float>(state, 0x180) > 1) || !(fabs(at[0]) > 1.7) || !(at[2] < 1.1)) return;
-        Rd<BYTE*>(state, 0x190)[0x18C] = 1, Rd<BYTE*>(state, 0x88)[0x0A] = 1, ++s.freed;
+        if (s.leaps && LedSpeed() > kSeatTumbles && !Rd<BYTE*>(state, 0x88)[0x0A]) SeatTumble(state);
+        Rd<BYTE*>(state, 0x88)[0x0A] = 1, s.freed += !Rd<BYTE*>(state, 0x190)[0x18C], Rd<BYTE*>(state, 0x190)[0x18C] = 1;
     } __except (FeatureFault(GetExceptionInformation(), &s.dead, "letting go of the vehicle")) {
     }
 }
@@ -185,6 +198,13 @@ inline bool FindSeatBones(SeatBones& b, const BYTE* skeleton) {
     if (b.upper[0] < 0 || b.upper[1] < 0 || b.thigh[0] < 0 || b.thigh[1] < 0) b.upper[0] = -1;
     return b.upper[0] >= 0;
 }
+inline float SeatHurries(float dt) {
+    Seats& s = g_seats;
+    if (!s.truck || !s.out_at || !(dt > 0)) return dt;
+    const float t = s.climbed, pace = t < 0.2f || t > 4.5f ? 1.f : t < 2.5f ? 2.f : s.leaps ? 1.6f : 1.25f;
+    s.climbed = t + dt * pace;
+    return dt * pace;
+}
 inline void SeatSits(void*) {}
 
 inline void SeatTidy() {
@@ -206,8 +226,14 @@ inline void SeatAlong(Seats& s, const BYTE* sam, bool stays, LONG64 now) {
         s.truck = nullptr, s.mover = s.wheel = nullptr;
         return void(InterlockedExchange(&s.hands, 0));
     }
-    const float over = s.out_at ? 1 - (s.leaps ? SeatEased(out_for, 0.9, 2.2) : SeatEased(out_for, 0, 0.9)) : SeatEased(in_for, 0.6, 1.8);
-    if (BYTE* const m = s.mover; m && (m[0x7F0] == 1 || m[0x7F0] == 2)) PutAt<float>(m, 0x870, kSeatBeside * over);
+    if (BYTE* const m = s.mover; m && (m[0x7F0] == 1 || m[0x7F0] == 2)) {
+        double at[3];
+        float turn[9];
+        Relative(truck + 0xE8, sam + 0xE8, at, turn);
+        const float now_beside = Rd<float>(m, 0x870), games = static_cast<float>(at[0]) - now_beside;
+        if (!s.out_at) s.side = static_cast<float>(at[0]);
+        PutAt<float>(m, 0x870, !s.out_at ? kSeatBeside * SeatEased(in_for, 0.6, 1.8) : s.side - games < 0 ? s.side - games : 0);
+    }
     InterlockedExchange(&s.hands, static_cast<LONG>(1000 * (s.out_at ? 1 - SeatEased(out_for, 0, 0.3) : SeatEased(in_for, 1.5, 2.3))));
     if (stays && RideIsLed(truck)) s.alone = 0;
     else if (!s.alone) s.alone = now;
@@ -301,9 +327,9 @@ inline void OpenSeats() {
 inline void LogSeats() {
     const Seats& s = g_seats;
     if (!g_log_now || !g_two_pcs) return;
-    g_log_now("second seat: %s | now %s%s | the game asked about his %ld times, no %ld | got in %d times (longest %.0f s), sent out %d, jumped %d, let go of %d | he sat with me: %d times, %d frames; refused rows %ld",
+    g_log_now("second seat: %s | now %s%s | the game asked about his %ld times, no %ld | got in %d times (longest %.0f s), sent out %d, jumped %d, let go of %d, tumbled %d | he sat with me: %d times, %d frames; refused rows %ld",
               !s.on ? "OFF (the game's code differs)" : s.dead ? "OFF AFTER A FAULT" : "on", s.truck ? "my Sam sits beside him" : "my Sam does not", s.carrier ? ", he sits beside me" : "", s.asked, s.no, s.times, s.longest,
-              s.sent_out, s.leapt, s.freed, s.given, s.carried, g_his_seat.refused);
+              s.sent_out, s.leapt, s.freed, s.tumbled, s.given, s.carried, g_his_seat.refused);
 }
 
 }

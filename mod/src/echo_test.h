@@ -456,8 +456,9 @@ inline void OurFault() {
 }
 inline bool PieceAnimated(BYTE* model);
 inline void LeadAnimated(void* model);
+float SeatHurries(float dt);
 inline void Animated(void* model, float dt) {
-    reinterpret_cast<void (*)(void*, float)>(g_echo.animate.call_original)(model, dt);
+    reinterpret_cast<void (*)(void*, float)>(g_echo.animate.call_original)(model, model && model == g_echo.sam_model ? SeatHurries(dt) : dt);
     if (g_echo.off || !model) return;
     __try {
         if (model == g_echo.sam_model) SeatSits(model);
