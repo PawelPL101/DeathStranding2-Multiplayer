@@ -259,6 +259,9 @@ void PreparePeople();
 void LogPeople();
 void PreparePuppets();
 void LogPuppets();
+void PreparePresent(NearPage& page);
+void OpenPresent();
+void LogPresent();
 void PrepareLead(NearPage& page);
 void OpenLead();
 void LogLead();
@@ -708,6 +711,7 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
     PrepareSky(e.page);
     PrepareHarm(e.page);
     PrepareMap(e.page);
+    PreparePresent(e.page);
     PrepareLead(e.page);
     PrepareHappens(e.page);
     if (!e.save_queue.Prepare(e.page, base + kSaveQueue, reinterpret_cast<const void*>(&SaveQueueHook), 5) ||
@@ -753,6 +757,7 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
         OpenLand();
         OpenShipCourse();
         OpenLift();
+        OpenPresent();
         OpenLead();
         OpenRope();
         OpenRides();
@@ -905,6 +910,7 @@ inline void EchoLogLoop(LogFn log) {
         LogPeople();
         LogHarm();
         LogPuppets();
+        LogPresent();
         LogLead();
         LogHurt();
         LogVolleys();

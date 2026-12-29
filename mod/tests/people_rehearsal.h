@@ -4,7 +4,7 @@ struct PlWorld {
     alignas(16) BYTE manager[0x2A00];
     alignas(16) BYTE bodies[0x5600];
     BYTE records[kNpcPlaces * 0x50];
-    BYTE body[300][0x330], low[300][0x4F8], spot[300][0xB8], set[300][0x48];
+    BYTE body[300][0x330], low[300][0x7E0], spot[300][0xB8], set[300][0x48];
     BYTE* row[300];
     int count;
 };

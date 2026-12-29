@@ -216,6 +216,13 @@ static void PuppetsRehearsal(BYTE* img) {
     const int before_wakes = g_pus.moved;
     run(5);
     Check(g_pus.moved == before_wakes, "porters: once he is there and awake he is not placed again");
+    const auto dice = g_pk_seed;
+    start();
+    const int h_ten = PuAdd(host, 30, 1060, 3, 5010), g_ten = PuAdd(guest, 30, 1070, 3, 6010), h_two = PuAdd(host, 31, 1080, 3, 5011), g_two = PuAdd(guest, 31, 1082, 3, 6011);
+    for (int i : {g_ten, g_two}) Put(guest.body[i], 0x98, 1ull << 9);
+    run(8);
+    Check(fabs(x_of(guest, g_ten) - 1060) < 0.3 && x_of(guest, g_two) == 1082 && x_of(host, h_ten) == 1060 && x_of(host, h_two) == 1080, "porters: one put aside ten metres off is laid right, two metres off he is left");
+    g_pk_seed = dice;
 
     start();
     const int hd = PuAdd(host, 1, 900, 5, 1), ha = PuAdd(host, 2, 900, 5, 2), hk = PuAdd(host, 3, 900, 5, 3), hb = PuAdd(host, 4, 900, 4, 4), gd = PuAdd(guest, 1, 800, 5, 1), gd2 = PuAdd(guest, 1, 810, 5, 2),
@@ -355,7 +362,7 @@ static void PuppetsRehearsal(BYTE* img) {
     const bool good = GoodPuppet(p);
     int through = 0;
     const auto bad = [&](auto change) { Puppet y = p; change(y), through += GoodPuppet(y); };
-    bad([](Puppet& y) { y.at[0] = NAN; }), bad([](Puppet& y) { y.at[2] = 2e5f; }), bad([](Puppet& y) { y.life = 4; }), bad([](Puppet& y) { y.marks = 8; });
+    bad([](Puppet& y) { y.at[0] = NAN; }), bad([](Puppet& y) { y.at[2] = 2e5f; }), bad([](Puppet& y) { y.life = 4; }), bad([](Puppet& y) { y.marks = kMarksAll + 1; });
     Check(good && !through, "together: a place or state that makes no sense is refused");
 
     SkyIn l = {};

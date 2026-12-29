@@ -40,6 +40,8 @@ struct PeopleIn {
     uint32_t area;
     LONG64 now;
     double me[3], him[3];
+    bool knows_him;
+    double told_at[3];
 };
 
 inline double PersonFar2(const float* at, const double* from) {
@@ -134,7 +136,8 @@ inline void LookAtPeople(People& p, const BYTE* m, const PeopleIn& in) {
             if (!x.id && !free) free = &x;
         }
         const double far_edge = e ? kPeopleGone : kPeopleNear;
-        if (!(PersonFar2(at, in.me) < far_edge * far_edge) && !PorterAt(i, id, body)) { ++p.far_off; continue; }
+        const bool near_one = PersonFar2(at, in.me) < far_edge * far_edge || (in.knows_him && PersonFar2(at, in.told_at) < far_edge * far_edge);
+        if (!near_one && !PorterAt(i, id, body)) { ++p.far_off; continue; }
         if (!e) {
             BYTE* const low = static_cast<BYTE*>(Call<void*>(kFindComponent, static_cast<void*>(body + 0xA0), static_cast<const void*>(g_echo.base + kTypeNpcLow)));
             if (!low) { ++p.no_part; continue; }
@@ -209,6 +212,8 @@ inline void PeopleStep(bool world) {
     in.world = line.world && g_echo.sam_entity && !(g_echo.s.bits0 & kLeaveBits) && co && Rd<BYTE>(co, 0xA8), in.now = Clock();
     in.tells = g_two_pcs || g_apart, in.plays = (g_two_pcs ? line.open : g_apart) && g_body.entity && !g_body.leaving;
     if (in.world) in.area = Rd<uint16_t>(co, 0x50), memcpy(in.me, static_cast<const BYTE*>(g_echo.sam_entity) + 0xE8, 24), memcpy(in.him, g_body.spot, 24);
+    const LONG64 heard = g_echo.ring_count;
+    if (in.world && g_two_pcs && line.open && heard > 0 && line.his & kWordHere && (line.his & 0xFFFF) == (line.mine & 0xFFFF)) in.knows_him = true, memcpy(in.told_at, g_echo.ring[(heard - 1) % kRing].transform, 24);
     Guarded(&g_people.dead, "people near him and me", [&] { PeopleStep(g_people, in); });
 }
 inline void PreparePeople() {
