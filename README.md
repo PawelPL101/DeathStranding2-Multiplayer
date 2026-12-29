@@ -80,7 +80,7 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 
 **Buildings and cargo**
 
-- The name card on a building is not the same for both players: the builder's Porter Grade, stars and connection level don't show
+- The name card on a building is not the same for both players: the builder's Porter Grade, stars and connection level didn't show when it was last played (see Porter Grade above)
 - Safe houses and some other buildings of the other player don't show up
 - The building animation doesn't play when they build something with a PCC
 - Some roads have a different level for each player
