@@ -57,6 +57,16 @@ inline RideWheel g_ride_wheel = {nullptr, {}, SRWLOCK_INIT, {}};
 
 inline bool RideLeadOn() { return g_lead_ride.on && !g_lead_ride.dead; }
 inline bool RideCovered(int piece) { return g_lead_ride.cover == piece && RideLeadOn(); }
+inline BYTE* BoardInstead(int piece) {
+    const RideLead& l = g_lead_ride;
+    return RideCovered(piece) && RideAlive(l.v, l.weak) && Rd<int>(l.v, 0x490) == kBoardRide ? l.v : nullptr;
+}
+inline bool BoardStillThere(const BYTE* v) {
+    if (v && g_lead_ride.v == v && RideAlive(v, g_lead_ride.weak)) return true;
+    for (const RideStand& s : g_his_rides.stand)
+        if (v && s.v == v && RideAlive(v, s.weak)) return true;
+    return false;
+}
 inline bool RideAwake(const BYTE* v) {
     if (Rd<uint64_t>(v, 0x98) >> 9 & 1 || !Rd<void*>(v, 0x340)) return false;
     const BYTE* const body = Rd<const BYTE*>(v, 0x348);
@@ -189,6 +199,18 @@ inline void RideInputHook(BYTE* v, float dt) {
         }
 }
 
+inline void BoardRests(BYTE* v, const RideRow& r) {
+    double me[3];
+    memcpy(me, v + 0xE8, 24);
+    if (!RideLeadOn() || !RideAwake(v) || Metres(me, r.place) > kRideAstray) return;
+    const RideLock lock(v);
+    BYTE* const body = lock.held ? Rd<BYTE*>(v, 0x348) : nullptr;
+    if (!body || !Rd<BYTE*>(body, 0x58)) return;
+    alignas(32) BYTE at[0x40] = {};
+    alignas(16) float speed[4] = {}, spin[4] = {};
+    memcpy(at, r.place, 24), memcpy(at + 24, r.turn, 36);
+    Call<void>(kBodyPlace, body, static_cast<BYTE*>(at), static_cast<float*>(speed), static_cast<float*>(spin));
+}
 inline void LeadSet(BYTE* v, const LeadOrder& o) {
     RideLead& l = g_lead_ride;
     if (!RideAwake(v)) return;
@@ -253,7 +275,7 @@ inline void RideLeadEnds(RideLead& l) {
 inline RideControls RideControlsOfHis();
 inline void RideLeadStops() { RideLeadEnds(g_lead_ride); }
 inline bool RideIsLed(const BYTE* v) { return v && g_lead_ride.v == v && RideLeadOn(); }
-inline bool RideCanLead(const RideRow& r) { return RideLeadOn() && (r.type == 1 || r.type == 2); }
+inline bool RideCanLead(const RideRow& r) { return RideLeadOn() && RideWeKnow(r.type); }
 
 inline void RideLeadStep(const RidesIn& in) {
     RideLead& l = g_lead_ride;
@@ -356,7 +378,9 @@ inline void FrameTrace() {
     const BYTE* const sam = static_cast<const BYTE*>(g_echo.sam_entity);
     if (!sam) return;
     const BYTE* const in = Rd<const BYTE*>(sam, 0x80);
-    const BYTE* const v = l.v ? l.v : in && IsRide(in) ? in : nullptr;
+    const BYTE* v = l.v ? l.v : in && IsRide(in) ? in : nullptr;
+    for (const Piece& q : g_items.piece)
+        if (!v && q.used && q.ride && q.shown && PieceAlive(q)) v = q.entity;
     if (!v) return;
     if (!out && (out = _wfsopen(path, L"w", 0x40)) == nullptr) return;
     static int n = 0;

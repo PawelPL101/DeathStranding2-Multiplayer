@@ -22,7 +22,7 @@ struct VhGame {
 };
 static VhGame* g_vh = nullptr;
 static VhGame g_vh_world[2];
-static BYTE g_vh_settings[0x60], g_vh_recipe[3][0x20], g_vh_look[3][8], g_vh_ref[2][0x10], g_vh_res[0x30], g_vh_special[0x20];
+static BYTE g_vh_settings[0x60], g_vh_recipe[4][0x20], g_vh_look[3][8], g_vh_ref[2][0x10], g_vh_res[0x30], g_vh_special[0x20];
 static void *g_vh_vtable[0x240 / 8], *g_vh_recipes[4], *g_vh_looks[3], *g_vh_recipe_vt[0x20], *g_vh_special_vt[0x20];
 static VhCar* VhOf(const BYTE* v) {
     for (VhGame& g : g_vh_world)
@@ -67,7 +67,7 @@ static BYTE* VhMake(BYTE* m, const BYTE* order, uint64_t* name, BYTE* record) {
     VhGame& g = *g_vh;
     ++g.made;
     const int type = Rd<int>(order, 0x40), kind = Rd<int>(order, 0x44);
-    if (m != g.m || type < 1 || type > 2 || order[0x6C] != 1 || Rd<uint16_t>(order, 0x6E) != 0xFFFF || Rd<BYTE*>(order, 0x58) != g_img + kNoText || !name || *name != ~0ull || Rd<uint64_t>(order, 0x50) || Rd<uint64_t>(order, 0x60)) ++g.wrong_order;
+    if (m != g.m || type < 1 || type > 3 || order[0x6C] != 1 || Rd<uint16_t>(order, 0x6E) != 0xFFFF || Rd<BYTE*>(order, 0x58) != g_img + kNoText || !name || *name != ~0ull || Rd<uint64_t>(order, 0x50) || Rd<uint64_t>(order, 0x60)) ++g.wrong_order;
     if (g.refuses) return nullptr;
     VhCar* const c = VhNew(g, type, g.other_kind ? g.other_kind : kind, 0xFFFF);
     memcpy(c->b + 0xE8, order, 0x3C);
@@ -152,10 +152,11 @@ static void VhIn(BYTE* img) {
     g_vh_kept_global[0] = Global(kRideManager), g_vh_kept_global[1] = Global(kRideSettings), g_vh_kept_global[2] = Global(kEntityManager);
     for (auto& f : g_vh_vtable) f = reinterpret_cast<void*>(&VhNo);
     g_vh_recipe_vt[0x50 / 8] = g_vh_recipe_vt[0x48 / 8] = reinterpret_cast<void*>(&VhNo), g_vh_special_vt[0x50 / 8] = g_vh_special_vt[0x48 / 8] = reinterpret_cast<void*>(&VhYes);
-    for (int i = 0; i < 3; ++i) Put(g_vh_recipe[i], 0, U(g_vh_recipe_vt)), g_vh_recipes[i] = g_vh_recipe[i], g_vh_looks[i] = g_vh_look[i];
+    for (int i = 0; i < 4; ++i) Put(g_vh_recipe[i], 0, U(g_vh_recipe_vt)), g_vh_recipes[i] = g_vh_recipe[i];
+    for (int i = 0; i < 3; ++i) g_vh_looks[i] = g_vh_look[i];
     Put(g_vh_special, 0, U(g_vh_special_vt)), Put(g_vh_res, 0x20, U(g_vh_recipe[1]));
     Put(g_vh_ref[0], 0, U(g_vh_res)), Put(g_vh_ref[0], 8, 0x80ull << 52);
-    PutAt<int>(g_vh_settings, 0x20, 3), Put(g_vh_settings, 0x28, U(g_vh_recipes)), PutAt<int>(g_vh_settings, 0x30, 3), Put(g_vh_settings, 0x38, U(g_vh_looks));
+    PutAt<int>(g_vh_settings, 0x20, 4), Put(g_vh_settings, 0x28, U(g_vh_recipes)), PutAt<int>(g_vh_settings, 0x30, 3), Put(g_vh_settings, 0x38, U(g_vh_looks));
     SetGlobal(kRideSettings, g_vh_settings);
     for (uint32_t vt : {0x33AF800u, 0x33AB6B8u}) SetGlobal(vt + 0x1C8, reinterpret_cast<const void*>(&VhFade));
 }
@@ -259,17 +260,17 @@ static bool VhStart(VhPair& p) {
 static void RidesRehearsal(BYTE* img) {
     const uint64_t fade[2] = {Rd<uint64_t>(img, 0x33AF800 + 0x1C8), Rd<uint64_t>(img, 0x33AB6B8 + 0x1C8)};
     const bool on_was = g_rides.on, two_was = g_two_pcs;
-    Check(g_rides.on && g_rides.saved.written && g_rides.board.written, "vehicles: the game's code is as it was read, and both hooks are in");
+    Check(g_rides.on && g_rides.saved.written && g_rides.board.written && g_rides.cargo.written, "vehicles: the game's code is as it was read, and the three hooks are in");
     static NearPage page;
     bool off = page.Allocate(img, 0x10000000);
     const Rides was = g_rides;
-    for (uint32_t at : {0x1F25CB0u, 0x1F25D82u, 0x1F5B3CDu, 0x1F68C68u, 0x1F68C73u, 0x1F6859Fu, 0x1F60F52u, 0x1F5BCF0u, 0x1F5BB39u, 0x1F5DE33u, 0x1F688CBu}) {
-        g_rides.saved.Disable(), g_rides.board.Disable();
+    for (uint32_t at : {0x1F25CB0u, 0x1F25D82u, 0x1F5B3CDu, 0x1F68C68u, 0x1F68C73u, 0x1F6859Fu, 0x1F60F52u, 0x1F5BCF0u, 0x1F5BB39u, 0x1F5DE33u, 0x1F688CBu, kBoardCargo + 6}) {
+        g_rides.saved.Disable(), g_rides.board.Disable(), g_rides.cargo.Disable();
         DWORD old;
         VirtualProtect(img + at, 1, PAGE_EXECUTE_READWRITE, &old), img[at] ^= 1;
         page.used = 0, g_rides.on = false, PrepareRides(page), off = off && !g_rides.on;
         img[at] ^= 1, VirtualProtect(img + at, 1, old, &old);
-        g_rides = was, g_rides.saved.Enable(), g_rides.board.Enable();
+        g_rides = was, g_rides.saved.Enable(), g_rides.board.Enable(), g_rides.cargo.Enable();
     }
     Check(off, "vehicles: one byte that differs, and only this part stays off");
 
@@ -351,9 +352,7 @@ static void RidesRehearsal(BYTE* img) {
 
     VhStart(p);
     VhCar* const special = VhNew(g_vh_world[0], 1, 3, 100);
-    VhCar* const board = VhNew(g_vh_world[0], 1, 1, 100);
-    PutAt(board->b, 0x490, 3);
-    for (BYTE* r : {special->b, board->b}) p.rides[0] = r, VhRun(p, 30), p.rides[0] = nullptr, VhRun(p, 60);
+    p.rides[0] = special->b, VhRun(p, 30), p.rides[0] = nullptr, VhRun(p, 60);
     const bool nothing = !g_vh_world[1].made && p.mine[0].special == 1 && !p.mine[0].numbers;
     static VhCar* ten[18];
     for (int i = 0; i < 18; ++i) ten[i] = VhNew(g_vh_world[0], 1 + i % 2, 0, 100), VhPlace(ten[i]->b, 100 + i * 20, 0, 0), p.rides[0] = ten[i]->b, p.piece[0] = 20 + i, VhRun(p, 20), p.rides[0] = nullptr, VhRun(p, 60);
@@ -364,7 +363,7 @@ static void RidesRehearsal(BYTE* img) {
         for (const VhCar& x : g_vh_world[1].car) there = there || (x.used && !x.going && Rd<double>(x.b, 0xE8) == 100 + i * 20);
         newest = newest && there == (i >= 2);
     }
-    Check(nothing, "vehicles: a story vehicle and a board are not told");
+    Check(nothing, "vehicles: a story vehicle is not told");
     Check(newest && VhKind(g_vh_world[1], 4) == 16 && p.mine[0].pushed_out == 2, "vehicles: the last sixteen he rode stand here, the oldest go");
     VhCar* const his_truck = VhNew(g_vh_world[1], 1, 1, 100);
     VhPlace(his_truck->b, 3000, 3000, 5), p.rides[1] = his_truck->b, VhRun(p, 30), p.rides[1] = nullptr, VhRun(p, 90);
@@ -471,7 +470,7 @@ static void RidesRehearsal(BYTE* img) {
         int refused = 0, wrong = 0;
         const auto bad = [&](auto change) { RideRow r = good; change(r), ++wrong, refused += !GoodRide(r); };
         const float nan = nanf("");
-        bad([](RideRow& r) { r.number = 0; }), bad([](RideRow& r) { r.type = 3; }), bad([](RideRow& r) { r.type = 0; }), bad([](RideRow& r) { r.how = 3; }), bad([](RideRow& r) { r.area = 0xFFFF; });
+        bad([](RideRow& r) { r.number = 0; }), bad([](RideRow& r) { r.type = 4; }), bad([](RideRow& r) { r.type = 0; }), bad([](RideRow& r) { r.how = 3; }), bad([](RideRow& r) { r.area = 0xFFFF; });
         bad([&](RideRow& r) { r.life = nan; }), bad([](RideRow& r) { r.life = 0; }), bad([](RideRow& r) { r.life = 70000; }), bad([](RideRow& r) { r.whole = 1.5f; }), bad([&](RideRow& r) { r.battery = -1; });
         bad([&](RideRow& r) { r.wear[4] = nan; }), bad([](RideRow& r) { r.place[1] = 1e9; }), bad([](RideRow& r) { r.turn[0] = 3; }), bad([&](RideRow& r) { r.turn[8] = nan; }), bad([](RideRow& r) { r.size[2] = 50; });
         bad([](RideRow& r) { r.look = 300; }), bad([](RideRow& r) { r.colour = 0x10000; }), bad([](RideRow& r) { r.turn[0] = 0, r.turn[1] = 1; });

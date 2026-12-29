@@ -193,6 +193,7 @@ inline void SetTables(Tables* all, const TableSet& in) {
         if (f.used && f.his) {
             BYTE* on = f.slot == kSam ? (BodyAlive() ? g_body.entity : nullptr) : f.slot >= 0 && f.slot < kPieces && PieceAlive(g_items.piece[f.slot]) ? g_items.piece[f.slot].entity : nullptr;
             if (on && on == f.on && HasPart(on, f.his, f.his_id)) RemoveEffect(&f, on, true);
+            else OffTheBoard(&f);
         }
         f.his = f.on = nullptr, f.used = false;
     };

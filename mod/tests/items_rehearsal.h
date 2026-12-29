@@ -354,6 +354,43 @@ static void EffectsRehearsal() {
     LRemove(g_tsam.e, g_e_comp[4], 0);
     record(7), play(7.1);
     Check(EOnHim(res[1]) == 0, "effects: gone at once when mine was gone at once");
+    {
+        static BYTE board[0x1200], picture[0x1200], its[2][0x100];
+        static Piece piece_was;
+        Piece& q = g_items.piece[5];
+        memcpy(static_cast<void*>(&piece_was), &q, sizeof(Piece));
+        const int made = g_e_made, removed = g_l_removed, held = Rd<int>(res[1], 8);
+        Put(picture, 0xA8, U(its[0])), Put(board, 0xA8, U(its[1])), PutAt<int>(board, 0x490, kBoardRide);
+        q.used = true, q.id = 77, q.entity = picture, q.ride = 1, q.weak.target = picture + 0x20;
+        Effect* tar = nullptr;
+        for (Effect& e : g_effects.effect)
+            if (!e.used) tar = &e;
+        *tar = Effect{};
+        tar->used = tar->begun = true, tar->recipe = IdOf(res[1]), tar->slot = 5, tar->wearer = 77, tar->start = t0 + 8 * s, tar->places = 1, tar->place[0].at = tar->start;
+        for (int i = 0; i < 4; ++i) tar->place[0].place[i * 5] = 1;
+        in[5] = true;
+        const auto on = [&](BYTE* e) { return Rd<int>(e, 0xA0); };
+        play(8.1);
+        const bool before = on(picture) == 1 && on(board) == 0;
+        const bool lead_was = g_lead_ride.on;
+        g_lead_ride.on = true, g_lead_ride.v = board, g_lead_ride.weak.target = board + 0x20, g_lead_ride.cover = 77;
+        play(8.2);
+        const bool moved = on(picture) == 0 && on(board) == 1 && tar->on == board;
+        play(8.25);
+        const bool once = on(board) == 1;
+        g_lead_ride.cover = -1, play(8.3);
+        const bool back = on(picture) == 1 && on(board) == 0;
+        g_lead_ride.cover = 77, play(8.4), EffectsAgain(5);
+        const bool left = on(board) == 0 && !tar->his;
+        PutAt<int>(board, 0x490, kTruckRide), play(8.5);
+        const bool truck = on(picture) == 1 && on(board) == 0;
+        Check(before && moved && once, "effects: where the real Coffin Board stands in for its picture, the tar under it runs on the real one");
+        Check(back && left, "effects: and it is taken off the board again when the picture comes back or the list is new");
+        Check(truck, "effects: a truck's stay on its picture");
+        g_lead_ride.on = lead_was, g_lead_ride.v = nullptr, g_lead_ride.weak.target = nullptr, g_lead_ride.cover = -1;
+        *tar = Effect{}, in[5] = false, g_e_made = made, g_l_removed = removed, PutAt<int>(res[1], 8, held);
+        memcpy(static_cast<void*>(&q), &piece_was, sizeof(Piece));
+    }
     static BYTE spark[2][0x20];
     Put(spark[0], 0x10, 0x11223344), Put(spark[1], 0x10, 0x55667788);
     const Show show = g_show;

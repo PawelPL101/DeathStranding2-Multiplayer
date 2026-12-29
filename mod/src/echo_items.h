@@ -422,6 +422,8 @@ inline Grave g_graves[kPieces] = {};
 inline BYTE* MyRide() { return g_items.my_ride; }
 inline bool RideHeld(const Piece& q);
 inline bool RideCovered(int piece);
+inline BYTE* BoardInstead(int piece);
+inline bool BoardStillThere(const BYTE* v);
 inline bool RidesAlong(const BYTE* v);
 inline bool JustLeft(const BYTE* e) { return e && e == g_items.left_ride && Clock() - g_items.left_at < 2 * g_echo.freq; }
 inline void CleanGraves() {
@@ -1229,7 +1231,7 @@ inline void PlayItems(LONG64 main_time, LONG64 other_time, float w, const BYTE* 
         const bool covered = q.ride && RideCovered(q.id), draw = show && !covered;
         if (draw != q.drawn) reinterpret_cast<void (*)(void*, uint8_t)>(g_echo.base + kShowEntity)(q.entity, draw), q.drawn = draw;
         q.shown = show;
-        if (covered) in[i] = false;
+        if (covered && !BoardInstead(q.id)) in[i] = false;
         Call<void>(kWantUpdate, q.entity);
     }
     if (!have) return;

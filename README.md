@@ -58,6 +58,7 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 - **Joining:** a warning over the whole screen, and your controls are locked until you are in
 - **Short scenes, like the garage:** the other player and the truck stay visible
 - **Seeing each other from far away**
+- **Coffin Board:** the other player sees it as a real one: smooth, solid, and parked in the same place. It works in two hidden games on one PC. Both players need the same build
 - **No floating body** while the other player is in the Seam
 - "Land DHV Magellan" shows up only close to the ship
 - "Dismantled" messages no longer fill the screen
@@ -75,7 +76,7 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 **Vehicles**
 
 - Driving the other player's vehicle works in two hidden games on one PC, in the last test between two PCs it did not
-- Parked vehicles can disappear, look badly damaged, or not show up at all, like the coffin
+- Parked vehicles can disappear, look badly damaged, or not show up at all
 - There is no animation for getting into the passenger seat
 
 **Buildings and cargo**

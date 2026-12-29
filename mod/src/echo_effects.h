@@ -467,6 +467,9 @@ inline void RemoveEffect(Effect* f, BYTE* e, bool done) {
     f->done = done;
     ++g_effects.removed;
 }
+inline void OffTheBoard(Effect* f) {
+    if (f->his && f->on && BoardStillThere(f->on) && HasPart(f->on, f->his, f->his_id)) RemoveEffect(f, f->on, false);
+}
 inline void FadeEffect(Effect* f) {
     BYTE* list[1] = {f->his};
     struct {
@@ -500,6 +503,10 @@ inline void PlayEffects(LONG64 t, const bool* in, const BYTE* was = nullptr) {
         const bool body = f.slot == kSam;
         const Piece* q = body ? nullptr : &g_items.piece[f.slot];
         BYTE* e = body ? g_body.entity : q->used && q->id == f.wearer && PieceAlive(*q) ? q->entity : nullptr;
+        BYTE* const board = e && !body ? BoardInstead(q->id) : nullptr;
+        if (board && f.his && f.on == e && HasPart(e, f.his, f.his_id)) RemoveEffect(&f, e, false);
+        if (board) e = board;
+        if (f.on && f.on != e) OffTheBoard(&f);
         if (!e || (f.on && f.on != e)) f.his = f.on = nullptr;
         if (!e) continue;
         if (f.his && !HasPart(e, f.his, f.his_id)) f.his = nullptr, f.done = true, f.went = t;
@@ -536,7 +543,7 @@ inline void PlayEffects(LONG64 t, const bool* in, const BYTE* was = nullptr) {
 }
 inline void EffectsAgain(int slot) {
     for (Effect& f : g_effects.effect)
-        if (f.used && f.slot == slot) f.his = f.on = nullptr, f.done = f.fading = false, f.tries = 0;
+        if (f.used && f.slot == slot) OffTheBoard(&f), f.his = f.on = nullptr, f.done = f.fading = false, f.tries = 0;
 }
 inline void ForgetMyEffects() {
     for (int i = 0; i < kEffects; ++i) g_my_effect[i].used = false;
@@ -544,6 +551,7 @@ inline void ForgetMyEffects() {
 inline void ForgetEffects() {
     for (Effect& f : g_effects.effect) {
         if (!f.used) continue;
+        OffTheBoard(&f);
         if (!g_apart) DropEffect(&f);
         else f.his = f.on = nullptr, f.done = f.fading = false, f.tries = 0;
     }
