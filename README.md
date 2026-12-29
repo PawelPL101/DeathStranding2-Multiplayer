@@ -52,7 +52,8 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 - **Private room:** a player who joins with a save from a private room sees day or night outside the window as the host has it. It works in the hidden games
 - **Porter Grade:** star, grade and numbers on the sign of the other player's buildings. It works in the hidden games; the map and Steam have not been looked at
 - **Ropes:** only one player can use a rope at a time, and both see it in the same place
-- **Ladders:** the ladder stays in the other player's hands while they place it or climb it
+- **Ladders:** placing, climbing and folding up look the same for both; the ladder no longer stays in the other player's hands and no longer vanishes for a moment on its way to the ground. It works in the hidden games
+- **Building with a PCC:** the other player sees the building being printed, at the same time and as long as the builder. It works in the hidden games. Both need the same version of the mod for it; otherwise it just stands there, as before
 - **Passenger seat:** getting into the other player's truck, written anew. It works in two hidden games on one PC; jumping off while it drives (he rolls over the ground and the truck goes on) worked there too. Getting off just as the truck starts does not yet
 - **The host leaves, kicks you, or the connection is lost:** your progress is saved, a message says why, and you return to the title screen. After a lost connection it waits 30 seconds first. In the last test nothing was saved when the connection ended
 - **Joining:** a warning over the whole screen, and your controls are locked until you are in
@@ -82,7 +83,6 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 
 - The name card on a building is not the same for both players: the builder's Porter Grade, stars and connection level didn't show when it was last played (see Porter Grade above)
 - Safe houses and some other buildings of the other player don't show up
-- The building animation doesn't play when they build something with a PCC
 - Some roads have a different level for each player
 - Cargo of the other player doesn't show up
 

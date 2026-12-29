@@ -212,6 +212,9 @@ void LogSky();
 void PrepareBuilds();
 void LogBuilds();
 void PrepareWear(NearPage& page);
+void PrepareFresh(NearPage& page);
+void OpenFresh();
+void LogFresh();
 void OpenWear();
 void LogWear();
 void PrepareOwners(NearPage& page);
@@ -673,6 +676,7 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
     if (!e.page.Allocate(base, image_size)) return e.error = "no memory near the game code", false;
     PrepareBuilds();
     PrepareWear(e.page);
+    PrepareFresh(e.page);
     PrepareOwners(e.page);
     PrepareRoads();
     PreparePeople();
@@ -735,6 +739,7 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
         OpenHurt();
         OpenHappens();
         OpenWear();
+        OpenFresh();
         OpenOwners();
         OpenNoticed();
         OpenGuard();
@@ -841,9 +846,9 @@ inline void EchoLogLoop(LogFn log) {
                     Rd<double>(b, 0xE8), Rd<double>(b, 0xF0), Rd<double>(b, 0xF8), g_show.mode == kPartner ? "his own place" : g_show.mode == kBehind ? "behind me" : g_show.mode == kBeside ? "beside me" : "in my footsteps",
                     g_show.on_track ? "on my track" : "live", static_cast<double>(g_show.live - g_show.event) / static_cast<double>(e.freq), g_show.w, g_show.switches, g_body.animated,
                     g_body.posed, Rd<LONG64>(b, 0x98), g_echo.s.late_moves, g_echo.s.late_most);
-                log("items: live %ld made %d (%d fade with him) failed %d no room %d looks %d, without id %ld, not on this PC %ld | recorded %lld frames, last %d items %d joints %d faces %d layers | parts switched %d, lists that differ %d | "
+                log("items: live %ld made %d, before their moment %d, kept until the next one was there %d (%d fade with him) failed %d no room %d looks %d, without id %ld, not on this PC %ld | recorded %lld frames, last %d items %d joints %d faces %d layers | parts switched %d, lists that differ %d | "
                     "layers %d (models without id %ld) | face values %d, busy %d | drawing marks set %d",
-                    g_items.live, g_items.made, g_items.fades, g_items.failed, g_items.dropped, g_items.look_sets, g_items.piece_nameless, g_items.unknown, g_items.frames, f ? f->items : 0, f ? f->joints : 0, f ? f->faces : 0,
+                    g_items.live, g_items.made, g_items.ahead, g_items.bridged, g_items.fades, g_items.failed, g_items.dropped, g_items.look_sets, g_items.piece_nameless, g_items.unknown, g_items.frames, f ? f->items : 0, f ? f->joints : 0, f ? f->faces : 0,
                     f ? f->layers : 0, g_items.part_changes, g_items.other_parts, g_items.layers_seen, g_items.layer_nameless, g_items.face_count, g_items.foreign_face, g_items.marks);
                 log("ground: steps %ld splashes %ld wading %ld noted (thread %ld, dropped %ld) | played %ld %ld %ld, no effect %ld (mine: %ld steps, %ld splashes), not copied %ld, numbers %d (of a kind the game does not read: %ld left out, first kind %d), skipped %ld, materials without id %ld, not on this PC %ld (of those played a step late %ld, the rest lost) | boots %u/%u sharp shadow set again %d, in the list %d times%s",
                     g_steps.taken[kStep], g_steps.splashes, g_steps.wades, g_steps.thread, g_steps.dropped, g_steps.played, g_steps.splashed, g_steps.waded,
@@ -896,6 +901,7 @@ inline void EchoLogLoop(LogFn log) {
         LogSky();
         LogBuilds();
         LogWear();
+        LogFresh();
         LogOwners();
         LogGuard();
         LogGate();
