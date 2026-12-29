@@ -487,6 +487,7 @@ inline void KeepNumbers(BYTE* sam) {
 #include "echo_people.h"
 #include "people_owner.h"
 #include "echo_puppets.h"
+#include "people_present.h"
 #include "echo_hurt.h"
 #include "player_name.h"
 #include "building_owner.h"
@@ -793,6 +794,7 @@ inline void BodyTick(bool world, BYTE* sam) {
     PeopleStep(world);
     HarmStep(world);
     PuppetsStep(world);
+    PresentStep(world);
     LeadStep(world);
     HappenStep(world);
 #ifndef DS2COOP_RELEASE

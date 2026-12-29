@@ -5,11 +5,12 @@ namespace ds2coop {
 constexpr uint32_t kPlacePerson = 0x1AF2DF0, kHitPerson = 0x18B2A00;
 constexpr uint32_t kTypeGroundMover = 0x4482750, kTypeBanditDamage = 0x44582C0;
 constexpr uint16_t kSleepHits[] = {49, 54, 122};
-constexpr double kPorterAway = 120;
+constexpr double kPorterAway = 120, kPorterApart = 3;
 constexpr double kPuppetNear = 60, kPuppetApart = 25, kPuppetMost = 400, kPuppetReach = 250, kPuppetUnseen = 50;
 constexpr double kOwnClear = 80, kOwnBack = 60, kOwnReach = 100, kOwnNearer = 15;
 constexpr double kOwnKeeps = 10, kOwnWakes = 2, kOwnWaits = 20, kOwnSame = 5;
-enum PuppetMarks : uint32_t { kMarkAwake = 1, kMarkYours = 2, kMarkBusy = 4, kMarksAll = 7 };
+enum PuppetMarks : uint32_t { kMarkAwake = 1, kMarkYours = 2, kMarkBusy = 4, kMarkLeftOut = 8, kMarkThere = 16, kMarkOut = 32, kMarksAll = 63 };
+inline uint32_t PresentMarks(const BYTE* low);
 constexpr double kElsewhereFar = 640, kElsewhereNear = 600;
 
 enum PuppetLife : uint32_t { kPuppetUp, kPuppetDown, kPuppetDead, kPuppetTaken, kPuppetLives };
@@ -73,7 +74,7 @@ inline bool Theirs(const PuppetIn& in, int i, uint64_t id) { return in.theirs ? 
 inline bool GoodPuppet(const Puppet& p) {
     for (float v : p.at)
         if (!(fabsf(v) < 1e5f)) return false;
-    return p.life < kPuppetLives && p.marks <= kMarksAll;
+    return p.life < kPuppetLives && p.marks <= kMarksAll && (p.marks & (kMarkLeftOut | kMarkThere)) != (kMarkLeftOut | kMarkThere);
 }
 constexpr Field kPuppetSent[] = {{offsetof(Puppet, name), sizeof(uint32_t) * 6, false}};
 inline void SetPuppetTableAt(Tables* all, Puppet* list, Puppets* with) {
@@ -140,7 +141,7 @@ inline void TellPuppets(Puppets& p, const People& people, const PuppetIn& in) {
             if (!GoodPuppet(now)) { e = {}; continue; }
             const BYTE* const mover = PuppetPart(body, kTypeGroundMover);
             now.marks = (Rd<uint64_t>(body, 0x98) >> 9 & 1 ? 0 : kMarkAwake) | (Rd<uint32_t>(low, 0x68) & 0x14 || (now.life == kPuppetUp && (!mover || !mover[0x68])) ? kMarkBusy : 0) |
-                        (given ? kMarkYours : 0);
+                        (given ? kMarkYours : 0) | PresentMarks(low);
             if (e.state != 2 || moved >= 0.25 || now.life != e.life || now.marks != e.marks) e = now;
             e.at_time = in.now;
         }
@@ -301,7 +302,7 @@ inline void FollowPuppets(Puppets& p, const People& people, const PuppetIn& in) 
         const bool aside = Rd<uint64_t>(body, 0x98) >> 9 & 1;
         if (aside && here.kind >> 8 == kPorterType + 1) {
             ++p.asleep, f.down_since = 0;
-            if (told.life != kPuppetUp || !(apart >= kPuppetApart) || Rd<uint32_t>(low, 0x68) & 0x14) { f.apart_since = 0; continue; }
+            if (told.life != kPuppetUp || !(apart >= kPorterApart) || Rd<uint32_t>(low, 0x68) & 0x14) { f.apart_since = 0; continue; }
             if (!f.apart_since) f.apart_since = in.now;
             if (in.now - f.apart_since < g_echo.freq || !room) continue;
             --room, ++p.porters_moved, f.apart_since = 0;

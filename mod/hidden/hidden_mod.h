@@ -80,12 +80,34 @@ inline void HiddenProbe(HiddenText& t, double x, double y, double high, double l
     }
     t.Put("]}");
 }
+inline void HiddenPeople(HiddenText& t, float metres) {
+    const BYTE *const m = Global(kNpcManager), *const sam = LocalPlayerEntity();
+    t.Put("{\"ok\":true,\"owns\":%s,\"elsewhere\":%ld,\"near\":[", OwnsPeople() ? "true" : "false", g_guest_elsewhere);
+    bool any = false;
+    for (int i = 0, places = m && sam ? Rd<int>(m, 0x1418) : 0; i < places && i < kNpcPlaces && i / 64 < Rd<int>(m, 0x358); ++i) {
+        if (!(Rd<uint64_t>(m, 0x360 + static_cast<size_t>(i / 64) * 8) >> (i % 64) & 1)) continue;
+        const uint64_t id = Rd<uint64_t>(m, 0x3B0 + static_cast<size_t>(i) * 8);
+        BYTE* const body = static_cast<int64_t>(id) > 0 ? Call<BYTE*>(kEntityOfId, nullptr, &id) : nullptr;
+        if (!body || (Rd<uint64_t>(body, 0x98) >> 29 & 1)) continue;
+        const double* const at = reinterpret_cast<const double*>(body + 0xE8);
+        if (Metres(at, reinterpret_cast<const double*>(sam + 0xE8)) > metres) continue;
+        const BYTE *const low = PuppetPart(body, kTypeNpcLow), *const bandit = PuppetLow(body);
+        const BYTE* const set = bandit ? Rd<const BYTE*>(bandit, 0x4E8) : nullptr;
+        const Person* const known = PersonOfId(g_people.mine, id);
+        t.Put("%s[\"%llx\",\"%08X\",\"%08X\",%d,%d,%.1f,%.1f,%.1f,%d,%d,%d,%d,%d]", any ? "," : "", id, low ? Rd<uint32_t>(low, 0x5C) : 0, known ? Short(known->spot) : 0, static_cast<int>(id >> 56),
+              set ? static_cast<int>(Rd<uint32_t>(set, 0x40)) : -1, at[0], at[1], at[2], bandit ? Rd<int>(bandit, 0x2D8) : -1, static_cast<int>(Rd<uint64_t>(body, 0x98) >> 9 & 1), known ? 1 : 0, OtherOwns(id) ? 1 : 0, Leads(id) ? 1 : 0);
+        any = true;
+    }
+    t.Put("]}");
+}
 inline bool HiddenCommand(const char* line, char* json, int room) {
     HiddenText t{json, room};
     float metres = 60;
     double at[4] = {};
     if (!strncmp(line, "probe", 5)) return sscanf_s(line + 5, "%lf %lf %lf %lf", &at[0], &at[1], &at[2], &at[3]), HiddenProbe(t, at[0], at[1], at[2], at[3]), true;
     if (!strncmp(line, "doors", 5)) return sscanf_s(line + 5, "%f", &metres), HiddenDoors(t, metres), true;
+    if (!strncmp(line, "present ", 8)) return InterlockedExchange(&g_present.dead, line[8] == '0'), t.Put("{\"ok\":true,\"dead\":%ld,\"on\":%d,\"sent\":%d}", g_present.dead, g_present.on ? 1 : 0, g_present.sent_out), true;
+    if (!strncmp(line, "people", 6)) return sscanf_s(line + 6, "%f", &metres), HiddenPeople(t, metres), true;
     if (!strncmp(line, "rides", 5)) {
         sscanf_s(line + 5, "%f", &metres);
         const BYTE* const m = Global(kRideManager);
