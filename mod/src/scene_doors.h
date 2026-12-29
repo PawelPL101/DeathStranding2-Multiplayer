@@ -228,7 +228,15 @@ inline bool StaysInHole(const Hole& h, const double* start, float* way) {
     way[0] = static_cast<float>(h.mid[0] + x * most / far_off - start[0]), way[1] = static_cast<float>(h.mid[1] + y * most / far_off - start[1]);
     return true;
 }
-inline bool ShaftWalls(const Stride& in, float* way) { return g_doors.hole.open && !g_doors.dead && StaysInHole(g_doors.hole, in.start, way); }
+inline bool ShaftWalls(const Stride& in, float* way) { return StaysInHole(g_doors.hole, in.start, way); }
+inline bool ShaftStep(const BYTE* mover, float dt, const Stride& in, float* wish) {
+    if (!g_doors.hole.open || g_doors.dead) return false;
+    __try {
+        return InShaft(mover, dt, in, wish);
+    } __except (FeatureFault(GetExceptionInformation(), &g_doors.dead, "the lift and doors of his scene")) {
+    }
+    return false;
+}
 inline uint8_t QueryMeetsHook(void* filter, const BYTE* body) {
     const Doors& d = g_doors;
     if (d.hole.open && !d.dead && body)

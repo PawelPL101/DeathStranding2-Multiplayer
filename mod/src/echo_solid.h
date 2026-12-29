@@ -195,10 +195,11 @@ inline bool InShaft(const BYTE* mover, float dt, const Stride& in, float* wish) 
     Lessen(in, way, dt, wish), in.way[2] = way[2];
     return true;
 }
+inline bool ShaftStep(const BYTE* mover, float dt, const Stride& in, float* wish);
 inline void WalkStepHook(BYTE* mover, float dt, const double* start, float* way, const float* wish, const float* forward, const float* up, float d) {
     alignas(16) float less[4], held[4];
     const float* use = wish;
-    if (InShaft(mover, dt, {start, way, wish, forward, up}, held)) use = wish = held;
+    if (ShaftStep(mover, dt, {start, way, wish, forward, up}, held)) use = wish = held;
     if (g_solid.there && !g_solid.dead && !g_echo.off) __try {
             if (SoftStop(mover, dt, {start, way, wish, forward, up}, less)) use = less;
         } __except (FeatureFault(GetExceptionInformation(), &g_solid.dead, "soft collision")) {

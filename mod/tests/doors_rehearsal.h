@@ -172,5 +172,16 @@ static void DoorsRehearsal(BYTE* img) {
     const bool rest = QueryMeetsHook(nullptr, body) == 1;
     Put(body, 0x50, U(floor)), all.dead = 1;
     Check(holds && open && rest && QueryMeetsHook(nullptr, body) == 1, "shaft: only this floor is gone, only while the shaft is open, and not after a fault");
+    all = {}, all.hole.open = 1, all.hole.wide = 4, all.hole.low = -1;
+    const double from[3] = {0, 0, -1};
+    float go[4] = {9, 0, 0, 0}, wants[4] = {1, 2, 3, 4}, front[4] = {0, 1, 0, 0}, top[4] = {0, 0, 1, 0}, got[4];
+    BYTE walker[0x50] = {};
+    Put(walker, 0x48, U(g_echo.sam_entity));
+    const bool other_one = !ShaftStep(body, 0.016f, {from, go, wants, front, top}, got) && go[0] == 9;
+    const bool mine = g_echo.sam_entity && ShaftStep(walker, 0.016f, {from, go, wants, front, top}, got) == false && go[0] == 9;
+    go[0] = 5;
+    const bool stops = ShaftStep(walker, 0.016f, {from, go, wants, front, top}, got) && fabsf(go[0] - 3.6f) < 1e-5f && got[0] < wants[0];
+    const bool fault = !ShaftStep(reinterpret_cast<const BYTE*>(0x10), 0.016f, {from, go, wants, front, top}, got) && all.dead;
+    Check(other_one && mine && stops && fault, "shaft: only my own Sam is stopped, and a fault switches this part off while the game walks on");
     all = {}, all.hides = held[0], all.moves = held[1], all.meets = held[2], all.on = all.hides.Enable() && all.moves.Enable() && all.meets.Enable();
 }
