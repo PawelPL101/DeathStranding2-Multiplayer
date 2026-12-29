@@ -471,6 +471,13 @@ static void RopeRehearsal(BYTE* img) {
         }
         const bool wired = g_rope.phase == 2 && RpOff(host.a[0], Rd<int>(host.a[0].part, 0x604), want[0]) < 0.01 && RpOff(host.a[0], Rd<int>(host.a[0].part, 0x608), want[1]) < 0.01 && Metres(want[0], want[1]) > 0.5;
         Check(wired && !memcmp(spot, g_body.spot, 0x40), "rope: the hands are those of the body that is shown, also when it leans far back; its place and turn are not touched");
+        const int taken = g_rope.taken, let_go = g_rope.let_go, shifts = g_rope.shifts;
+        const LONG64 began = h.since;
+        bool kept = true;
+        for (const int by : {1, -1, 3, 40, -25}) h.since += by, wire(3), kept = kept && g_rope.phase == 2 && g_rope.key == h.since;
+        Check(kept && g_rope.taken == taken && g_rope.let_go == let_go && g_rope.shifts == shifts + 5, "rope: the clocks of the two PCs are measured anew while he holds it: it is still the same hold, and the rope does not lie anew");
+        h.since = began + g_echo.freq, wire(30);
+        Check(g_rope.phase == 2 && g_rope.let_go == let_go + 1 && g_rope.taken == taken + 1, "rope: a hold that began a second later is another one: he let go and took it again");
         static char text[1024];
         auto* const log_was = g_log_now;
         g_log_now = [](const char* f, ...) { va_list l; va_start(l, f), _vsnprintf_s(text, _TRUNCATE, f, l), va_end(l); };

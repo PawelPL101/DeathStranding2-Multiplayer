@@ -205,9 +205,9 @@ inline void PutState(BYTE* p, const float* wear, float amount) {
 
 inline bool MayBeTold(const BYTE* p) {
     const BYTE* const item = Rd<const BYTE*>(p, 0x38);
-    if (!item || item[0x48] == 3 || item[0x49] == 6 || item[0x7C] || OwnWay(Rd<uint32_t>(item, 0x44)) || p[0x82] == 0x16) return false;
+    if (!item || item[0x48] == 3 || item[0x49] == 6 || item[0x49] == 18   || item[0x7C] || OwnWay(Rd<uint32_t>(item, 0x44)) || p[0x82] == 0x16) return false;
     if ((Rd<uint32_t>(p, 0xE8) & 0x1020) == 0x1020) return false;
-    return Rd<uint64_t>(p, 0x20) == ~0ull && !(Rd<uint32_t>(p, 0xEC) & 0x40000);
+    return !(Rd<uint32_t>(p, 0xEC) & 0x40000);
 }
 inline void ReadDrop(Drop& d, const BYTE* p) {
     const BYTE* const item = Rd<const BYTE*>(p, 0x38);

@@ -97,6 +97,7 @@ inline thread_local bool t_fx_mine = false;
 inline thread_local BYTE* t_fx_weapon = nullptr;
 inline void NoteLasting(BYTE* p, BYTE* weapon);
 inline void VolleyFxMade(BYTE* owner, BYTE* p);
+inline void MuzzleSeen(BYTE* recipe, const BYTE* at, uint32_t from);
 inline void NoteFx(BYTE* rep) {
     BYTE *p = Rd<BYTE*>(rep, 0x180), *actor = Rd<BYTE*>(rep, 0x10), *owner = actor ? Rd<BYTE*>(actor, 0x78) : nullptr, *recipe = p ? Rd<BYTE*>(p, 0x298) : nullptr;
     const int whose = owner && recipe ? WhoseSound(owner) : -1;
@@ -329,6 +330,10 @@ inline BYTE* MakeParticlesHook(BYTE* recipe, const BYTE* at) {
     BYTE* p = reinterpret_cast<BYTE* (*)(BYTE*, const BYTE*)>(g_fx.make.call_original)(recipe, at);
     if (listen && p && (t_fx_mine || t_fx_weapon)) __try {
             if (!g_fx.dead) t_fx_weapon ? NoteLasting(p, t_fx_weapon) : KeepFx(p, 20, at);
+        } __except (FeatureFault(GetExceptionInformation(), &g_fx.dead, "move effects")) {
+        }
+    if (listen && p && !t_fx_mine && !t_fx_weapon) __try {
+            if (!g_fx.dead) MuzzleSeen(recipe, at, from);
         } __except (FeatureFault(GetExceptionInformation(), &g_fx.dead, "move effects")) {
         }
     if (listen && from == kPartFx && g_fx.walked_in && !t_making_curtain) __try {

@@ -30,6 +30,7 @@ struct Ids {
     volatile LONG lock = 0;
     int count = 0;
     LONG64 tidied = 0;
+    int vanished = 0;
     IdEntry e[kIds] = {};
     volatile LONG fresh = 0;
     volatile LONG unplaced = 0;
@@ -158,11 +159,28 @@ inline void KnownForget(const Id& id, uint32_t file, uint32_t number) {
     if (slot >= 0 && g_known.place[slot].file == file && g_known.place[slot].number == number) KnownOut(slot), ++g_known.forgotten;
 }
 
-inline void Grab(volatile LONG* l) { while (InterlockedExchange(l, 1)) YieldProcessor(); }
-inline void Release(volatile LONG* l) { InterlockedExchange(l, 0); }
+inline void Grab(volatile LONG* l) {
+    while (InterlockedExchange(l, 1)) YieldProcessor();
+    if (t_helds < 8) t_held[t_helds] = l;
+    ++t_helds;
+}
+inline void Release(volatile LONG* l) {
+    if (t_helds > 0 && --t_helds < 8) t_held[t_helds] = nullptr;
+    InterlockedExchange(l, 0);
+}
 inline void Hold(BYTE* object) { InterlockedIncrement(reinterpret_cast<volatile LONG*>(object + 8)); }
 inline void GiveBack(BYTE* object) { reinterpret_cast<void (*)(BYTE*)>(g_echo.base + kRelease)(object); }
 
+inline bool g_any_things = false;
+inline bool StillThere(const BYTE* thing, const Id& id) {
+    if (g_any_things) return true;
+    __try {
+        const uint64_t type = Rd<uint64_t>(thing, 0), lo = reinterpret_cast<uint64_t>(g_echo.base);
+        return type >= lo && type < lo + g_echo.size && Rd<uint64_t>(thing, 0x10) == id.lo && Rd<uint64_t>(thing, 0x18) == id.hi && Rd<int>(thing, 8) > 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 inline IdEntry* IdSlot(const Id& id) {
     uint64_t h = (id.lo ^ (id.hi * 0x9E3779B97F4A7C15ull)) * 0xFF51AFD7ED558CCDull;
     for (int i = 0; i < kIds; ++i) {
@@ -211,21 +229,28 @@ inline BYTE* Find(const Id& id, Kind kind = Kind::Any);
 inline void LoaderForget(const IdEntry& e);
 inline void TidyIds(bool all) {
     Ids& t = g_ids;
-    if (all ? !t.count : Clock() - t.tidied < g_echo.freq) return;
-    t.tidied = Clock();
     static IdEntry keep[kIds], drop[kIds];
+    bool gone = false;
+    if (t.count)
+        for (const IdEntry& s : t.e) gone = gone || (s.what && !StillThere(s.what, s.id));
+    if (!gone && (all ? !t.count : Clock() - t.tidied < g_echo.freq)) return;
+    t.tidied = Clock();
     const LONG64 old = Clock() - static_cast<LONG64>(kIdKeep * static_cast<double>(g_echo.freq));
     int kept = 0, dropped = 0;
     Grab(&t.lock);
     for (IdEntry& s : t.e)
-        if (s.what) (all || s.asked < old ? drop[dropped++] : keep[kept++]) = s;
+        if (s.what) (all || s.asked < old || !StillThere(s.what, s.id) ? drop[dropped++] : keep[kept++]) = s;
     if (dropped) {
         memset(static_cast<void*>(t.e), 0, sizeof(t.e));
         for (int i = 0; i < kept; ++i) *IdSlot(keep[i].id) = keep[i];
         t.count = kept;
     }
     Release(&t.lock);
-    for (int i = 0; i < dropped; ++i) LoaderForget(drop[i]), GiveBack(drop[i].what);
+    for (int i = 0; i < dropped; ++i) {
+        LoaderForget(drop[i]);
+        if (StillThere(drop[i].what, drop[i].id)) GiveBack(drop[i].what);
+        else if (++t.vanished <= 40) Event("ids: %08X was taken away by the game although I held it (place %d: file %u, number %u)", Short(drop[i].id), drop[i].placed, drop[i].file, drop[i].number);
+    }
     InterlockedAdd(&t.given_back, dropped);
 }
 struct PlacedId {

@@ -196,6 +196,7 @@ static uint64_t FakeHandler(void*, void*, void*, void*) { return ++g_guard_throu
 #include "cargo_mended_rehearsal.h"
 #include "same_rehearsal.h"
 #include "rope_rehearsal.h"
+#include "doors_rehearsal.h"
 #include "release_rehearsal.h"
 #include "short_rehearsal.h"
 #include "rides_rehearsal.h"
@@ -773,6 +774,7 @@ static bool Wanted(const char* name) {
 }
 int wmain(int argc, wchar_t** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
+    ds2coop::g_any_things = true, ds2coop::g_dir.none = true;
     SetUnhandledExceptionFilter([](EXCEPTION_POINTERS* x) -> LONG {
         BYTE* at = static_cast<BYTE*>(x->ExceptionRecord->ExceptionAddress);
         printf("CRASH %08lX at %p (game image +%llX, test +%llX), address %llX, calls so far [%s]\n", x->ExceptionRecord->ExceptionCode, at,
@@ -1069,6 +1071,7 @@ int wmain(int argc, wchar_t** argv) {
         if (Wanted("Session")) DiceAgain(), SessionRehearsal(img);
         if (Wanted("ShipTogether")) DiceAgain(), ShipTogetherRehearsal(img);
         if (Wanted("Rope")) DiceAgain(), RopeRehearsal(img);
+        if (Wanted("Doors")) DiceAgain(), DoorsRehearsal(img);
         if (Wanted("Rides")) DiceAgain(), RidesRehearsal(img);
         if (Wanted("RideSwap")) DiceAgain(), RideSwapRehearsal(img);
         if (Wanted("RideLife")) DiceAgain(), RideLifeRehearsal(img);

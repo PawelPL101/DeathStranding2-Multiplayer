@@ -324,6 +324,12 @@ static void DirectRehearsal() {
         probe.sent.start = 5, probe.sent.sound = IdOf(Res(10)), Identity(probe.sent.joint, 0, 0, 0), probe.sent.loop = true, probe.sent.made = 1, probe.sent.thing = 7;
         auto fits = [&] { return direct_tables.table[2].good(direct_tables.table[2], reinterpret_cast<const BYTE*>(&probe)); };
         const bool plain = fits();
+        probe.sent.voice = kGroan;
+        const bool groan_fits = fits();
+        probe.sent.voice = kGroan + 1;
+        const bool no_such_voice = fits();
+        probe.sent.voice = 0;
+        Check(groan_fits && !no_such_voice, "groans: the mark for a groan arrives, an unknown mark is refused");
         probe.sent.made = 2;
         const bool odd_mark = fits();
         probe.sent.made = 1, probe.sent.thing = -3;

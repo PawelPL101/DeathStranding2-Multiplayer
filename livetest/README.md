@@ -69,4 +69,6 @@ ask("g1", "trace 0xADDRESS")                # who calls a function
 
 `tools/jitter.py` rides in the truck and writes down every frame (`load(game)` reads them). `tools/ride2.py leap` lets the passenger jump off at speed, `tools/leapsee.py [host]` makes one sheet of its pictures.
 
+`home(game)` can leave the truck asleep above the ground. Nobody can get out of it there. `settle(game)` lets the driver nudge it, so that it falls onto its wheels.
+
 Movement looks fine on single pictures even when it jitters. Compare the places of many frames.

@@ -169,32 +169,37 @@ static void LandButtonRehearsal(BYTE* img) {
     const auto tell = [&](int scan, float ring = 0, int presses = 0) { LandButtonTell(scan, ring, presses, Clock()), ButtonListHook(g.buttons); };
     const auto actions = [&](int first, int second, int third, int count) { return Rd<int>(entry(0), 4) == first && Rd<int>(entry(1), 4) == second && Rd<int>(entry(2), 4) == third && ButtonsNow(g.screen) == count; };
 
+    b.looked = 1, b.bare = 0;
+    constexpr int kO = 0x18;
+    fresh(), g.shows = 0, tell(kO);
+    const bool alone = !b.up && !LandButtonReady() && !ButtonsNow(g.screen);
     fresh(), tell(0);
-    const bool none = actions(0x25, kBoardAction, 0x31, 3) && !b.up;
-    tell(1);
-    Check(none && !b.up && !LandButtonReady() && actions(0x25, kBoardAction, 0x31, 3), "landing button: the game shows a button of its own: ours is not there, and its key does nothing");
-    g.shows = 0;
-    for (int i = 0; i < 100; ++i) tell(1, 0.5f);
-    Check(LandButtonReady() && b.up && !g.dirty && IsLandButton(entry(0)) && ButtonsNow(g.screen) == 1 && Rd<float>(entry(0), 0x88) == 0.5f && b.shown == 1 && g.sound_count == 1 && g.sounds[0] == comes, "landing button: alone it is there once, its ring as told, and it sounds once when it comes");
-    tell(1, 1, 1);
-    const bool press = entry(0)[0x8E] == 1 && !entry(0)[0x8F] && g.sound_count == 2 && g.sounds[1] == pressed;
-    tell(1, 1, 1);
-    Check(press && !entry(0)[0x8E] && g.sound_count == 2, "landing button: pressed: the game's own animation and sound, one time");
+    const bool none = actions(0x25, kBoardAction, 0x31, 3) && !b.up && LandButtonReady();
+    Check(alone && none, "landing button: never without the game's own Board; with it, but no key told: not there either");
+    for (int i = 0; i < 100; ++i) tell(kO, 0.5f);
+    Check(b.up && !g.dirty && IsLandButton(entry(1)) && actions(0x25, kBoardAction, kBoardAction, 4) && Rd<int>(entry(3), 4) == 0x31 && Rd<float>(entry(1), 0x88) == 0.5f && b.shown == 1 && g.sound_count == 1 && g.sounds[0] == comes, "landing button: right under Board (before it in the list), once, its ring as told, and it sounds once when it comes");
+    tell(kO, 1, 1);
+    const bool press = entry(1)[0x8E] == 1 && !entry(1)[0x8F] && g.sound_count == 2 && g.sounds[1] == pressed;
+    tell(kO, 1, 1);
+    Check(press && !entry(1)[0x8E] && g.sound_count == 2, "landing button: pressed: the game's own animation and sound, one time");
     BYTE* text = nullptr;
-    const bool ours = !strcmp(reinterpret_cast<char*>(*ButtonTextHook(g.drawn, &text, 0)), "Land DHV Magellan"), its = !strcmp(reinterpret_cast<char*>(*ButtonTextHook(g.drawn, &text, 1)), "Board DHV Magellan");
-    Check(ours && its && !b.dead, "landing button: it says Land DHV Magellan, and the game's own buttons keep their words");
+    const bool ours = !strcmp(reinterpret_cast<char*>(*ButtonTextHook(g.drawn, &text, 1)), "Land DHV Magellan"), its = !strcmp(reinterpret_cast<char*>(*ButtonTextHook(g.drawn, &text, 2)), "Board DHV Magellan");
+    b.bare = 1;
+    const bool letter = !strcmp(reinterpret_cast<char*>(*ButtonTextHook(g.drawn, &text, 1)), "[O] Land DHV Magellan");
+    b.bare = 0;
+    Check(ours && its && letter && !b.dead, "landing button: it says Land DHV Magellan, with the letter in front when the game has no picture of the key; the game's own buttons keep their words");
     ButtonKeyHook(g.icon, 1, 0x21, 0);
     const bool own_key = g.slot_seen == 0x21;
     ButtonKeyHook(g.icon, 1, kLandSlot, 0);
-    Check(own_key && g.slot_seen == kGetOnSlot, "landing button: its key is the game's own for getting on, and the game is never asked for a slot it does not have");
-    g.shows = 1, tell(1);
-    const bool gives_way = !b.up && !LandButtonReady() && !g.dirty && b.gave_way == 1;
-    g.shows = 0, tell(1), g.player[0x739D] = 0, tell(1);
-    const bool hidden = !b.up && !LandButtonReady();
-    g.player[0x739D] = 1, tell(1);
+    Check(own_key && g.slot_seen == 0x21, "landing button: the game is never asked for a slot it does not have");
+    g.shows = 0, tell(kO);
+    const bool goes = !b.up && !g.dirty && b.gave_way == 1;
+    g.shows = 3, tell(kO), g.player[0x739D] = 0, tell(kO);
+    const bool hidden = !b.up;
+    g.player[0x739D] = 1, tell(kO);
     const bool there = b.up;
-    LandButtonTell(true, 0, 0, Clock() - g_echo.freq), ButtonListHook(g.buttons);
-    Check(gives_way && hidden && there && !b.up, "landing button: it gives way to the game's, and goes when the game shows none or nobody tells it anything");
+    LandButtonTell(kO, 0, 0, Clock() - g_echo.freq), ButtonListHook(g.buttons);
+    Check(goes && hidden && there && !b.up, "landing button: it goes with Board, and when the game shows none or nobody tells it anything");
     {
         constexpr int kGetOn = 0xA8;
         SeatButton& q = g_seat_button;
@@ -215,10 +220,10 @@ static void LandButtonRehearsal(BYTE* img) {
         Check(steady && out && !entry(3)[0x8E], "second seat's button: in the seat it says Get Out, and a press shows one time");
         says(kSaysNothing);
         Check(!q.up && actions(0x25, kBoardAction, 0x31, 3) && !IsSeatButton(entry(3)) && !entry(3)[0x8C], "second seat's button: it goes away without a trace");
-        g.shows = 0, LandButtonTell(true, 0, 0, Clock()), says(kSaysRideAlong);
-        const bool one_key = !b.up && q.up && ButtonsNow(g.screen) == 1;
-        g.shows = 3, LandButtonTell(false, 0, 0, Clock()), says(kSaysNothing);
-        Check(one_key && ButtonsNow(g.screen) == 3 && actions(0x25, kBoardAction, 0x31, 3), "second seat's button: the landing button gives way to it");
+        LandButtonTell(kO, 0, 0, Clock()), says(kSaysRideAlong);
+        const bool both = b.up && b.at == 1 && q.up && q.at == 4 && ButtonsNow(g.screen) == 5;
+        LandButtonTell(0, 0, 0, Clock()), says(kSaysNothing);
+        Check(both && ButtonsNow(g.screen) == 3 && actions(0x25, kBoardAction, 0x31, 3), "second seat's button: it can stand together with the landing button, and both go without a trace");
         g.shows = 8, says(kSaysRideAlong);
         const bool full_now = !q.up && q.full == 1 && ButtonsNow(g.screen) == 8;
         g.shows = 3, SeatButtonTell(kSaysRideAlong, 0, Clock() - g_echo.freq), ButtonListHook(g.buttons);
@@ -312,7 +317,7 @@ static void LandRehearsal(BYTE* img) {
     const auto fresh = [&](int hosts, int guests, int first = 90) {
         open = true, leaving = false, g_sl_feed = g_sl_ready = true;
         SlFresh(host, hosts), SlFresh(guest, guests);
-        for (SlPc& p : pc) p.s.step = was.step, p.s.near_ = was.near_, p.s.far_ = was.far_, p.s.on = true, p.s.ask = 120, p.s.drop = nullptr, p.s.ready = &SlReady, p.s.warn = &SlWarn, p.under = 0;
+        for (SlPc& p : pc) p.s.step = was.step, p.s.near_ = was.near_, p.s.far_ = was.far_, p.s.on = true, p.s.ask = 120, p.s.key = 0, p.s.drop = nullptr, p.s.ready = &SlReady, p.s.warn = &SlWarn, p.under = 0;
         for (int i = 0; i < 2; ++i) {
             for (Tables* t : {&out[i], &in[i]}) {
                 *t = {};
@@ -346,33 +351,33 @@ static void LandRehearsal(BYTE* img) {
     SlAt(host, 219), run(200);
     const bool stays = host.c[0x194] == 0;
     SlAt(host, 221), run(400);
-    check(wired && comes_down && down_alone && stays && host.c[0x194] == 3 && !host.s.near_yes && !host.s.far_yes && !offered() && !look(host).on && !look(guest).on, "landing: nobody on the line: it lands when he comes near and rises when he is far, as the game does it; the mod says nothing");
+    check(wired && comes_down && down_alone && stays && host.c[0x194] == 3 && !host.s.near_yes && !host.s.far_yes && !offered() && !look(host).scan && !look(guest).scan, "landing: nobody on the line: it lands when he comes near and rises when he is far, as the game does it; the mod says nothing");
 
     fresh(3, 3), SlAt(host, 110), SlAt(guest, 105), run(1200);
     check(states(3, 3) && !host.facts[8] && !guest.facts[8] && !host.wrong && !guest.wrong, "landing: together it does not land by itself, however near and however long they stand there");
-    check(offered() == 2 && look(host).on && look(guest).on && host.s.offers && guest.s.offers, "landing: each of them gets the button, once and not again and again");
+    check(offered() == 2 && look(host).scan && look(guest).scan && host.s.offers && guest.s.offers, "landing: each of them gets the button, once and not again and again");
     SlAt(host, 300), run(5), SlAt(host, 100), run(5);
     check(offered() == 3, "landing: he went away and came back: offered once more");
     SlAt(host, 300), run(2);
-    const bool away = !look(host).on;
+    const bool away = !look(host).scan;
     SlAt(host, 100), run(2);
-    const bool again = look(host).on;
+    const bool again = look(host).scan;
     SlState(host, 0), run(1);
-    const bool on_ground = !look(host).on;
+    const bool on_ground = !look(host).scan;
     check(away && again && on_ground, "landing: the button goes away when he does, and when the ship does not float");
     fresh(3, 3), SlAt(host, 100), run(30);
-    { const bool there = look(host).on;
+    { const bool there = look(host).scan;
       const ULONG boarding = 0x100, nothing = 0;
       memcpy(host.m + 0xC0, &boarding, 4), run(1);
-      const bool while_boarding = !look(host).on;
+      const bool while_boarding = !look(host).scan;
       memcpy(host.m + 0xC0, &nothing, 4), run(1);
-      const bool back_again = look(host).on;
+      const bool back_again = look(host).scan;
       open = false, run(1);
-      check(there && while_boarding && back_again && !look(host).on, "landing: the button goes away while he boards the ship, and when the line is lost"); }
+      check(there && while_boarding && back_again && !look(host).scan, "landing: the button goes away while he boards the ship, and when the line is lost"); }
     fresh(3, 3), SlAt(host, 115), SlAt(guest, 115), run(1200);
-    const bool from_afar = offered() == 2 && look(host).on;
+    const bool from_afar = offered() == 2 && look(host).scan;
     SlAt(host, 90), run(1200);
-    const bool stays_on = offered() == 2 && look(host).on;
+    const bool stays_on = offered() == 2 && look(host).scan;
     SlAt(host, 90), run(5);
     const float ring_before = look(host).ring;
     host.in.key = true, run(20);
@@ -380,14 +385,14 @@ static void LandRehearsal(BYTE* img) {
     run(15);
     const float ring_more = look(host).ring;
     host.in.key = false, run(2);
-    const bool lets_go_of_it = look(host).ring == 0 && look(host).on && !host.s.presses;
+    const bool lets_go_of_it = look(host).ring == 0 && look(host).scan && !host.s.presses;
     host.in.key = true, run(47);
-    const bool full_ring = host.s.presses == 1 && look(host).on && look(host).ring == 1;
+    const bool full_ring = host.s.presses == 1 && look(host).scan && look(host).ring == 1;
     run(30), host.in.key = false;
-    if (!full_ring || look(host).on) printf("  landing: the ring: %.2f %.2f %.2f, presses %d, on %d\n", ring_before, ring_part, ring_more, host.s.presses, look(host).on);
-    check(from_afar && stays_on && ring_before == 0 && ring_part > 0.3f && ring_part < 0.5f && ring_more > ring_part && ring_more < 0.9f && lets_go_of_it && full_ring && !look(host).on, "landing: one button for one approach; its ring fills while he holds the key and is empty when he lets go; it is full when it counts, and then the button goes");
+    if (!full_ring || look(host).scan) printf("  landing: the ring: %.2f %.2f %.2f, presses %d, key %d\n", ring_before, ring_part, ring_more, host.s.presses, look(host).scan);
+    check(from_afar && stays_on && ring_before == 0 && ring_part > 0.3f && ring_part < 0.5f && ring_more > ring_part && ring_more < 0.9f && lets_go_of_it && full_ring && !look(host).scan, "landing: one button for one approach; its ring fills while he holds the key and is empty when he lets go; it is full when it counts, and then the button goes");
     fresh(3, 3), SlAt(host, 10), run(60);
-    check(!host.s.lines && !look(host).on, "landing: he comes under the ship from the start: no button there");
+    check(host.s.lines == 1 && look(host).scan && host.c[0x194] == 3, "landing: he comes under the ship: the button is there as long as Board is, and nothing lands on him");
     fresh(3, 3), SlAt(host, 100), SlAt(guest, 90), run(600);
     press(host, 30);
     const bool tap = !host.s.presses;
@@ -427,11 +432,11 @@ static void LandRehearsal(BYTE* img) {
     host.in.key = false, run(2), host.in.key = true, run(300);
     check(held_before && host.s.presses == 1 && host.s.orders == 1, "landing: a key that was down before he came does not count; one long press is one");
     fresh(3, 3), host.metres[4] = 400, SlAt(host, 131), run(60);
-    const bool too_far = !offered() && !look(host).on;
+    const bool too_far = !offered() && !look(host).scan;
     g_sl_ready = false, SlAt(host, 100), run(5), press(host, 60);
-    const bool without = !offered() && !look(host).on && !host.s.presses;
+    const bool without = !offered() && !look(host).scan && !host.s.presses;
     g_sl_ready = true, run(5);
-    check(too_far && without && offered() == 1 && look(host).on, "landing: not offered from too far; the button cannot be shown: the key does nothing; it can: offered");
+    check(too_far && without && offered() == 1 && look(host).scan, "landing: not offered from too far; the button cannot be shown: the key does nothing; it can: offered");
 
     fresh(3, 3), SlAt(guest, 20), SlAt(host, 100), run(10), press(host, 60), run(400);
     const bool waits_up = states(3, 3) && host.s.order && host.s.too_soon == 1 && !host.s.gave_up;
@@ -466,9 +471,9 @@ static void LandRehearsal(BYTE* img) {
       SlAt(guest, 100), run(400);
       check(spared && states(0, 0), "landing: he runs under its middle in its last metres, where the other part takes him for aboard already: it waits for him all the same"); }
     fresh(3, 3), host.metres[4] = host.metres[5] = guest.metres[4] = guest.metres[5] = 30, SlAt(host, 20), run(60);
-    const bool not_below = !offered();
+    const bool below = offered() == 1;
     SlAt(host, 60), run(60), press(host, 60), run(600);
-    check(not_below && offered() == 1 && states(0, 0), "landing: its own metres for near are smaller than its hull: he is asked beside it and not under it, so that he is not in its way himself");
+    check(below && offered() == 1 && states(0, 0), "landing: its own metres for near are smaller than its hull: one button, and it lands when he asks from beside it");
     fresh(3, 3);
     { const float wide = 200; memcpy(host.common + 0x20, &wide, 4), memcpy(guest.common + 0x20, &wide, 4); }
     SlAt(host, 100), SlAt(guest, 120), run(60), press(host, 60), run(600);
@@ -607,7 +612,7 @@ static void LandRehearsal(BYTE* img) {
     const auto wired_as = [&](bool two, PairRole role) {
         g_two_pcs = two, g_apart = !two, g_pair.open = two, g_pair.wire.pair.role = role, g_pair.seen = two ? LineState::Open : LineState::Closed;
         const Detour a = g_land.step, b = g_land.near_, c = g_land.far_;
-        g_land = {}, g_land.on = true, g_land.step = a, g_land.near_ = b, g_land.far_ = c, g_land.ready = &SlReady, g_land.warn = &SlWarn;
+        g_land = {}, g_land.on = true, g_land.step = a, g_land.near_ = b, g_land.far_ = c, g_land.ready = &SlReady, g_land.key = 0, g_land.warn = &SlWarn;
         g_ship_one.mine[0] = host.mine[0], g_ship_one.his[0] = host.mine[0], g_ship_one.his[0].down = 0, g_ship_one.mine[0].down = 0;
         LandStep(true);
     };
@@ -628,9 +633,9 @@ static void LandRehearsal(BYTE* img) {
     const bool logged = strstr(text, "landing: on; my ship 3, his 0, 100 m up | near: no, far: ") && strstr(text, "metres: far 260, then 220; near 120, then 130; area of its point 80 |") && strlen(text) < 1000;
     if (!logged) printf("  landing: %s\n", text);
     Check(logged, "landing: the log says what it was told and with which metres");
-    PutD(body, 0xE8, 1100), g_land_button.shows = 0, LandStep(true);
+    PutD(body, 0xE8, 1100), g_land_button.scan = 0, LandStep(true);
     const LandLook wired_look = LandLookNow(g_land, Clock());
-    Check(wired_look.on == (g_land.offers && g_land.shown) && (g_land_button.shows != 0) == wired_look.on && g_land_button.told > 0, "landing: as it is wired: the button is told each step whether it is there and with which key");
+    Check((wired_look.scan != 0) == (g_land.offers && g_land.shown) && g_land_button.scan == wired_look.scan && g_land_button.told > 0, "landing: as it is wired: the button is told each step whether it is there and with which key");
     Put(host.c, 0x30, 0x10), LandStep(true);
     Check(g_land.dead && !g_land.say_near && !g_land.hold, "landing: a fault in the step: off, and the hooks let everything through");
 

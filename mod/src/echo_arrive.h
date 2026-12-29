@@ -34,20 +34,21 @@ inline bool Arrives(Arriving& a, LONG64 bits, int room_step, LONG64 now) {
 }
 
 constexpr int kStayFor = 20;
-constexpr double kStayNear = 15;
+constexpr double kStayNear = 15, kStayJump = 2;
 struct Staying {
     bool known = false, over = false;
-    double from[3] = {};
+    double from[3] = {}, last[3] = {};
     LONG64 since = 0;
 };
 inline bool StaysHere(Staying& s, LONG64 bits, int room_step, const double* at, LONG64 now) {
     constexpr LONG64 room = 1ll << 3, scene = 1ll << 6 | 1ll << 7;
     const LONG64 leave = bits & kLeaveBits;
     if (!at) return s = Staying{}, false;
-    if (!leave) return s = Staying{}, s.known = true, memcpy(s.from, at, 24), false;
+    if (!leave) return s = Staying{}, s.known = true, memcpy(s.from, at, 24), memcpy(s.last, at, 24), false;
     if (!s.known || s.over) return false;
     if (!s.since) s.since = now;
-    const bool inside = (leave & room) && room_step >= 3;
+    const bool inside = (leave & room) && (room_step >= 3 || Metres(at, s.last) > kStayJump);
+    memcpy(s.last, at, 24);
     s.over = (leave & ~(room | scene)) || inside || now - s.since > kStayFor * g_echo.freq || !(Metres(at, s.from) <= kStayNear);
     return !s.over;
 }
@@ -69,6 +70,18 @@ struct RoomWatch {
 inline Arriving g_arrive;
 inline Staying g_stay;
 inline RoomWatch g_room_watch;
+constexpr double kRoomBehind = 20;
+struct RoomBehind {
+    bool in = false;
+    double at[3] = {};
+};
+inline bool StillInRoom(RoomBehind& r, LONG64 bits, int step, const double* at) {
+    if (!(bits & kLeaveBits) || !at) return r.in = false;
+    if (step != kNoStep && step >= 3) return memcpy(r.at, at, 24), r.in = true;
+    if (r.in && !(Metres(at, r.at) <= kRoomBehind)) r.in = false;
+    return r.in;
+}
+inline RoomBehind g_room_behind;
 inline volatile LONG g_arrive_dead = 0;
 inline bool g_arrive_on = false;
 
@@ -108,14 +121,15 @@ inline void ArriveStep(const BYTE* sam) {
     double at[3];
     if (sam) memcpy(at, sam + 0xE8, 24);
     const int kind = g_echo.s.bits0 & (1ll << 6 | 1ll << 7) ? SceneKind() : -1;
-    const bool arrives = Arrives(g_arrive, g_echo.s.bits0, step, now);
+    const bool behind = StillInRoom(g_room_behind, g_echo.s.bits0, step, sam ? at : nullptr);
+    const bool arrives = Arrives(g_arrive, g_echo.s.bits0, step, now) && !behind;
     bool stays = StaysHere(g_stay, g_echo.s.bits0, step, sam ? at : nullptr, now);
     if (stays && (kind == 1 || kind == 2)) stays = false, g_stay.over = true;
     g_arriving = (arrives || stays) && g_two_pcs, g_stays = stays && g_two_pcs;
     WatchRoom(g_room_watch, sam, g_echo.s.bits0, step, next, now);
 }
 inline void ArriveTick(const BYTE* sam) {
-    if (g_echo.on_title) g_arrive = Arriving{}, g_stay = Staying{};
+    if (g_echo.on_title) g_arrive = Arriving{}, g_stay = Staying{}, g_room_behind = RoomBehind{};
     g_arriving = g_stays = false;
     if (g_arrive_on) Guarded(&g_arrive_dead, "the arrival as the other PC sees it", [&] { ArriveStep(sam); });
     if (g_arrive_dead) g_arriving = g_stays = false;

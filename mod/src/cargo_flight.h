@@ -14,6 +14,9 @@ struct CargoFlight {
     Flight flight[kFlights] = {};
     CargoNote was[kCargoNoted] = {};
     int wases = 0;
+    CargoNote slips[kFlights] = {};
+    LONG64 slipped[kFlights] = {};
+    LONG late = 0;
     LONG off = 0, by_list = 0, by_hand = 0, by_time = 0, gone = 0, full = 0, unseen = 0, most = 0;
     LONG64 longest = 0;
     double fastest = 0, farthest = 0;
@@ -27,9 +30,25 @@ inline bool CargoSettled(uint64_t id);
 
 inline bool SamePiece(const BYTE* piece, uint64_t id, const BYTE* body) { return Rd<uint64_t>(piece, 0x18) == id && Rd<const BYTE*>(piece, 0xF8) == body + 0x20; }
 inline void FlightsBegin(CargoFlight& s, LONG64 now) {
-    for (int i = 0; i < s.wases; ++i) {
-        const CargoNote& n = s.was[i];
-        if (!SamePiece(n.piece, n.id, n.body) || Rd<void*>(n.piece, 0x98) || Rd<void*>(n.body, 0x80)) continue;
+    for (int i = 0; i < s.wases + kFlights; ++i) {
+        const bool slip = i >= s.wases;
+        LONG64* const since = slip ? &s.slipped[i - s.wases] : nullptr;
+        if (slip && !*since) continue;
+        CargoNote n = slip ? s.slips[i - s.wases] : s.was[i];
+        if (Rd<uint64_t>(n.piece, 0x18) != n.id || Rd<void*>(n.piece, 0x98) || (slip && now - *since > g_echo.freq)) {
+            if (slip) *since = 0;
+            continue;
+        }
+        BYTE* const part = Rd<BYTE*>(n.piece, 0xF8);
+        n.body = part ? part - 0x20 : nullptr;
+        if (!n.body || Rd<void*>(n.body, 0x80)) {
+            bool noted = slip;
+            for (int k = 0; k < kFlights && !noted; ++k) noted = s.slipped[k] && s.slips[k].id == n.id;
+            for (int k = 0; k < kFlights && !noted; ++k)
+                if (!s.slipped[k]) s.slips[k] = n, s.slipped[k] = now, noted = true;
+            continue;
+        }
+        if (slip) *since = 0, ++s.late;
         Flight* open = nullptr;
         bool known = false;
         for (Flight& x : s.flight) {
@@ -81,11 +100,12 @@ inline void RecordFlights(Frame* f, BYTE* sam) {
 inline void ForgetFlights() {
     for (Flight& x : g_flight.flight) x = {};
     g_flight.wases = 0;
+    for (LONG64& t : g_flight.slipped) t = 0;
 }
 inline void LogFlights() {
     const CargoFlight& s = g_flight;
     int now = 0;
     for (const Flight& x : s.flight) now += x.body != nullptr;
-    g_log_now("cargo in flight%s: came off me %ld, now %d (most at once %ld, no room %ld, not to be seen %ld), farthest %.0f m, longest step %.2f m, longest shown %.1f s | ended: lies there for both %ld, taken again %ld, too long or too far %ld, gone %ld",
-              s.dead ? " (OFF AFTER A FAULT)" : "", s.off, now, s.most, s.full, s.unseen, sqrt(s.farthest), sqrt(s.fastest), static_cast<double>(s.longest) / static_cast<double>(g_echo.freq), s.by_list, s.by_hand, s.by_time, s.gone);
+    g_log_now("cargo in flight%s: came off me %ld (%ld a little later), now %d (most at once %ld, no room %ld, not to be seen %ld), farthest %.0f m, longest step %.2f m, longest shown %.1f s | ended: lies there for both %ld, taken again %ld, too long or too far %ld, gone %ld",
+              s.dead ? " (OFF AFTER A FAULT)" : "", s.off, s.late, now, s.most, s.full, s.unseen, sqrt(s.farthest), sqrt(s.fastest), static_cast<double>(s.longest) / static_cast<double>(g_echo.freq), s.by_list, s.by_hand, s.by_time, s.gone);
 }

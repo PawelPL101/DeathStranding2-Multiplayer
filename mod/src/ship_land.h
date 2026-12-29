@@ -3,13 +3,16 @@
 
 namespace ds2coop {
 
+constexpr uint32_t kKeyTable = 0x6281F68;
+constexpr uint32_t kPadThere = 0x3B34D65;
+constexpr int kRunSlot = 0xE4;
 constexpr uint32_t kShipGoes = 0xBB3290;
 constexpr uint32_t kShipStep = 0xBB53B0;
 constexpr uint32_t kShipNear = 0xBB67B0;
 constexpr uint32_t kShipFar = 0xBB65F0;
 constexpr uint32_t kGetFloatFact = 0x1DB3E0;
 constexpr char kLandUnder[] = "The DHV Magellan cannot land while someone is under it.";
-constexpr double kLandHull = 45;
+constexpr double kLandHull = 32;
 constexpr double kLandAsk = 80;
 constexpr double kLandDeck = 2;
 constexpr double kLandHold = 0.75, kLandRests = 0.3;
@@ -62,6 +65,13 @@ struct ShipLand {
     LONG64 under_said = 0;
     int under_lines = 0;
     double ask = kLandAsk;
+    int key = -1;
+    LONG64 key_at = 0;
+    ULONG key_used = 0, key_foot = 0;
+    LONG looked = 0;
+    bool pad = false, ran = false;
+    double was_at[3] = {};
+    LONG64 was_when = 0;
     bool (*ready)() = &LandButtonReady;
     bool (*warn)(const char*) = &ShowWarning;
     void (*drop)(BYTE*) = &LandDrop;
@@ -105,7 +115,8 @@ inline void ShipStepHook(BYTE* c) {
     reinterpret_cast<void (*)(BYTE*)>(g_land.step.call_original)(c);
 }
 
-inline BYTE* LandShip() { BYTE* const m = Global(kShipManager); return m ? Rd<BYTE*>(m, 0x30) : nullptr; }
+constexpr LONG64 kLandTrip = 1ll << 13 | 1ll << 24 | 1ll << 31;
+inline BYTE* LandShip() { BYTE* const m = g_echo.s.bits0 & kLandTrip ? nullptr : Global(kShipManager); return m ? Rd<BYTE*>(m, 0x30) : nullptr; }
 inline float LandListed(const BYTE* r, int i) {
     const float* const list = Rd<int>(r, 0x58) > i ? Rd<const float*>(r, 0x60) : nullptr;
     return list ? list[i] : -1.0f;
@@ -145,12 +156,75 @@ inline bool LandFar(const ShipLand& s, const LandMan& p, bool been_near) {
     return s.metres.known ? d > s.metres.far_ || (been_near && d > s.metres.far_after) : d > kFarGuess;
 }
 
-inline bool LandKeyHeld() {
-    BYTE* const sam = static_cast<BYTE*>(g_echo.sam_entity);
-    const BYTE* const b = sam ? static_cast<const BYTE*>(FindComponent(sam, kTypeController)) : nullptr;
-    return b && (Rd<uint32_t>(b, 0x274 + (kGetOnSlot >> 5) * 4) >> (kGetOnSlot & 31) & 1);
+inline void ReadLandKeys(ShipLand& s) {
+    s.key = -1, s.key_used = s.key_foot = 0;
+    const BYTE* const own = Global(kKeyTable);
+    if (!own) return;
+    ULONG used[9] = {}, all = 0;
+    for (int set = 0; set < 9; ++set) {
+        const BYTE* const keys = own + 0x418 + set * 0x58;
+        const int n = Rd<int>(keys, 8);
+        const BYTE* const list = Rd<const BYTE*>(keys, 0x10);
+        if (n <= 0 || n > 1000 || !list) {
+            if (!set) return;
+            continue;
+        }
+        for (int i = 0; i < n * 2; ++i) {
+            const BYTE* const one = list + (i / 2) * 0x58 + (i % 2) * 0x18;
+            const int k = Rd<int>(one, 4) == 2 ? LandScanAt(Rd<int>(one, 0x14)) : -1;
+            if (k >= 0) used[set] |= 1ul << k;
+        }
+        all |= used[set];
+    }
+    s.key_used = all, s.key_foot = used[0];
+    int least = 100;
+    for (int k = 0; k < kLandScanCount; ++k) {
+        if (used[0] & 1ul << k) continue;
+        int sets = LandKeyBare(k) ? 50 : 0;
+        for (const ULONG u : used) sets += u >> k & 1;
+        if (sets < least) least = sets, s.key = k;
+    }
 }
-
+inline bool LandPad() {
+    const BYTE *const own = Global(kKeyTable), *const set = own ? Rd<const BYTE*>(own, 0xA0) : nullptr;
+    return set && (set[0xD] ? set[0xD] == 1 : g_echo.base[kPadThere] != 0);
+}
+inline bool LandPadHeld(ShipLand& s, const LandIn& in) {
+    BYTE* const sam = in.me.there ? static_cast<BYTE*>(g_echo.sam_entity) : nullptr;
+    const BYTE* const b = sam ? static_cast<const BYTE*>(FindComponent(sam, kTypeController)) : nullptr;
+    const bool held = b && (Rd<uint32_t>(b, 0x274 + (kRunSlot >> 5) * 4) >> (kRunSlot & 31) & 1);
+    const LONG64 passed = in.now - s.was_when;
+    if (passed > g_echo.freq / 10) {
+        const double x = in.me.at[0] - s.was_at[0], y = in.me.at[1] - s.was_at[1];
+        if (held && sqrt(x * x + y * y) * static_cast<double>(g_echo.freq) > static_cast<double>(passed)) s.ran = true;
+        memcpy(s.was_at, in.me.at, sizeof(s.was_at)), s.was_when = in.now;
+    }
+    if (!held) s.ran = false;
+    return held && !s.ran;
+}
+inline bool LandKeyDown(int scan) {
+    using KeyFn = SHORT(WINAPI*)(int);
+    using FrontFn = HWND(WINAPI*)();
+#ifdef DS2COOP_HIDDEN
+    static const KeyFn state = &HiddenKey;
+    static const FrontFn front = &HiddenFront;
+#else
+    static const HMODULE u = GetModuleHandleW(L"user32.dll");
+    static const KeyFn state = u ? reinterpret_cast<KeyFn>(GetProcAddress(u, "GetAsyncKeyState")) : nullptr;
+    static const FrontFn front = u ? reinterpret_cast<FrontFn>(GetProcAddress(u, "GetForegroundWindow")) : nullptr;
+    using PidFn = DWORD(WINAPI*)(HWND, LPDWORD);
+    static const PidFn pid_of = u ? reinterpret_cast<PidFn>(GetProcAddress(u, "GetWindowThreadProcessId")) : nullptr;
+    if (!pid_of) return false;
+#endif
+    const UINT key = LandMapKey(scan, MAPVK_VSC_TO_VK);
+    if (!key || !state || !front || !(state(static_cast<int>(key)) & 0x8000)) return false;
+#ifdef DS2COOP_HIDDEN
+    return true;
+#else
+    DWORD pid = 0;
+    return pid_of(front(), &pid), pid == GetCurrentProcessId();
+#endif
+}
 inline void LandNothing(ShipLand& s) { s.say_near = s.say_far = 0, s.hold = 0; }
 inline void LandOrder(ShipLand& s, ShipOne& mine, const char* who) {
     s.order = true, ++s.orders, ++mine.land;
@@ -160,10 +234,10 @@ inline void LandPrompt(ShipLand& s, const LandIn& in, bool may) {
     const double d = in.me.there ? LandFlat(s, in.me) : 1e9;
     const double reach = s.ask;
     if (s.state != 3 || d > reach * 1.2) s.shown = false;
-    s.offers = may && d < reach;
+    s.offers = may && (s.pad || s.key >= 0) && d < reach;
     if (!s.offers) return void((s.held_since = 0, s.armed = false));
     if (!s.ready()) s.shown = false;
-    else if (!s.shown && !LandUnder(s, in.me)) s.shown = true, ++s.lines;
+    else if (!s.shown) s.shown = true, ++s.lines;
     if (!s.shown) return void((s.held_since = 0, s.armed = false));
     if (!in.key) return void((s.armed = true, s.fired = false, s.held_since = 0));
     if (!s.armed || s.fired) return;
@@ -171,12 +245,12 @@ inline void LandPrompt(ShipLand& s, const LandIn& in, bool may) {
     s.fired = in.now - s.held_since >= g_echo.freq * kLandHold;
     if (s.fired) s.fired_at = in.now;
 }
-struct LandLook { bool on; float ring; };
+struct LandLook { int scan; float ring; };
 inline LandLook LandLookNow(const ShipLand& s, LONG64 now) {
     const bool rests = s.fired_at && now - s.fired_at < g_echo.freq * kLandRests;
-    if (!rests && !(s.offers && s.shown)) return {};
+    if ((!s.pad && s.key < 0) || (!rests && !(s.offers && s.shown))) return {};
     const double held = s.held_since ? static_cast<double>(now - s.held_since) / (g_echo.freq * kLandHold) : 0;
-    return {true, rests || held > 1 ? 1.0f : static_cast<float>(held)};
+    return {s.pad ? -kRunSlot : kLandScans[s.key], rests || held > 1 ? 1.0f : static_cast<float>(held)};
 }
 inline void LandTellUnder(ShipLand& s, const LandIn& in, bool asked, bool someone) {
     const bool lands = (s.state == 3 && asked) || s.state == 4;
@@ -351,10 +425,17 @@ inline void LandStep(bool world) {
     Guarded(&g_land.dead, "the ship's landing", [&] {
         ShipLand& s = g_land;
         LandIn in = LandInNow(world);
-        in.key = in.free && LandKeyHeld();
+        if (in.session && world && (!s.key_at || in.now - s.key_at > 2 * g_echo.freq || s.looked != g_land_button.looked)) {
+            const int key = s.key;
+            s.key_at = in.now, s.looked = g_land_button.looked, ReadLandKeys(s);
+            if (key != s.key) s.held_since = 0, s.armed = s.shown = false, Event("landing: the key is %02X (of mine the game uses %06lX, on foot %06lX)", s.key < 0 ? 0 : kLandScans[s.key], s.key_used, s.key_foot);
+        }
+        const bool pad = LandPad(), held = pad && LandPadHeld(s, in);
+        if (pad != s.pad) s.pad = pad, s.held_since = 0, s.armed = false;
+        in.key = in.free && (pad ? held : s.key >= 0 && LandKeyDown(kLandScans[s.key]));
         LandStep(s, in, g_ship_one.mine[0], g_ship_one.his[0]);
         const LandLook look = LandLookNow(s, in.now);
-        LandButtonTell(look.on, look.ring, s.presses, in.now);
+        LandButtonTell(look.scan, look.ring, s.presses, in.now);
     });
     if (g_land.dead) LandNothing(g_land), LandButtonTell(0, 0, 0, 0);
 }
