@@ -29,13 +29,18 @@ struct Thrown {
     Flying flying[kThrown] = {};
     ThrownSpot spot[kSpots] = {};
     bool on = false;
-    volatile LONG noted = 0, full = 0, dead = 0, others = 0, next_spot = 0;
+    volatile LONG noted = 0, full = 0, dead = 0, others = 0, enemies = 0, next_spot = 0;
     volatile LONG unflown = 0;
 };
 inline Thrown g_thrown;
 
 inline bool IsThrown(const BYTE* e) { return e && (Rd<const BYTE*>(e, 0) == g_echo.base + kThrownVtable || Rd<const BYTE*>(e, 0) == g_echo.base + kBolaVtable); }
 inline BYTE* MyRide();
+inline bool OtherOwns(uint64_t id);
+inline bool ThrownForBoth(const BYTE* who) {
+    const uint64_t id = who ? Rd<uint64_t>(who, 0x320) : 0;
+    return id >> 56 == 1 && !OtherOwns(id);
+}
 inline void NoteThrown(BYTE* made, bool mine) {
     if (!mine) return void(InterlockedIncrement(&g_thrown.others));
     for (ThrownNote& n : g_thrown.note) {
@@ -51,7 +56,9 @@ inline BYTE* LaunchHook(const BYTE* how) {
     if (!made || g_echo.off || g_thrown.dead || !g_echo.sam_entity) return made;
     __try {
         BYTE* const who = Rd<BYTE*>(how, 0x20);
-        NoteThrown(made, who && (who == g_echo.sam_entity || who == MyRide()));
+        const bool enemy = who && ThrownForBoth(who);
+        if (enemy) InterlockedIncrement(&g_thrown.enemies);
+        NoteThrown(made, enemy || (who && (who == g_echo.sam_entity || who == MyRide())));
     } __except (FeatureFault(GetExceptionInformation(), &g_thrown.dead, "thrown things")) {
     }
     return made;
@@ -125,7 +132,7 @@ inline void ForgetThrown() {
         if (n.state == 2) SetWeak(&n.weak, nullptr), InterlockedExchange(&n.state, 0);
 }
 inline void LogThrown() {
-    if (g_log_now) g_log_now("thrown%s: by me %ld, by others %ld, no room %ld", !g_thrown.on ? " OFF (BYTES DIFFER)" : g_thrown.dead ? " OFF AFTER A FAULT" : "", g_thrown.noted, g_thrown.others, g_thrown.full);
+    if (g_log_now) g_log_now("thrown%s: by me and my enemies %ld, by enemies %ld, by others %ld, no room %ld", !g_thrown.on ? " OFF (BYTES DIFFER)" : g_thrown.dead ? " OFF AFTER A FAULT" : "", g_thrown.noted, g_thrown.enemies, g_thrown.others, g_thrown.full);
 }
 inline bool PrepareThrown(NearPage& page) {
     const BYTE launch[] = {0x40, 0x56, 0x48, 0x83, 0xEC, 0x60, 0x48, 0x8B, 0x15}, keeps[] = {0x48, 0x8B, 0x46, 0x20, 0x48, 0x85, 0xC0};

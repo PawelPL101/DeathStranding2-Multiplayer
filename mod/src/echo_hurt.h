@@ -277,7 +277,7 @@ inline bool WallBetween(const double* from, const double* feet) {
 inline void TellHurt(Hurts& h, const HurtAsk& q, const HurtIn& in) {
     if (in.rides) return void(++h.rode);
     BYTE* const by = Call<BYTE*>(kEntityOfId, nullptr, &q.who);
-    if (by && WhoseSound(by) >= 0) return void(++h.ours);
+    if ((by && WhoseSound(by) >= 0) || OtherOwns(q.who)) return void(++h.ours);
     BYTE* const param = AttackById(q.attack);
     if (!param) return void(InterlockedIncrement64(&h.odd));
     if (q.way != HurtWay::Bullet) {
@@ -362,8 +362,8 @@ inline HurtIn HurtInNow(bool world) {
     if (!SkyInNow(true).open || PairAway()) return in;
     in.sam = sam, in.area = Rd<uint16_t>(co, 0x50), in.state = g_ears.state;
     memcpy(in.me, sam + 0xE8, 24);
-    in.plays = !OwnsPeople(), in.people = g_people.mine;
-    in.tells = !in.plays && !g_guest_elsewhere && g_body.entity && !g_body.leaving;
+    in.plays = !g_guest_elsewhere, in.people = g_people.mine;
+    in.tells = !g_guest_elsewhere && g_body.entity && !g_body.leaving;
     if (in.tells) memcpy(in.him, g_body.spot, 24), in.rides = StateShown() == kRides;
     return in;
 }

@@ -114,7 +114,7 @@ inline void JoinStep(bool world) {
     in.arrived = !g_lift_on || g_lift_dead || g_lift.phase == LiftPhase::Done || (line.his_at && LiftClosed(line.mine, line.his));
     in.begins = world && !in.title && !line.world;
     in.travels = g_lift.phase == LiftPhase::Asked || g_lift.phase == LiftPhase::Travels;
-    in.stuck = in.open && g_lift.phase == LiftPhase::Waits && g_lift.reasons != 0;
+    in.stuck = in.open && g_lift.phase == LiftPhase::Waits && (g_lift.reasons != 0 || g_lift.states != 0 || g_lift.states2 != 0);
     constexpr LONG64 busy = 1ll << 13 | 1ll << 24 | 1ll << 31, pages = 0x3Fll | 1ll << 6 | 1ll << 7 | 1ll << 8 | 1ll << 9 | 1ll << 10 | 1ll << 12 | 1ll << 14 | 1ll << 19 | 1ll << 20 | 1ll << 21 | 1ll << 30 | 1ll << 38 | 1ll << 40 | 1ll << 45;
     const LONG64 now_on = g_echo.s.bits0;
     const BYTE* const ui = Global(kUiHolder);

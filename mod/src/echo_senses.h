@@ -168,7 +168,7 @@ struct Listener {
 };
 inline Listener g_ears;
 void KeepSound(BYTE* wrapper, BYTE* resource, BYTE* owner, int whose, void* loop);
-void KeepVoice(BYTE* resource);
+void KeepVoice(BYTE* resource, bool groan = false);
 void EndSound(void* inst);
 void FadeHis(BYTE* inst, bool lasting, const BYTE* joint = nullptr);
 void ForgetHis(void* inst);
@@ -192,6 +192,7 @@ inline bool VoiceLike(const char* name) {
     if (SaidByNumber(name)) return true;
     return strstr(name, "_vox") || !strncmp(name, "sd_sfx_sam_mvmt_tired_", 22) || !strncmp(name, "sd_sfx_sam_idle_rest_sleep", 26);
 }
+inline bool GroanLike(const char* name) { return !strcmp(name, "sam_2521"); }
 inline bool NotShared(const char* name) {
     for (const char* start : {"sd_sfx_bandit_", "sd_sfx_mule_", "sd_sfx_odr_bandit_"})
         if (!strncmp(name, start, strlen(start))) return true;
@@ -213,7 +214,7 @@ inline thread_local bool t_for_him = false;
 inline bool ThrownByMe(const BYTE* e) {
     if (!g_thrower_known || Rd<const BYTE*>(e, 0) != g_echo.base + kThrownVtable) return false;
     const BYTE* const who = Rd<const BYTE*>(e, 0x358);
-    return who && (who - 0x20 == g_echo.sam_entity || who - 0x20 == MyRide());
+    return who && (who - 0x20 == g_echo.sam_entity || who - 0x20 == MyRide() || ThrownForBoth(who - 0x20));
 }
 inline int WhoseSound(BYTE* e) {
     for (int i = 0; e && i < 8; ++i, e = Rd<BYTE*>(e, 0x80)) {
@@ -306,6 +307,7 @@ inline void ForgetRideLoop(void* inst) {
 }
 constexpr int kCloseBy = 3;
 inline bool CloseToSam(const BYTE* e) {
+    if (!g_echo.sam_model || g_echo.s.bits0 & (1ll << 13 | 1ll << 24 | 1ll << 31)) return false;
     double far2 = 0;
     for (int i = 0; i < 3; ++i) {
         const double d = Rd<double>(e + 0xE8, i * 8) - Rd<double>(static_cast<const BYTE*>(g_echo.sam_entity) + 0xE8, i * 8);
@@ -370,7 +372,7 @@ inline void NoteTalk(BYTE* comp, BYTE* msg) {
         h.marks[5] = Rd<void*>(s, 0x48) != nullptr;
         h.allowed = whose == 0 && h.marks[0] != 2;
         Hear(h);
-        if (h.allowed) KeepVoice(Rd<BYTE*>(s, 0x38));
+        if (h.allowed) KeepVoice(Rd<BYTE*>(s, 0x38), !h.marks[1] && !h.marks[2] && !h.marks[3] && !h.marks[5]);
     }
 }
 constexpr LONG kMostListenFaults = 200, kFaultInMod = 0x80;

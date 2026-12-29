@@ -89,7 +89,12 @@ inline float WheelBrakes(const BYTE* c) {
 inline void WheelTold() {}
 inline void* g_wheel_ways[] = {reinterpret_cast<void*>(&WheelGone), reinterpret_cast<void*>(&WheelStep), reinterpret_cast<void*>(&WheelClear),
                                reinterpret_cast<void*>(&WheelBack), reinterpret_cast<void*>(&WheelBrakes), reinterpret_cast<void*>(&WheelTold)};
-inline bool HasOurWheel(const BYTE* v) { return Rd<const void*>(v, 0x5C0) == &g_ride_wheel; }
+inline bool IsCrewWheel(const void* c);
+inline RideLead* CrewLead(int i);
+inline void CrewAfterFrame();
+inline void CrewStops();
+inline void LogCrew();
+inline bool HasOurWheel(const BYTE* v) { return Rd<const void*>(v, 0x5C0) == &g_ride_wheel || IsCrewWheel(Rd<const void*>(v, 0x5C0)); }
 inline bool TakeWheel(BYTE* v, bool stop) {
     if (!HasOurWheel(v)) return true;
     const RideLock lock(v);
@@ -101,12 +106,12 @@ inline bool TakeWheel(BYTE* v, bool stop) {
     if (BYTE* const body = Rd<BYTE*>(v, 0x340)) PutAt<uint64_t>(body, 0x438, 0);
     return true;
 }
-inline bool GiveWheel(BYTE* v) {
+inline bool GiveWheel(BYTE* v, RideWheel& with = g_ride_wheel) {
     const RideLock lock(v);
     const int engine = Rd<int>(v, 0x4E4);
     if (!lock.held || !RideAwake(v) || Rd<int>(v, 0x4FC) || Rd<void*>(v, 0x5C0) || engine == 5 || engine == 6) return false;
-    BYTE* const c = reinterpret_cast<BYTE*>(&g_ride_wheel);
-    g_ride_wheel.ways = g_wheel_ways;
+    BYTE* const c = reinterpret_cast<BYTE*>(&with);
+    with.ways = g_wheel_ways;
     WheelClear(c), PutAt<BYTE*>(c, 0x30, v);
     PutAt<int>(v, 0x4FC, 1), v[0x505] = 2, PutAt<void*>(v, 0x5C0, c), PutAt<uint16_t>(v, 0x9E0, static_cast<uint16_t>(Rd<uint16_t>(v, 0x9E0) | 2));
     SetBits(v, 0x4F0, 0, 0x200), SetBits(v, 0x4F4, 1, 2);
@@ -135,17 +140,21 @@ struct LeadOrder {
     alignas(32) BYTE to[0x40];
     float pace[3], whirl[3];
 };
-inline bool LeadWants(const BYTE* v, LeadOrder* o) {
-    RideLead& l = g_lead_ride;
-    if (l.want != v || l.dead) return false;
+inline bool LeadWants(RideLead& l, const BYTE* v, LeadOrder* o) {
+    if (l.want != v || g_lead_ride.dead) return false;
     AcquireSRWLockShared(&l.lock);
     const bool is = l.want == v;
     if (is) memcpy(o->to, l.to, 0x40), memcpy(o->pace, l.pace, 12), memcpy(o->whirl, l.whirl, 12);
     ReleaseSRWLockShared(&l.lock);
     return is;
 }
-inline void LeadThere(BYTE* v, float dt, const LeadOrder& o) {
-    RideLead& l = g_lead_ride;
+inline RideLead* LeadFor(const BYTE* v, LeadOrder* o) {
+    if (LeadWants(g_lead_ride, v, o)) return &g_lead_ride;
+    for (int i = 0; RideLead* const l = CrewLead(i); ++i)
+        if (LeadWants(*l, v, o)) return l;
+    return nullptr;
+}
+inline void LeadThere(RideLead& l, BYTE* v, float dt, const LeadOrder& o) {
     if (!RideAwake(v)) return void(InterlockedIncrement(&l.sleeps));
     alignas(32) BYTE at[0x40] = {};
     memcpy(at, v + 0xE8, 0x3C);
@@ -180,17 +189,17 @@ inline void LeadThere(BYTE* v, float dt, const LeadOrder& o) {
 }
 inline void RideInputHook(BYTE* v, float dt) {
     LeadOrder o;
-    const bool led = v && !g_echo.off && LeadWants(v, &o);
+    RideLead* const l = v && !g_echo.off ? LeadFor(v, &o) : nullptr;
+    const bool led = l != nullptr;
     if (led) SetBits(v, 0x4F4, 4);
     reinterpret_cast<void (*)(BYTE*, float)>(g_lead_ride.input.call_original)(v, dt);
     if (led) __try {
-            LeadThere(v, dt, o);
+            LeadThere(*l, v, dt, o);
         } __except (FeatureFault(GetExceptionInformation(), &g_lead_ride.dead, "leading his vehicle")) {
         }
 }
 
-inline void LeadSet(BYTE* v, const LeadOrder& o) {
-    RideLead& l = g_lead_ride;
+inline void LeadSet(RideLead& l, BYTE* v, const LeadOrder& o) {
     if (!RideAwake(v)) return;
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
@@ -225,8 +234,8 @@ inline void LeadSet(BYTE* v, const LeadOrder& o) {
 inline void RideShowsHook(BYTE* mover) {
     BYTE* const v = mover ? Rd<BYTE*>(mover, 0x48) : nullptr;
     LeadOrder o;
-    if (v && !g_echo.off && LeadWants(v, &o)) __try {
-            LeadSet(v, o);
+    if (RideLead* const l = v && !g_echo.off ? LeadFor(v, &o) : nullptr) __try {
+            LeadSet(*l, v, o);
         } __except (FeatureFault(GetExceptionInformation(), &g_lead_ride.dead, "showing his vehicle")) {
         }
     reinterpret_cast<void (*)(BYTE*)>(g_lead_ride.shows.call_original)(mover);
@@ -251,10 +260,25 @@ inline void RideLeadEnds(RideLead& l) {
     SetWeak(&l.weak, nullptr), l.v = nullptr, l.number = 0, l.shown = l.hidden = l.mine = false, l.cover = l.piece = -1;
 }
 inline RideControls RideControlsOfHis();
-inline void RideLeadStops() { RideLeadEnds(g_lead_ride); }
+inline void RideLeadStops() { RideLeadEnds(g_lead_ride), CrewStops(); }
 inline bool RideIsLed(const BYTE* v) { return v && g_lead_ride.v == v && RideLeadOn(); }
 inline bool RideCanLead(const RideRow& r) { return RideLeadOn() && (r.type == 1 || r.type == 2); }
 
+inline void LeadPace(RideLead& l, const double* at, const float* turn, LONG64 now) {
+    const double dt = l.then ? static_cast<double>(now - l.then) / static_cast<double>(g_echo.freq) : 0;
+    if (dt > 0 && dt < 0.5 && Metres(at, l.was) < 20) {
+        const float k = static_cast<float>(dt / (dt + 0.04));
+        float by[3];
+        TurnBetween(l.was_turn, turn, by);
+        for (int i = 0; i < 3; ++i) l.speed[i] += (static_cast<float>((at[i] - l.was[i]) / dt) - l.speed[i]) * k, l.spin[i] += (by[i] / static_cast<float>(dt) - l.spin[i]) * k;
+    } else memset(l.speed, 0, sizeof(l.speed)), memset(l.spin, 0, sizeof(l.spin));
+    memcpy(l.was, at, 24), memcpy(l.was_turn, turn, 36), l.then = now;
+    memset(l.at, 0, sizeof(l.at)), memcpy(l.at, at, 24), memcpy(l.at + 24, turn, 36);
+    AcquireSRWLockExclusive(&l.lock);
+    l.want = l.v, memcpy(l.to, l.at, 0x40), memcpy(l.pace, l.speed, 12), memcpy(l.whirl, l.spin, 12);
+    ReleaseSRWLockExclusive(&l.lock);
+}
+inline BYTE* CrewOfHisSam(const RidesIn& in, int* copy);
 inline void RideLeadStep(const RidesIn& in) {
     RideLead& l = g_lead_ride;
     if (!RideLeadOn()) return;
@@ -278,27 +302,17 @@ inline void RideLeadStep(const RidesIn& in) {
         if (v && (v == in.my_ride || (SomebodyRides(v) && !RidesAlong(v)))) v = nullptr;
         if (v) r = &a;
     }
+    if (!v) r = nullptr, copy = -1, v = CrewOfHisSam(in, &copy), mine = v != nullptr;
     if (l.v && (l.v != v || !RideAlive(l.v, l.weak))) RideLeadEnds(l);
     if (!v) return;
     double at[3];
     memcpy(at, in.copy_at[copy], 24);
     if (!l.v) {
-        l.v = v, SetWeak(&l.weak, v), l.mine = mine, l.number = r->number, l.then = 0, l.put = 0, l.given = 0, l.worst = 0, ++l.began;
+        l.v = v, SetWeak(&l.weak, v), l.mine = mine, l.number = r ? r->number : -1, l.then = 0, l.put = 0, l.given = 0, l.worst = 0, ++l.began;
         l.hidden = (Rd<uint32_t>(v, 0x4E8) & 0x20) != 0, memset(l.speed, 0, sizeof(l.speed));
     }
-    l.piece = r->piece;
-    const double dt = l.then ? since(l.then) : 0;
-    if (dt > 0 && dt < 0.5 && Metres(at, l.was) < 20) {
-        const float k = static_cast<float>(dt / (dt + 0.04));
-        float by[3];
-        TurnBetween(l.was_turn, in.copy_turn[copy], by);
-        for (int i = 0; i < 3; ++i) l.speed[i] += (static_cast<float>((at[i] - l.was[i]) / dt) - l.speed[i]) * k, l.spin[i] += (by[i] / static_cast<float>(dt) - l.spin[i]) * k;
-    } else memset(l.speed, 0, sizeof(l.speed)), memset(l.spin, 0, sizeof(l.spin));
-    memcpy(l.was, at, 24), memcpy(l.was_turn, in.copy_turn[copy], 36), l.then = in.now;
-    memset(l.at, 0, sizeof(l.at)), memcpy(l.at, at, 24), memcpy(l.at + 24, in.copy_turn[copy], 36);
-    AcquireSRWLockExclusive(&l.lock);
-    l.want = v, memcpy(l.to, l.at, 0x40), memcpy(l.pace, l.speed, 12), memcpy(l.whirl, l.spin, 12);
-    ReleaseSRWLockExclusive(&l.lock);
+    l.piece = r ? r->piece : in.copy[copy];
+    LeadPace(l, at, in.copy_turn[copy], in.now);
     double here[3];
     memcpy(here, v + 0xE8, 24);
     l.off = Metres(here, at);
@@ -354,7 +368,7 @@ inline void FrameTrace() {
     }
     const RideLead& l = g_lead_ride;
     const BYTE* const sam = static_cast<const BYTE*>(g_echo.sam_entity);
-    if (!sam) return;
+    if (!sam || g_echo.off || !(l.v || g_items.my_ride)) return;
     const BYTE* const in = Rd<const BYTE*>(sam, 0x80);
     const BYTE* const v = l.v ? l.v : in && IsRide(in) ? in : nullptr;
     if (!v) return;
@@ -373,7 +387,7 @@ inline void FrameTrace() {
 #endif
 inline void FrameHook(void* app) {
     reinterpret_cast<void (*)(void*)>(g_lead_ride.frame.call_original)(app);
-    Guarded(&g_lead_ride.after_dead, "he goes with his vehicle", [] { AfterFrame(); });
+    Guarded(&g_lead_ride.after_dead, "he goes with his vehicle", [] { AfterFrame(), CrewAfterFrame(); });
 #ifdef DS2COOP_HIDDEN
     FrameTrace();
 #endif
@@ -399,6 +413,7 @@ inline void OpenRideLead() {
 inline void LogRideLead() {
     const RideLead& l = g_lead_ride;
     if (!g_log_now || !g_two_pcs) return;
+    LogCrew();
     g_log_now("his vehicle, a real one here: %s | now %s%s, %.2f m from the picture (worst %.2f) | begun %d, put there anew %d, engines %d, steps %ld (put %ld), set %ld, asleep %ld, busy %ld | he went with it %d frames%s",
               !l.on ? "OFF (the game's code differs)" : l.dead ? "OFF AFTER A FAULT" : "on", !l.v ? "none" : l.shown ? "led and seen" : "led, the picture is seen", l.mine ? ", one of mine" : "", l.off, l.worst, l.began,
               l.puts, l.engines, l.steps, l.hard, l.sets, l.sleeps, l.busy, l.moved, l.after_dead ? ", OFF AFTER A FAULT" : "");

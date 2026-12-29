@@ -136,7 +136,7 @@ inline int PlayerRows(int tab, MscRow* out, int most, uint32_t* view) {
             r.Add(kManBar, MscKind::Bar, false, him->name), r.Add(kManBack, MscKind::Line, false, kWordBack), r.Add(kManKick, MscKind::Line, false, kWordKick);
             return;
         }
-        for (int i = 0; i < p.count; ++i) r.Add(p.man[i].id, p.man[i].id != kManMe && p.host ? MscKind::Line : MscKind::Note, false, p.man[i].name, p.man[i].host ? kWordHost : ""), r.Panel(p.man[i].id, p.about, p.region);
+        for (int i = 0; i < p.count; ++i) r.Add(p.man[i].id, p.man[i].id != kManMe && p.host ? MscKind::Line : MscKind::Note, false, p.man[i].name, p.man[i].host ? kWordIsHost : ""), r.Panel(p.man[i].id, p.about, p.region);
     });
     return r.n;
 }

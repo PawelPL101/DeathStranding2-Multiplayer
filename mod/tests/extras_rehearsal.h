@@ -470,6 +470,46 @@ static void SoundRehearsal() {
         Check(quiet && strstr(g_x, "grunt") && g_ears.asleep == hushed + 1, "grunts: while I rest or sleep I do not hear his breathing; awake I do, from beyond 10 m");
         g_ears.state = state, g_show.at[0] = 490.5;
     }
+    {
+        static BYTE groan_talk[0x60], groan_msg[0xA0], groan_said[5][0x60], groan_list[0x18];
+        const int groan_state = g_ears.state;
+        const LONG groans_were = g_voices.groans;
+        g_ears.state = 1, g_voices.groans = 0;
+        auto heard_from = [&](double at, int which) {
+            g_show.at[0] = at, g_voices.budget = 10, g_x[0] = 0;
+            const int one = 1;
+            memset(groan_said, 0, sizeof(groan_said)), Put(groan_talk, 0x48, U(g_tsam.e));
+            groan_said[0][0x35] = 1, groan_said[1][0x34] = 1, groan_said[2][0x33] = groan_said[2][0x30] = 1, Put(groan_said[4], 0x48, U(groan_msg));
+            groan_said[which][0x10] = static_cast<BYTE>(0x71 + which), Put(groan_said[which], 0x38, U(Res(4))), Put(groan_list, 0, U(groan_said[which]));
+            memcpy(groan_msg + 0x80, &one, 4), Put(groan_msg, 0x88, U(groan_list));
+            NoteTalk(groan_talk, groan_msg), step(Clock());
+            const bool grunt = strstr(g_x, "grunt") != nullptr;
+            for (SoundNote& n : g_voices.note)
+                if (n.state == 2 && !n.sent.loop) n.played = true;
+            return g_x[0] = 0, grunt;
+        };
+        const bool growl_far = heard_from(470, 1), shout_far = heard_from(470, 2), words_far = heard_from(470, 4), none_known = g_voices.groans == 0;
+        const bool breath_far = heard_from(470, 0), known = g_voices.groans == 1, breath_near = heard_from(486, 0);
+        const bool once_known = g_voices.groans == 1 && Reach(Res(4)) == kGroanFar;
+        g_voices.groans = 0;
+        const bool plain_far = heard_from(470, 3), plain_near = heard_from(486, 3);
+        Check(!plain_far && plain_near && g_voices.groans == 1, "groans: a groan without words that the game does not mark as breathing is treated the same");
+        Check(growl_far && shout_far && words_far && none_known, "groans: what he says, shouts or growls is heard from 30 m away as before");
+        Check(!breath_far && known && breath_near && once_known, "groans: his breathing is not heard from 30 m away, softly from 14 m, and is remembered as breathing once");
+        const char* const name_was = Rd<const char*>(Res(3), 0xB0);
+        const float carry_was = Rd<float>(Res(3), 0xC0), far_carry = 100000;
+        memcpy(Res(3) + 0xC0, &far_carry, 4);
+        auto reach_of = [&](const char* n) { return Put(Res(3), 0xB0, U(n)), Reach(Res(3)); };
+        const bool jump = reach_of("sam_2521") == 20;
+        const bool words = reach_of("sam_1000") == 150 && reach_of("sam_2500") == 150 && reach_of("sq60_005000") == 150 && reach_of("sd_sfx_mvmt_body_land_strong") == 60 && reach_of("sd_sfx_sam_mvmt_tired_lp_01") == 60;
+        Put(Res(3), 0xB0, U(name_was)), memcpy(Res(3) + 0xC0, &carry_was, 4);
+        Check(jump, "groans: the groan of each jump carries 20 m, however far the game's own number goes");
+        Check(words, "groans: his words, his calls, his panting and his landing carry as far as before");
+        Check(VoiceKind("sam_2521") == kGroan && VoiceKind("sam_1000") == kSpeech && VoiceKind("sd_sfx_mvmt_body_land_strong") == 0, "groans: a groan, a spoken line and a plain sound are told apart");
+        for (int i = 0; i < 600; ++i) KnowGroan(Id{0x9000ull + i, 7});
+        Check(KnownGroan(Id{0x9000ull + 599, 7}) && !KnownGroan(Id{0x9000ull + 1, 7}) && !KnownGroan(Id{}), "groans: the list of known ones never overflows: the oldest makes room");
+        g_voices.groans = groans_were, g_ears.state = groan_state, g_show.at[0] = 490.5;
+    }
     g_x[0] = 0, StopLoops(), g_x[0] = 0;
     const int played = g_voices.played, far_off = g_voices.far_off;
     g_voices.budget = 10;
@@ -1067,7 +1107,7 @@ static void SoundRehearsal() {
         const float bl_breath_40 = bl_bursts(561.5);
         const bool bl_breath_soft = Xs("buckle ") && fabsf(bl_breath_40 - Loudness(40, 60)) < 1e-4f && Loudness(40, 60) < 0.2f;
         static BYTE bl_line_res[0x100];
-        static const char bl_said[] = "sam_2521", bl_scene[] = "sq60_005100", bl_other[] = "sam_foley";
+        static const char bl_said[] = "sam_1000", bl_scene[] = "sq60_005100", bl_other[] = "sam_foley";
         memcpy(bl_line_res + 0xC0, &bl_everywhere, 4);
         const auto bl_reach = [&](const char* name) { return Put(bl_line_res, 0xB0, U(name)), Reach(bl_line_res); };
         Check(bl_reach(bl_said) == 150 && bl_reach(bl_scene) == 150 && bl_reach(bl_other) == 60 && bl_reach(bl_breath) == 60, "range: what he says in words is heard as far as 150 m, his breath and everything else on him 60 m");

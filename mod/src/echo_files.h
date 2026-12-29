@@ -157,6 +157,76 @@ inline int PlaceIs(BYTE* s, uint32_t file, uint32_t number, const BYTE* what) {
     return list[number] == what ? 1 : -1;
 }
 inline int PlaceHash(const BYTE* p) { return static_cast<int>((reinterpret_cast<uint64_t>(p) >> 4) * 0x9E3779B97F4A7C15ull >> 56) & (kPlaceSet - 1); }
+constexpr uint32_t kDirRoom = 1u << 21, kDirFull = kDirRoom / 4 * 3, kDirFiles = 8192;
+struct DirEntry {
+    uint64_t at, where;
+};
+struct Directory {
+    DirEntry* entry = nullptr;
+    BYTE** seen = nullptr;
+    uint32_t files = 0, used = 0, next = 0, busy = 0;
+    int number = 0;
+    uint16_t round = 1;
+    LONG found = 0, missed = 0, entered = 0, rounds = 0;
+    bool none = false;
+};
+inline Directory g_dir;
+inline uint32_t DirHash(const BYTE* p) { return static_cast<uint32_t>((reinterpret_cast<uint64_t>(p) >> 4) * 0x9E3779B97F4A7C15ull >> 43); }
+inline void DirEnter(Directory& d, const BYTE* o, uint32_t file, uint32_t number) {
+    const uint64_t at = reinterpret_cast<uint64_t>(o);
+    uint32_t h = DirHash(o);
+    while (static_cast<uint16_t>(d.entry[h].where >> 48) == d.round && d.entry[h].at != at) h = (h + 1) & (kDirRoom - 1);
+    if (static_cast<uint16_t>(d.entry[h].where >> 48) != d.round) ++d.used;
+    d.entry[h] = {at, static_cast<uint64_t>(d.round) << 48 | static_cast<uint64_t>(file) << 24 | number};
+}
+inline bool DirFind(BYTE* s, const BYTE* what, uint32_t* file, uint32_t* number) {
+    Directory& d = g_dir;
+    if (!d.entry) return false;
+    for (uint32_t h = DirHash(what); static_cast<uint16_t>(d.entry[h].where >> 48) == d.round; h = (h + 1) & (kDirRoom - 1))
+        if (d.entry[h].at == reinterpret_cast<uint64_t>(what)) {
+            *file = static_cast<uint32_t>(d.entry[h].where >> 24 & 0xFFFFFF), *number = static_cast<uint32_t>(d.entry[h].where & 0xFFFFFF);
+            return PlaceIs(s, *file, *number, what) == 1;
+        }
+    return false;
+}
+inline void DirStep(BYTE* s) {
+    Directory& d = g_dir;
+    const uint32_t count = FileCount(s);
+    if (d.none || !count || count >= 0xFFFFFF) return;
+    if (!d.entry) {
+        d.entry = static_cast<DirEntry*>(VirtualAlloc(nullptr, kDirRoom * sizeof(DirEntry), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        d.seen = static_cast<BYTE**>(VirtualAlloc(nullptr, count * sizeof(BYTE*), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        d.files = count;
+        if (!d.entry || !d.seen) return void(d.none = true);
+    }
+    if (count != d.files) return;
+    if (d.used >= kDirFull) {
+        d.round = d.round == 0xFFFF ? 1 : static_cast<uint16_t>(d.round + 1), d.used = 0, d.busy = 0, d.next = 0, ++d.rounds;
+        memset(d.seen, 0, count * sizeof(BYTE*));
+    }
+    const LONG64 t0 = Now(), budget = static_cast<LONG64>(g_pass_us * static_cast<double>(g_echo.freq) / 1e6);
+    for (uint32_t looked = 0; looked < kDirFiles; ++looked) {
+        const uint32_t f = d.next;
+        int made = 0, all = 0;
+        BYTE** const list = ObjectsOf(FileEntry(s, f), &made, &all);
+        BYTE* const mark = reinterpret_cast<BYTE*>(list);
+        if (list && made == all && d.seen[f] != mark) {
+            if (d.busy != f + 1) d.busy = f + 1, d.number = 0;
+            while (d.number < made && d.used < kDirFull) {
+                const int stop = d.number + 64 < made ? d.number + 64 : made;
+                for (; d.number < stop; ++d.number)
+                    if (list[d.number]) DirEnter(d, list[d.number], f, static_cast<uint32_t>(d.number));
+                if (Now() - t0 >= budget) break;
+            }
+            if (d.number < made) return;
+            d.seen[f] = mark, d.busy = 0, ++d.entered;
+        } else if (!list) {
+            d.seen[f] = nullptr;
+        }
+        d.next = f + 1 < count ? f + 1 : 0;
+        if ((looked & 255) == 255 && Now() - t0 >= budget) return;
+    }
+}
 inline void PlaceKnown(BYTE* s) {
     Placer& p = g_placer;
     static Id ids[kIds];
@@ -168,23 +238,30 @@ inline void PlaceKnown(BYTE* s) {
     Release(&g_ids.lock);
     for (int i = 0; i < n; ++i) {
         const KnownPlace* const k = KnownOf(ids[i]);
-        if (!k) continue;
-        const uint32_t file = k->file, number = k->number;
-        const int holds = PlaceIs(s, file, number, what[i]);
+        uint32_t file = k ? k->file : 0, number = k ? k->number : 0;
+        const int holds = k ? PlaceIs(s, file, number, what[i]) : 0;
         if (holds < 0) KnownForget(ids[i], file, number), ++p.known_wrong;
-        if (holds <= 0) continue;
+        if (holds <= 0) {
+            if (!DirFind(s, what[i], &file, &number)) {
+                ++g_dir.missed;
+                continue;
+            }
+            ++g_dir.found;
+        }
         Grab(&g_ids.lock);
         IdEntry* const e = IdSlot(ids[i]);
         const bool mine = e && e->what == what[i] && !e->placed;
         if (mine) e->placed = 1, e->file = file, e->number = number;
         Release(&g_ids.lock);
         if (mine) ++p.at_once, InterlockedIncrement(&g_ids.places_changed);
+        if (mine && holds <= 0) KnownAdd(ids[i], file, number);
     }
 }
 inline void PlaceStep() {
     Placer& p = g_placer;
     BYTE* const s = FileSystem();
     if (!s) return;
+    DirStep(s);
     if (InterlockedExchange(&g_ids.unplaced, 0)) PlaceKnown(s);
     const LONG64 t0 = Clock();
     if (!p.running) {
@@ -250,7 +327,7 @@ inline void PlaceStep() {
                 InterlockedIncrement(&g_ids.places_changed);
             } else {
                 e->placed = 2;
-                if (!p.placeless++) p.first_placeless = p.id[k], p.first_type = static_cast<uint32_t>(TypeOf(e->what));
+                if (!p.placeless++) p.first_placeless = p.id[k];
             }
         }
         Release(&g_ids.lock);

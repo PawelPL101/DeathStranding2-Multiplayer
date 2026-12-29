@@ -24,6 +24,8 @@ struct ScPc {
     bool in_map, calm, window, no_window;
     char given[200], asked_in[200], box_says[200];
     int windows, taken_away, boxes;
+    bool hands_held, fights;
+    int hands_times;
     void* answers;
 #ifndef MEET_52
     CourseWindow obj;
@@ -74,6 +76,10 @@ static void ScBoxSays(BYTE* ui, const char** text) {
     strcpy_s(g_sc->box_says, *text), ++g_sc->boxes;
 }
 static void ScTouched(BYTE*) {}
+static void ScHold(bool on) {
+    if (on && !g_sc->window) ScWrong("his hands are held without a window");
+    g_sc->hands_times += on && !g_sc->hands_held, g_sc->hands_held = on;
+}
 static const void* g_sc_look[0x40];
 static void ScPage(ScPc& p) {
     BYTE* const r = p.root;
@@ -256,7 +262,7 @@ static void ShipCourseRehearsal(BYTE* img) {
             if (p.open) reinterpret_cast<void (*)(BYTE*)>(img + kCoursePage)(p.page);
             ScPage(p);
             CourseIn c = {};
-            c.line = line, c.host = !i, c.world = p.world, c.never = p.never, c.menu = p.in_menu || p.open || p.window, c.map = p.in_map, c.calm = p.calm, c.stands = line && (pc[1 - i].in_menu || pc[1 - i].open), c.key = p.key, c.tip = p.tip, c.riding = p.riding, c.same_key = p.same_key, c.now = now;
+            c.line = line, c.host = !i, c.world = p.world, c.never = p.never, c.menu = p.in_menu || p.open || p.window, c.map = p.in_map, c.calm = p.calm && !p.fights, c.fights = p.fights, c.stands = line && (pc[1 - i].in_menu || pc[1 - i].open), c.key = p.key, c.tip = p.tip, c.riding = p.riding, c.same_key = p.same_key, c.now = now;
             c.mine = g_ship_one.mine, c.his = g_ship_one.his;
             g_sc_in = c;
             Guarded(&g_course.dead, "the course of the ship", [&] { CourseStep(g_course, c); });
@@ -284,7 +290,7 @@ static void ShipCourseRehearsal(BYTE* img) {
         line = false, loses = 4, thrown = 1;
         for (ScPc& p : pc) {
             memset(static_cast<void*>(&p), 0, sizeof(p)), new (&p.course) Course, new (&p.ones) ShipOnes;
-            p.course.ways.same = &ScSame, p.course.ways.point = &ScPoint, p.course.ways.point_of = &ScPointOf, p.course.ways.may = p.course.ways.may_ask = &ScMay, p.course.ways.may_follow = [](const BYTE*, const char** w) { return *w = "", true; }, p.course.ways.commit = &ScCommit;
+            p.course.ways.same = &ScSame, p.course.ways.point = &ScPoint, p.course.ways.point_of = &ScPointOf, p.course.ways.may = p.course.ways.may_ask = &ScMay, p.course.ways.may_follow = [](const BYTE*, const char** w) { return *w = "", true; }, p.course.ways.commit = &ScCommit, p.course.ways.hold = &ScHold;
             ScWindowReady(p);
             p.going = -1, p.world = p.may = true, p.host = &p == pc, p.m[0xD0] = 0x55;
             Put(p.m, 0x10, reinterpret_cast<uint64_t>(p.res)), Put(p.res, 0x40, reinterpret_cast<uint64_t>(p.rooms));
@@ -328,9 +334,9 @@ static void ShipCourseRehearsal(BYTE* img) {
         const int to = 1 - from;
         const bool wired = fresh();
         asks(from, 1), run(120);
-        const bool waits = question(from) && still(from) && still(to) && says(from, course_words::kWaiting) && says(to, course_words::kAsked) && pc[to].lines == 1 && pc[to].course.tip && !pc[from].course.tip;
+        const bool waits = question(from) && still(from) && still(to) && !strcmp(pc[from].box_says, "Waiting for Player to agree to the course.") && !pc[from].lines && says(to, course_words::kAsked) && pc[to].lines == 1 && pc[to].course.tip && !pc[from].course.tip;
         press(from, true), press(from, true), run(30);
-        const bool again = question(from) && still(from) && pc[from].lines == 1;
+        const bool again = question(from) && still(from) && !pc[from].lines;
         hold(to, 80), run(60);
         const bool begun = !question(from) && !pc[to].course.tip;
         run(500);
@@ -429,14 +435,16 @@ static void ShipCourseRehearsal(BYTE* img) {
     fresh(), asks(0, 3), run(320);
     Check(shown("unknown place", !question(0) && !pc[0].commits && !pc[1].lines), "course: a place that is not in the list: no course");
 
-    const auto window = [&](int i) { return pc[i].window && !strcmp(pc[i].asked_in, "Player wants to set a course for the DHV Magellan. Hold the map button to agree."); };
-    const auto closed_all = [&] { return !pc[0].window && !pc[1].window && !question(0) && !question(1) && !pc[0].root[0xB1] && !pc[1].root[0xB1]; };
+    Check(img[0x13C6E13] == 0xB2 && img[0x13C6E14] == 1 && img[0x13C6E3F] == 0xE8 && 0x13C6E44 + Rd<int>(img, 0x13C6E40) == static_cast<int>(kAskWindow),
+          "course: the game's own question while one plays holds the game: its first u8 is 1");
+    const auto window = [&](int i) { return pc[i].window && !strcmp(pc[i].asked_in, "Player wants to set a course for the DHV Magellan."); };
+    const auto closed_all = [&] { return !pc[0].window && !pc[1].window && !question(0) && !question(1) && !pc[0].root[0xB1] && !pc[1].root[0xB1] && !pc[0].hands_held && !pc[1].hands_held; };
     for (int from = 0; from < 2; ++from) {
         const int to = 1 - from;
         fresh(), pc[to].calm = true, asks(from, 1);
         const bool at_once = !strcmp(pc[from].box_says, "Waiting for Player to agree to the course.") && pc[from].boxes == 1;
         run(20 * 60);
-        const bool stays = window(to) && pc[to].windows == 1 && !pc[to].course.tip && question(from) && still(0) && still(1);
+        const bool stays = window(to) && pc[to].windows == 1 && pc[to].hands_held && pc[to].hands_times == 1 && !pc[to].lines && !pc[from].lines && !pc[from].hands_held && !pc[to].course.tip && question(from) && still(0) && still(1);
         play(to, [](ScPc& p) { ScAnswer(p, true); }), run(500);
         Check(shown("window yes", at_once && stays && both_at(1) && closed_all() && pc[to].course.by_window == 1), "course: he is asked in the game's own question window, with the approved words; it stays for as long as he is asked; the asker reads in his own that he waits; Yes: both fly");
     }
@@ -456,13 +464,13 @@ static void ShipCourseRehearsal(BYTE* img) {
         Check(shown("early", no_yes && both_at(1)), late < 10 ? "course: the map key in the moment the words come is no yes; pressed again it is" : "course: the same when it is let go later: neither the key nor the map that opens is a yes");
     }
     fresh(), pc[1].calm = true, asks(0, 1), run(60);
-    const bool was_there = window(1);
+    const bool was_there = window(1) && pc[1].hands_held;
     press(0, false), run(60);
     Check(shown("window, taken back", was_there && closed_all() && still(0) && still(1) && pc[0].course.back == 1 && pc[1].taken_away == 1), "course: the asker's own No works at any time, and the window goes from the other one's screen");
     fresh(), pc[1].calm = true, asks(0, 1), run(60), cut(), run(60);
     Check(shown("window, line gone", closed_all() && still(0) && still(1)), "course: the line goes: no window stays on his screen");
     fresh(), pc[1].calm = pc[1].no_window = true, asks(0, 1), run(5 * 60);
-    const bool none_came = !pc[1].windows && pc[1].course.no_windows == 1 && !pc[1].root[0xB1] && pc[1].course.tip;
+    const bool none_came = !pc[1].windows && !pc[1].hands_times && pc[1].course.no_windows == 1 && !pc[1].root[0xB1] && pc[1].course.tip;
     hold(1, 4), run(500);
     const bool with_line = both_at(1);
     asks(0, 2), run(60), hold(1, 4), run(500);
@@ -567,7 +575,7 @@ static void ShipCourseRehearsal(BYTE* img) {
     Check(shown("broken, on the line", let_go && never_alone && pc[0].at == 1), "course: a fault while he waits for the yes: the game's own no, and no course at all as long as the other one is on the line; alone it is the game's again");
 
     fresh(), ScPick(pc[0], 1), ScPick(pc[1], 2), run(3), press(0, true), press(1, true), run(60);
-    const bool one = question(0) && !question(1) && still(0) && still(1) && pc[1].open && pc[1].lines == 1 && pc[0].course.mine == CourseMine::Asks && pc[1].course.mine == CourseMine::None;
+    const bool one = question(0) && !question(1) && still(0) && still(1) && pc[1].open && !pc[1].lines && pc[0].course.mine == CourseMine::Asks && pc[1].course.mine == CourseMine::None;
     pc[1].open = false, run(20);
     const bool hosts = says(1, course_words::kAsked);
     hold(1, 80), run(500);
@@ -660,6 +668,74 @@ static void ShipCourseRehearsal(BYTE* img) {
     odd.ask = 1, good = good && !GoodShipOne(odd), odd.to[3] = 1, good = good && GoodShipOne(odd), odd.says = 1, good = good && !GoodShipOne(odd), odd.answer = 1, good = good && GoodShipOne(odd);
     odd.says = 4, good = good && !GoodShipOne(odd), odd.says = 0, odd.down = 6, good = good && !GoodShipOne(odd), odd.down = 0, odd.moving = 2, good = good && !GoodShipOne(odd), odd.moving = 0, odd.aboard = 8;
     Check(good && !GoodShipOne(odd), "course: a course to nowhere, or an answer to nothing, is refused");
+
+    fresh(), pc[1].calm = true, asks(0, 1), run(60);
+    const bool held_first = window(1) && pc[1].hands_held;
+    pc[1].fights = true, run(2);
+    const bool free_at_once = !pc[1].hands_held;
+    run(120);
+    const bool line_stays = !pc[1].window && !question(1) && !pc[1].root[0xB1] && question(0) && still(0) && still(1) && pc[1].course.by_fight == 1 && pc[1].course.tip && pc[1].lines == 1 && says(1, course_words::kAsked);
+    pc[1].fights = false, run(300);
+    const bool not_again = pc[1].windows == 1 && !pc[1].hands_held;
+    hold(1, 4), run(500);
+    Check(shown("window, fight", held_first && free_at_once && line_stays && not_again && both_at(1)), "course: a fight begins under the window: his hands are free at once, the window goes and does not come back, the line stays and the map key is still a yes");
+    fresh(), pc[1].calm = true, asks(0, 1), run(60);
+    const bool held_then = pc[1].hands_held;
+    pc[1].never = true, run(2);
+    const bool hands_go = !pc[1].hands_held;
+    run(300);
+    Check(shown("window, scene", held_then && hands_go && closed_all() && still(0) && still(1)), "course: a scene, loading or death under the window: his hands are free, no window stays");
+    fresh(), pc[1].calm = true, asks(0, 1), run(60);
+    const bool held_too = pc[1].hands_held;
+    play(1, [&](ScPc& p) { g_course.dead = 1, CourseBroken(g_course, g_ship_one.mine[0], true, now), p.course = g_course; });
+    Check(held_too && !pc[1].hands_held, "course: it breaks under the window: his hands are free");
+
+    {
+        static BYTE body[8], player[0x200], control[0x6000], cam[0x400];
+        static void *table[0x20], *list[8], *ctable[4];
+        static int held, freed;
+        table[0x78 / 8] = reinterpret_cast<void*>(+[](void*) -> void* { return player; });
+        ctable[0] = ctable[1] = ctable[2] = ctable[3] = reinterpret_cast<void*>(+[](void*) {});
+        memset(control, 0, sizeof(control)), Put(body, 0, reinterpret_cast<uint64_t>(table)), Put(player, 0x138, reinterpret_cast<uint64_t>(control)), Put(control, 0, reinterpret_cast<uint64_t>(ctable));
+        Put32(control, 0x5F1C, 8), Put(control, 0x5F20, reinterpret_cast<uint64_t>(list));
+        const HandsHold scene = {4, 1, {}};
+        list[0] = const_cast<HandsHold*>(&scene), Put32(control, 0x5F18, 1), Put32(control, 0x5F10, 4);
+        BYTE cam_was[8], cam_code[14], link_code[2][14];
+        memcpy(link_code[0], img + 0x2071F80, 14), memcpy(link_code[1], img + 0x2072000, 14);
+        StandIn(0x2071F80, reinterpret_cast<const void*>(+[](BYTE* w) { Put(w, 8, 0), Put(w, 16, 0), Put(control, 8, reinterpret_cast<uint64_t>(w)); }));
+        StandIn(0x2072000, reinterpret_cast<const void*>(+[](BYTE* w) { if (Rd<BYTE*>(w, 0)) memset(w, 0, 24), Put(control, 8, 0); }));
+        memcpy(cam_was, img + kCameraHolder, 8), memcpy(cam_code, img + kHoldCamera, 14);
+        memset(cam, 0, sizeof(cam)), SetGlobal(kCameraHolder, cam), held = freed = 0;
+        StandIn(kHoldCamera, reinterpret_cast<const void*>(+[](BYTE on) { cam[0x2D] = on, ++(on ? held : freed); }));
+        const auto slot = [&](const void* f) { DWORD old; VirtualProtect(img + 0x2C16B48, 8, PAGE_READWRITE, &old), Put(img, 0x2C16B48, reinterpret_cast<uint64_t>(f)), VirtualProtect(img + 0x2C16B48, 8, old, &old); };
+        const void* const move_was = Rd<const void*>(img, 0x2C16B48);
+        slot(reinterpret_cast<const void*>(static_cast<void* (*)(void*, const void*, size_t)>(&memmove)));
+        const CourseHands hands_was = g_course_hands;
+        void* const sam_was = g_echo.sam_entity;
+        g_course_hands = {{3}, "test"}, g_course_hands.ready = true, g_echo.sam_entity = body;
+        const auto blocks = [&](int what) { return reinterpret_cast<BYTE (*)(BYTE*, int)>(img + 0x6EC550)(control + 0x10, what) != 0; };
+        const auto free_now = [&] { return Rd<int>(control, 0x5F18) == 1 && list[0] == &scene && Rd<int>(control, 0x5F10) == 4 && !blocks(0) && !blocks(1) && !blocks(5) && !cam[0x2D] && !g_course_hands.hold.on && !Rd<BYTE*>(control, 8); };
+        bool right = free_now();
+        CourseHold(false), right = right && free_now() && !held && !freed;
+        CourseHold(true), CourseHold(true);
+        const bool holds = Rd<int>(control, 0x5F18) == 2 && list[1] == &g_course_hands.hold && Rd<int>(control, 0x5F10) == 7 && blocks(0) && blocks(1) && blocks(5) && !blocks(2) && cam[0x2D] && held == 1;
+        CourseHold(false), CourseHold(false);
+        Check(right && holds && free_now() && freed == 1 && g_course_hands.times == 1 && !g_course_hands.no_steps && !g_course_hands.dead && !g_course_hands.let_dead, "course: the game's own hold takes his steps and his turning, once, and gives back exactly that; a scene's own hold stays");
+        cam[0x2D] = 1, CourseHold(true), CourseHold(false);
+        Check(cam[0x2D] == 1 && held == 1 && freed == 1 && Rd<int>(control, 0x5F18) == 1, "course: a camera that the game holds itself stays held");
+        cam[0x2D] = 0, CourseHold(true), g_echo.sam_entity = nullptr, CourseHold(true);
+        Check(free_now(), "course: his body goes (loading): nothing stays held");
+        g_echo.sam_entity = body, CourseHold(true), memset(&g_course_hands.hold.of, 0, sizeof(WeakPtr)), CourseHold(false);
+        Check(!g_course_hands.hold.on && !g_course_hands.sam, "course: his controls were taken down under the window, and the game has emptied the link: it is let go without them");
+        list[1] = nullptr, Put32(control, 0x5F18, 1), Put32(control, 0x5F10, 4), Put(control, 8, 0);
+        CourseHold(true), CourseFree();
+        Check(free_now(), "course: the mod switches itself off under the window: nothing stays held");
+        Put(player, 0x138, 0), CourseHold(true), CourseHold(false), Put(player, 0x138, reinterpret_cast<uint64_t>(control));
+        Check(free_now() && g_course_hands.no_steps == 1 && !g_course_hands.dead && !g_course_hands.let_dead, "course: a player without controls: said in the log, and nothing breaks");
+        g_course_hands = hands_was, g_echo.sam_entity = sam_was;
+        slot(move_was);
+        PutBack(img + 0x2071F80, link_code[0], 14), PutBack(img + 0x2072000, link_code[1], 14), PutBack(img + kHoldCamera, cam_code, 14), memcpy(img + kCameraHolder, cam_was, 8);
+    }
 
     fresh();
     {
