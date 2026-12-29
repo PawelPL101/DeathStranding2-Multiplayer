@@ -12,7 +12,7 @@ struct Arriving {
     LONG64 since = 0;
 };
 inline bool Arrives(Arriving& a, LONG64 bits, int room_step, LONG64 now) {
-    constexpr LONG64 room = 1ll << 3, scene = 1ll << 6, travels = 1ll << 13, busy = travels | 1ll << 24 | 1ll << 31;
+    constexpr LONG64 room = 1ll << 3, scene = 1ll << 6 | 1ll << 7, travels = 1ll << 13, busy = travels | 1ll << 24 | 1ll << 31;
     const LONG64 leave = bits & kLeaveBits;
     if (leave & busy) {
         a.way = a.way || (leave & travels), a.since = 0;
@@ -52,6 +52,16 @@ inline bool StaysHere(Staying& s, LONG64 bits, int room_step, const double* at, 
     return !s.over;
 }
 
+inline int SceneKind() {
+    const BYTE* const gs = Global(kGameState);
+    const BYTE* const t = gs ? Rd<const BYTE*>(gs, 0x188) : nullptr;
+    if (!t || Rd<int>(t, 0x10) != 6 || Rd<int>(t, 8) <= 0) return -1;
+    const BYTE* const list = Rd<const BYTE*>(t, 0);
+    int kind = -1;
+    for (int i = 0, n = Rd<int>(t, 0xC); list && i < n && i < 64; ++i)
+        if (const BYTE* const s = list + static_cast<size_t>(i) * 0x1C; Rd<uint32_t>(s, 0x18)) kind = s[0x14] == 1 || s[0x14] == 2 || kind < 0 ? s[0x14] : kind;
+    return kind;
+}
 struct RoomWatch {
     LONG64 bits = 0, told = 0;
     int step = kNoStep, next = kNoStep, lines = 0;
@@ -84,6 +94,10 @@ inline void WatchRoom(RoomWatch& w, const BYTE* sam, LONG64 bits, int step, int 
     char is[16], will[16], place[80] = "not in the world";
     if (sam) _snprintf_s(place, _TRUNCATE, "%.1f %.1f %.1f", Rd<double>(sam, 0xE8), Rd<double>(sam, 0xF0), Rd<double>(sam, 0xF8));
     w.bits = bits, w.step = step, w.next = next, w.told = now;
+    if (bits & (1ll << 6 | 1ll << 7) && *g_my_poses) {
+        const float* const j = reinterpret_cast<const float*>(g_my_ring[(*g_my_poses - 1) % kRing].joints);
+        Event("room: the scene is of kind %d; his root is %.1f %.1f %.1f from him, %s", SceneKind(), j[4], j[5], j[6], g_arriving ? "now" : "as it was last told");
+    }
     Event("room: step %s, next %s, states %llX, region change %d (reason %d) in region %u | Sam %s | the other PC %s", StepText(is, step), StepText(will, next), bits, co ? Rd<int>(co, 0x30) : -1, co ? co[0xA0] : -1,
           co && co[0xA8] ? Rd<uint16_t>(co, 0x50) : 0u, place, g_arriving ? "sees this scene" : bits & kLeaveBits ? "does not see me" : "sees me");
 }
@@ -93,15 +107,18 @@ inline void ArriveStep(const BYTE* sam) {
     const LONG64 now = Now();
     double at[3];
     if (sam) memcpy(at, sam + 0xE8, 24);
-    const bool arrives = Arrives(g_arrive, g_echo.s.bits0, step, now), stays = StaysHere(g_stay, g_echo.s.bits0, step, sam ? at : nullptr, now);
-    g_arriving = (arrives || stays) && g_two_pcs;
+    const int kind = g_echo.s.bits0 & (1ll << 6 | 1ll << 7) ? SceneKind() : -1;
+    const bool arrives = Arrives(g_arrive, g_echo.s.bits0, step, now);
+    bool stays = StaysHere(g_stay, g_echo.s.bits0, step, sam ? at : nullptr, now);
+    if (stays && (kind == 1 || kind == 2)) stays = false, g_stay.over = true;
+    g_arriving = (arrives || stays) && g_two_pcs, g_stays = stays && g_two_pcs;
     WatchRoom(g_room_watch, sam, g_echo.s.bits0, step, next, now);
 }
 inline void ArriveTick(const BYTE* sam) {
     if (g_echo.on_title) g_arrive = Arriving{}, g_stay = Staying{};
-    g_arriving = false;
+    g_arriving = g_stays = false;
     if (g_arrive_on) Guarded(&g_arrive_dead, "the arrival as the other PC sees it", [&] { ArriveStep(sam); });
-    if (g_arrive_dead) g_arriving = false;
+    if (g_arrive_dead) g_arriving = g_stays = false;
 }
 inline void PrepareArrive() {
     static const struct { uint32_t at; BYTE n, bytes[8]; } known[] = {

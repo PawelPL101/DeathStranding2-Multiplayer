@@ -23,14 +23,13 @@ struct SlPc {
 };
 static SlPc* g_sl = nullptr;
 static bool g_sl_feed = true, g_sl_ready = true;
-static char g_sl_key = 0;
 static BYTE SlGet(void*, const BYTE* guid, const BYTE* fact) { return g_sl->wrong += guid != g_sl->entity + 0x10 || !fact, fact ? *fact : 0; }
 static void SlSet(void*, const BYTE* guid, BYTE* fact, BYTE on) { g_sl->wrong += guid != g_sl->entity + 0x10 || (fact != g_sl->facts + 7 && fact != g_sl->facts + 8), *fact = on; }
 static float SlGetFloat(void*, const BYTE*, const float* fact) { return *fact; }
 static void SlSetFloat(void*, const BYTE*, float* fact, float to) { *fact = to; }
 static void SlNothing() {}
 static bool SlWarn(const char* text) { return g_sl->under += g_sl_feed && !strcmp(text, "The DHV Magellan cannot land while someone is under it."), g_sl_feed; }
-static bool SlReady(char key) { return g_sl_key = key, g_sl_ready; }
+static bool SlReady() { return g_sl_ready; }
 
 static void SlBreaks(BYTE* c) {
     __try {
@@ -172,61 +171,32 @@ static void LandButtonRehearsal(BYTE* img) {
 
     fresh(), tell(0);
     const bool none = actions(0x25, kBoardAction, 0x31, 3) && !b.up;
-    tell(0x26);
-    const bool under = b.up && b.at == 2 && actions(0x25, kBoardAction, kBoardAction, 4) && IsLandButton(entry(2)) && !IsLandButton(entry(1)) && Rd<int>(entry(3), 4) == 0x31 && g.scan == 0x26 && entry(2)[0xC] == 1 && entry(2)[0x18] == 9;
-    Check(none && under, "landing button: it stands directly after the game's own button for the ship, and that and all others stay");
-    for (int i = 0; i < 100; ++i) tell(0x26, 0.5f);
-    Check(!g.dirty && IsLandButton(entry(2)) && ButtonsNow(g.screen) == 4 && Rd<float>(entry(2), 0x88) == 0.5f && b.shown == 1 && g.sound_count == 1 && g.sounds[0] == comes, "landing button: the game never meets it in its own list; it is there once, its ring as told, and it sounds once when it comes");
-    tell(0x26, 1, 1);
-    const bool press = entry(2)[0x8E] == 1 && !entry(2)[0x8F] && g.sound_count == 2 && g.sounds[1] == pressed;
-    tell(0x26, 1, 1);
-    Check(press && !entry(2)[0x8E] && g.sound_count == 2, "landing button: pressed: the game's own animation and sound, one time");
-    tell(0);
-    Check(!b.up && !g.dirty && actions(0x25, kBoardAction, 0x31, 3) && !IsLandButton(entry(3)), "landing button: it goes away without a trace");
+    tell(1);
+    Check(none && !b.up && !LandButtonReady() && actions(0x25, kBoardAction, 0x31, 3), "landing button: the game shows a button of its own: ours is not there, and its key does nothing");
+    g.shows = 0;
+    for (int i = 0; i < 100; ++i) tell(1, 0.5f);
+    Check(LandButtonReady() && b.up && !g.dirty && IsLandButton(entry(0)) && ButtonsNow(g.screen) == 1 && Rd<float>(entry(0), 0x88) == 0.5f && b.shown == 1 && g.sound_count == 1 && g.sounds[0] == comes, "landing button: alone it is there once, its ring as told, and it sounds once when it comes");
+    tell(1, 1, 1);
+    const bool press = entry(0)[0x8E] == 1 && !entry(0)[0x8F] && g.sound_count == 2 && g.sounds[1] == pressed;
+    tell(1, 1, 1);
+    Check(press && !entry(0)[0x8E] && g.sound_count == 2, "landing button: pressed: the game's own animation and sound, one time");
     BYTE* text = nullptr;
-    tell(0x26);
-    const bool ours = !strcmp(reinterpret_cast<char*>(*ButtonTextHook(g.drawn, &text, 2)), "Land DHV Magellan"), its = !strcmp(reinterpret_cast<char*>(*ButtonTextHook(g.drawn, &text, 1)), "Board DHV Magellan");
-    const bool outside = !strcmp(reinterpret_cast<char*>(*ButtonTextHook(g.drawn, &text, 8)), "Board DHV Magellan");
-    Check(ours && its && outside && !b.dead, "landing button: it says Land DHV Magellan, and the game's own buttons keep their words");
+    const bool ours = !strcmp(reinterpret_cast<char*>(*ButtonTextHook(g.drawn, &text, 0)), "Land DHV Magellan"), its = !strcmp(reinterpret_cast<char*>(*ButtonTextHook(g.drawn, &text, 1)), "Board DHV Magellan");
+    Check(ours && its && !b.dead, "landing button: it says Land DHV Magellan, and the game's own buttons keep their words");
     ButtonKeyHook(g.icon, 1, 0x21, 0);
-    const bool own_key = g.slot_seen == 0x21 && !g.takes;
-    tell(0x25), ButtonKeyHook(g.icon, 1, kLandSlot, 0), ButtonKeyHook(g.icon, 1, kLandSlot, 0);
-    const bool letter = g.slot_seen == 0x21 && g.scan == 0x25 && g.takes == 1 && g.taken == g.picture[1];
-    ButtonKeyHook(g.icon, 1, kLandSlot, 1);
-    Check(own_key && letter && g.taken == g.picture[1] + 8, "landing button: the picture is that of its own key, and the game is never asked for a slot it does not have");
-
-    fresh(), g.shows = 0, tell(0x26);
-    const bool alone = b.up && b.at == 0 && b.alone == 1 && ButtonsNow(g.screen) == 1 && !g.sound_count;
-    g.shows = 2, g.action[1] = 0x31, tell(0x26);
-    Check(alone && b.at == 2 && !g.dirty, "landing button: without the game's own button for the ship it is the last one");
-    fresh(), g.shows = 8, tell(0x26);
-    const bool full = !b.up && b.full == 1 && ButtonsNow(g.screen) == 8;
-    g.shows = 7, tell(0x26);
-    Check(full && b.up && ButtonsNow(g.screen) == 8 && !b.dead, "landing button: eight are there already: it waits for room and takes nobody's place");
-    fresh(), g.player[0x739D] = 0, tell(0x26);
-    const bool hidden = !b.up;
-    g.player[0x739D] = 1, g.screen[0x5E8] = 1, tell(0x26);
-    const bool busy = !b.up;
-    g.screen[0x5E8] = 0, tell(0x26);
+    const bool own_key = g.slot_seen == 0x21;
+    ButtonKeyHook(g.icon, 1, kLandSlot, 0);
+    Check(own_key && g.slot_seen == kGetOnSlot, "landing button: its key is the game's own for getting on, and the game is never asked for a slot it does not have");
+    g.shows = 1, tell(1);
+    const bool gives_way = !b.up && !LandButtonReady() && !g.dirty && b.gave_way == 1;
+    g.shows = 0, tell(1), g.player[0x739D] = 0, tell(1);
+    const bool hidden = !b.up && !LandButtonReady();
+    g.player[0x739D] = 1, tell(1);
     const bool there = b.up;
-    LandButtonTell(0x26, 0, 0, Clock() - g_echo.freq), ButtonListHook(g.buttons);
-    Check(hidden && busy && there && !b.up, "landing button: the game shows no buttons: neither does the mod; nobody tells it anything any more: it goes");
-    fresh(), g.known = false, tell(0x26);
-    const bool waits = !b.up && LandKeyBare(0) && LandButtonReady('L') && !b.shown;
-    tell(0x26);
-    BYTE* named = nullptr;
-    const bool lettered = b.up && b.shown == 1 && !strcmp(reinterpret_cast<char*>(*ButtonTextHook(g.drawn, &named, 2)), "[L] Land DHV Magellan");
-    Check(waits && lettered, "landing button: no picture of the key: first another key may take its place, and if none does, the button comes with the letter in its words");
-    tell(0), g.known = true, tell(0x26);
-    Check(b.up && !LandKeyBare(0) && !strcmp(reinterpret_cast<char*>(*ButtonTextHook(g.drawn, &named, 2)), "Land DHV Magellan"), "landing button: the picture is there later on: the button is as it should be");
-    bool same_keys = ARRAYSIZE(kLandScans) == ARRAYSIZE(kLandKeys);
-    for (size_t i = 0; i < ARRAYSIZE(kLandScans); ++i) same_keys = same_keys && kLandScans[i] == kLandKeys[i].scan && kLandLetters[i][1] == kLandKeys[i].name;
-    Check(same_keys, "landing button: its keys and letters are the ones the landing asks with");
-    fresh();
-    const BYTE mark = 1;
-    g.buttons[0x38388 + 0xC0 * 0xB8 + 0xA] = 1, tell(0x26), b.marked = mark, LearnFromBoard(b, g.buttons, entry(1));
-    Check(b.done.id == marked, "landing button: a button the game marks has its other sound");
+    LandButtonTell(true, 0, 0, Clock() - g_echo.freq), ButtonListHook(g.buttons);
+    Check(gives_way && hidden && there && !b.up, "landing button: it gives way to the game's, and goes when the game shows none or nobody tells it anything");
     {
+        constexpr int kGetOn = 0xA8;
         SeatButton& q = g_seat_button;
         const auto says = [&](LONG what, LONG presses = 0) { SeatButtonTell(what, presses, Clock()), ButtonListHook(g.buttons); };
         q = {}, fresh(), says(kSaysNothing);
@@ -245,10 +215,10 @@ static void LandButtonRehearsal(BYTE* img) {
         Check(steady && out && !entry(3)[0x8E], "second seat's button: in the seat it says Get Out, and a press shows one time");
         says(kSaysNothing);
         Check(!q.up && actions(0x25, kBoardAction, 0x31, 3) && !IsSeatButton(entry(3)) && !entry(3)[0x8C], "second seat's button: it goes away without a trace");
-        LandButtonTell(0x26, 0, 0, Clock()), says(kSaysRideAlong);
-        const bool both = IsLandButton(entry(2)) && IsSeatButton(entry(4)) && ButtonsNow(g.screen) == 5;
-        LandButtonTell(0, 0, 0, Clock()), says(kSaysNothing);
-        Check(both && ButtonsNow(g.screen) == 3 && actions(0x25, kBoardAction, 0x31, 3), "second seat's button: together with the landing button, both in their places, and both leave");
+        g.shows = 0, LandButtonTell(true, 0, 0, Clock()), says(kSaysRideAlong);
+        const bool one_key = !b.up && q.up && ButtonsNow(g.screen) == 1;
+        g.shows = 3, LandButtonTell(false, 0, 0, Clock()), says(kSaysNothing);
+        Check(one_key && ButtonsNow(g.screen) == 3 && actions(0x25, kBoardAction, 0x31, 3), "second seat's button: the landing button gives way to it");
         g.shows = 8, says(kSaysRideAlong);
         const bool full_now = !q.up && q.full == 1 && ButtonsNow(g.screen) == 8;
         g.shows = 3, SeatButtonTell(kSaysRideAlong, 0, Clock() - g_echo.freq), ButtonListHook(g.buttons);
@@ -259,12 +229,9 @@ static void LandButtonRehearsal(BYTE* img) {
         Check(q.dead != 0, "second seat's button: a fault inside it switches it off");
         q = {};
     }
-    fresh(), Put(g.holder, 0x18, 0x10), tell(0x26);
+    fresh(), Put(g.holder, 0x18, 0x10), tell(1);
     g_seat_button = {};
-    Check(b.dead && !LandButtonReady('L'), "landing button: a fault inside it: only this part goes off");
-    ButtonKeyHook(g.icon, 1, kLandSlot, 0);
-    Check(!g.slot_seen && !g.takes, "landing button: and even then the game is never asked for a slot it does not have");
-
+    Check(b.dead && !LandButtonReady(), "landing button: a fault inside it: only this part goes off");
     for (size_t i = 0; i < ARRAYSIZE(stand); ++i) PutBack(img + stand[i].at, code[i], 14);
     for (size_t i = 0; i < ARRAYSIZE(kGlobals); ++i) SetGlobal(kGlobals[i], Rd<void*>(global[i], 0));
     b = was, b.key.Enable(), b.text.Enable(), b.list.Enable();
@@ -293,7 +260,7 @@ static void LandRehearsal(BYTE* img) {
     const struct { uint32_t at; const void* fn; } stand[] = {
         {kGetFact, reinterpret_cast<const void*>(&SlGet)}, {kSetFact, reinterpret_cast<const void*>(&SlSet)}, {kGetFloatFact, reinterpret_cast<const void*>(&SlGetFloat)}, {0x1DB520, reinterpret_cast<const void*>(&SlSetFloat)},
         {0xBB6970, reinterpret_cast<const void*>(&SlNothing)}, {0xBB6320, reinterpret_cast<const void*>(&SlNothing)}, {0xBB5A00, reinterpret_cast<const void*>(&SlNothing)}, {0xBB5B70, reinterpret_cast<const void*>(&SlNothing)}};
-    constexpr uint32_t kGlobals[] = {kShipManager, kFacts, kPlayerList, kKeyTable};
+    constexpr uint32_t kGlobals[] = {kShipManager, kFacts, kPlayerList};
     BYTE code[ARRAYSIZE(stand)][14], global[ARRAYSIZE(kGlobals)][8];
     for (size_t i = 0; i < ARRAYSIZE(stand); ++i) memcpy(code[i], img + stand[i].at, 14), StandIn(stand[i].at, stand[i].fn);
     for (size_t i = 0; i < ARRAYSIZE(kGlobals); ++i) memcpy(global[i], img + kGlobals[i], 8);
@@ -343,9 +310,9 @@ static void LandRehearsal(BYTE* img) {
         }
     };
     const auto fresh = [&](int hosts, int guests, int first = 90) {
-        open = true, leaving = false, g_sl_feed = g_sl_ready = true, g_sl_key = 0;
+        open = true, leaving = false, g_sl_feed = g_sl_ready = true;
         SlFresh(host, hosts), SlFresh(guest, guests);
-        for (SlPc& p : pc) p.s.step = was.step, p.s.near_ = was.near_, p.s.far_ = was.far_, p.s.on = true, p.s.key = 0, p.s.ready = &SlReady, p.s.warn = &SlWarn, p.under = 0;
+        for (SlPc& p : pc) p.s.step = was.step, p.s.near_ = was.near_, p.s.far_ = was.far_, p.s.on = true, p.s.ask = 120, p.s.drop = nullptr, p.s.ready = &SlReady, p.s.warn = &SlWarn, p.under = 0;
         for (int i = 0; i < 2; ++i) {
             for (Tables* t : {&out[i], &in[i]}) {
                 *t = {};
@@ -383,15 +350,8 @@ static void LandRehearsal(BYTE* img) {
 
     fresh(3, 3), SlAt(host, 110), SlAt(guest, 105), run(1200);
     check(states(3, 3) && !host.facts[8] && !guest.facts[8] && !host.wrong && !guest.wrong, "landing: together it does not land by itself, however near and however long they stand there");
-    check(offered() == 2 && look(host).on && look(guest).on && look(host).key == 'L' && look(host).scan == 0x26 && g_sl_key == 'L' && host.s.offers && guest.s.offers, "landing: each of them gets the button, with the key L in it, once and not again and again");
+    check(offered() == 2 && look(host).on && look(guest).on && host.s.offers && guest.s.offers, "landing: each of them gets the button, once and not again and again");
     SlAt(host, 300), run(5), SlAt(host, 100), run(5);
-    {
-        const int was_offered = offered(), was_key = host.s.key;
-        bool each = true;
-        for (int k = 1; k < static_cast<int>(ARRAYSIZE(kLandKeys)); ++k) host.s.key = k, run(5), each = each && look(host).on && look(host).key == kLandKeys[k].name && look(host).scan == kLandKeys[k].scan;
-        check(each && offered() == was_offered, "landing: with another key free the button shows that key");
-        host.s.key = was_key;
-    }
     check(offered() == 3, "landing: he went away and came back: offered once more");
     SlAt(host, 300), run(2);
     const bool away = !look(host).on;
@@ -466,8 +426,6 @@ static void LandRehearsal(BYTE* img) {
     const bool held_before = !host.s.presses;
     host.in.key = false, run(2), host.in.key = true, run(300);
     check(held_before && host.s.presses == 1 && host.s.orders == 1, "landing: a key that was down before he came does not count; one long press is one");
-    fresh(3, 3), host.s.key = -1, SlAt(host, 100), host.in.key = true, run(5), host.in.key = false, run(5), host.in.key = true, run(100);
-    check(!offered() && !look(host).on && !host.s.presses, "landing: no key is free: nothing is offered and nothing happens");
     fresh(3, 3), host.metres[4] = 400, SlAt(host, 131), run(60);
     const bool too_far = !offered() && !look(host).on;
     g_sl_ready = false, SlAt(host, 100), run(5), press(host, 60);
@@ -631,31 +589,6 @@ static void LandRehearsal(BYTE* img) {
     Put(host.res, 0x40, reinterpret_cast<uint64_t>(host.fact)), SlAt(host, 100), host.facts[8] = 0, Call<void>(kShipStep, host.c);
     check(host.facts[8] == 1, "landing: and from then on the game answers for itself");
 
-    static BYTE own[0x800], binds[2][3][0x58];
-    memset(own, 0, sizeof(own)), memset(binds, 0, sizeof(binds));
-    const auto bind = [&](int bank, int i, int which, int device, int raw) { memcpy(binds[bank][i] + which * 0x18 + 4, &device, 4), memcpy(binds[bank][i] + which * 0x18 + 0x14, &raw, 4); };
-    const int three = 3;
-    ShipLand k = {};
-    SetGlobal(kKeyTable, nullptr), ReadLandKeys(k);
-    const bool no_table = k.key == -1;
-    SetGlobal(kKeyTable, own), ReadLandKeys(k);
-    const bool no_list = k.key == -1 && !k.keys_read;
-    memcpy(own + 0x418 + 8, &three, 4), Put(own, 0x418 + 0x10, reinterpret_cast<uint64_t>(binds[0])), bind(0, 0, 0, 2, 0x11), bind(0, 1, 0, 1, 0x26);
-    ReadLandKeys(k);
-    const bool l_free = k.key == 0 && k.keys_read;
-    const LONG was_bare = g_land_button.bare;
-    g_land_button.bare = 1, ReadLandKeys(k);
-    const bool with_picture = k.key == 1;
-    g_land_button.bare = 0x3F, ReadLandKeys(k);
-    Check(with_picture && k.key == 0, "landing: of the free keys one the game has a picture of; if it has none at all, the first free one");
-    g_land_button.bare = was_bare;
-    bind(0, 2, 1, 2, 0x26), ReadLandKeys(k);
-    const bool taken = k.key == 1 && k.key_used == 1;
-    memcpy(own + 0x418 + 6 * 0x58 + 8, &three, 4), Put(own, 0x418 + 6 * 0x58 + 0x10, reinterpret_cast<uint64_t>(binds[1])), bind(1, 0, 0, 2, 0x25), bind(1, 0, 1, 2, 0x18), ReadLandKeys(k);
-    const bool elsewhere = k.key == 3;
-    bind(1, 1, 0, 2, 0x16), bind(1, 1, 1, 2, 0x24), bind(1, 2, 0, 2, 0x31), ReadLandKeys(k);
-    Check(no_table && no_list && l_free && taken && elsewhere && k.key == -1, "landing: the key is one that none of the player's own key settings uses, on foot or anywhere else; none is free, or they cannot be read: no key");
-
     static Line line;
     static BYTE body[0x400], model[8];
     const bool two_was = g_two_pcs, apart_was = g_apart, open_was = g_pair.open;
@@ -667,7 +600,7 @@ static void LandRehearsal(BYTE* img) {
     const LONG64 bits_was = g_echo.s.bits0;
     const ShipOne mine_was = g_ship_one.mine[0], his_was = g_ship_one.his[0];
     const LeavePhase phase_was = g_leave.phase;
-    SlFresh(host, 3), g_sl = &host, SetGlobal(kShipManager, host.m), Put(host.m, 0x30, reinterpret_cast<uint64_t>(host.c)), SetGlobal(kPlayerList, host.list), SetGlobal(kKeyTable, own);
+    SlFresh(host, 3), g_sl = &host, SetGlobal(kShipManager, host.m), Put(host.m, 0x30, reinterpret_cast<uint64_t>(host.c)), SetGlobal(kPlayerList, host.list);
     PutD(body, 0xE8, 1100), PutD(body, 0xF0, 2000), PutD(body, 0xF8, 50);
     line.state = LineState::Open, line.ready = true, line.his_word = kWordHere | kNoArea;
     g_echo.sam_model = model, g_echo.sam_entity = body, g_echo.s.bits0 = 0, g_net.play = &line, g_leave.phase = LeavePhase::Idle;
@@ -695,9 +628,9 @@ static void LandRehearsal(BYTE* img) {
     const bool logged = strstr(text, "landing: on; my ship 3, his 0, 100 m up | near: no, far: ") && strstr(text, "metres: far 260, then 220; near 120, then 130; area of its point 80 |") && strlen(text) < 1000;
     if (!logged) printf("  landing: %s\n", text);
     Check(logged, "landing: the log says what it was told and with which metres");
-    PutD(body, 0xE8, 1100), g_land_button.scan = 0, LandStep(true);
+    PutD(body, 0xE8, 1100), g_land_button.shows = 0, LandStep(true);
     const LandLook wired_look = LandLookNow(g_land, Clock());
-    Check(wired_look.on == (g_land.offers && g_land.shown) && g_land_button.scan == wired_look.scan && g_land_button.told > 0, "landing: as it is wired: the button is told each step whether it is there and with which key");
+    Check(wired_look.on == (g_land.offers && g_land.shown) && (g_land_button.shows != 0) == wired_look.on && g_land_button.told > 0, "landing: as it is wired: the button is told each step whether it is there and with which key");
     Put(host.c, 0x30, 0x10), LandStep(true);
     Check(g_land.dead && !g_land.say_near && !g_land.hold, "landing: a fault in the step: off, and the hooks let everything through");
 

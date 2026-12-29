@@ -236,7 +236,7 @@ static void ShipTogetherRehearsal(BYTE* img) {
             p.guest = i == 1, p.world = true, p.own = guests, p.part_at = -1;
             p.place.on = p.place.save_on = true, p.place.guid.call_original = reinterpret_cast<BYTE*>(&SpGuidWritten), p.place.record.call_original = reinterpret_cast<BYTE*>(&SpRecord);
             p.place.manager.call_original = reinterpret_cast<BYTE*>(&SpNothing), p.place.story.call_original = img + kStoryAsks;
-            p.land.step = land_was.step, p.land.near_ = land_was.near_, p.land.far_ = land_was.far_, p.land.on = true, p.land.key = 0;
+            p.land.step = land_was.step, p.land.near_ = land_was.near_, p.land.far_ = land_was.far_, p.land.on = true, p.land.ask = 120, p.land.drop = nullptr;
             SlFresh(p.l, 3), p.l.loaded = false;
             ScPc& c = p.c;
             c.going = -1, c.host = !i, ScWindowReady(c);

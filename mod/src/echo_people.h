@@ -7,6 +7,7 @@ constexpr uint32_t kEntityOfId = 0x1783C0;
 constexpr uint32_t kTypeNpcLow = 0x443F3E0;
 constexpr uint32_t kBanditLowVtable = 0x3363AC8;
 constexpr int kPeople = 128, kNpcPlaces = 525;
+constexpr uint32_t kPorterType = 3;
 constexpr double kPeopleNear = 300, kPeopleGone = 340;
 
 struct Person {
@@ -100,6 +101,22 @@ inline void SetPeopleTable(Tables* all, const TableSet& in) {
     SetPeopleTableAt(all, in.shells == g_shots.his ? g_people.his : g_net.mine.shells && in.shells == g_net.mine.shells ? g_people.mine : nullptr, &g_people);
 }
 
+struct PorterNote {
+    uint64_t id;
+    bool porter;
+};
+inline PorterNote g_porter_note[kNpcPlaces];
+inline bool PorterAt(int place, uint64_t id, BYTE* body) {
+    PorterNote& n = g_porter_note[place];
+    if (n.id == id) return n.porter;
+    const BYTE* const low = static_cast<const BYTE*>(Call<void*>(kFindComponent, static_cast<void*>(body + 0xA0), static_cast<const void*>(g_echo.base + kTypeNpcLow)));
+    if (!low) return false;
+    const bool bandit = Rd<const BYTE*>(low, 0) == g_echo.base + kBanditLowVtable;
+    const BYTE* const set = bandit ? Rd<const BYTE*>(low, 0x4E8) : nullptr;
+    if (bandit && !set) return false;
+    n = {id, set && Rd<uint32_t>(set, 0x40) == kPorterType};
+    return n.porter;
+}
 inline void LookAtPeople(People& p, const BYTE* m, const PeopleIn& in) {
     p.now = p.far_off = p.no_body = p.no_part = p.no_room = p.no_name = p.no_spot = p.porters = p.bandits = p.others = 0;
     for (Person& e : p.mine) e.here = false;
@@ -117,7 +134,7 @@ inline void LookAtPeople(People& p, const BYTE* m, const PeopleIn& in) {
             if (!x.id && !free) free = &x;
         }
         const double far_edge = e ? kPeopleGone : kPeopleNear;
-        if (!(PersonFar2(at, in.me) < far_edge * far_edge)) { ++p.far_off; continue; }
+        if (!(PersonFar2(at, in.me) < far_edge * far_edge) && !PorterAt(i, id, body)) { ++p.far_off; continue; }
         if (!e) {
             BYTE* const low = static_cast<BYTE*>(Call<void*>(kFindComponent, static_cast<void*>(body + 0xA0), static_cast<const void*>(g_echo.base + kTypeNpcLow)));
             if (!low) { ++p.no_part; continue; }

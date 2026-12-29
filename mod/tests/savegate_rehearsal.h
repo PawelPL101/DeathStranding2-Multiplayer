@@ -165,7 +165,7 @@ static void GtFresh() {
     Put(g_ls_gs, 0x160, 0), Put(g_ls_gs, 0x168, 0);
     g_builds.his[0] = {}, g_ls_numbers[0] = 0, g_ls_job[0x154] = 0, g_guard.still_marked = 0;
     g_gate = {}, g_lan = {}, g_pair.open = false, g_pair.file = PairFile::Menu, g_pair.seen = LineState::Calling, g_two_pcs = true, g_echo.off = 0, g_save_hold = 0;
-    g_seats.on = false, g_seats.stage = static_cast<decltype(g_seats.stage)>(0), g_his_rides.stand[0].state = static_cast<decltype(g_his_rides.stand[0].state)>(0);
+    g_seats.on = false, g_seats.truck = nullptr, g_his_rides.stand[0].state = static_cast<decltype(g_his_rides.stand[0].state)>(0);
     g_rope.phase = g_rope.again = 0, g_lead.many = 0, g_left_behind = 0, g_lift.phase = LiftPhase::Done;
     g_gt_queued = g_gt_started = g_gt_told = 0, g_event_count = g_event_left_out = 0;
 }
@@ -216,7 +216,7 @@ static void SaveGateRehearsal(BYTE* img) {
     static LanPick lan_was;
     pair_was = g_pair, builds_was = g_builds, lan_was = g_lan;
     const bool seats_on = g_seats.on, rides_kept = g_rides.saved.written;
-    const auto seats_stage = g_seats.stage;
+    static BYTE sg_truck[0x20];
     const auto ride_state = g_his_rides.stand[0].state;
     BYTE* const entity_was = g_body.entity;
     const bool body_leaving = g_body.leaving, two_was = g_two_pcs, title_was = g_echo.on_title, on_was = g_guard.on, owners_was = g_owners.on;
@@ -372,7 +372,7 @@ static void SaveGateRehearsal(BYTE* img) {
         {"Disconnect", [] { g_leave.phase = LeavePhase::Clear; }}, {"the guest arrives", [] { g_lift.phase = LiftPhase::Travels; }}, {"the guest is asked", [] { g_lift.phase = LiftPhase::Asked; }}, {"his rope", [] { g_rope.phase = 1; }},
         {"his rope, after it", [] { g_rope.again = 1; }}, {"not looked", [] { g_gate.looked = 0; }}, {"my cargo on his shelf", [] { g_gate.shelf = 1; }}, {"on his building", [] { g_gate.stands = true; }},
         {"cargo of his is here", [] { g_cargo_gate.count = 1; }}, {"he has cargo of mine", [] { g_cargo_gate.parks = 1; }},
-        {"my Sam in his truck", [] { g_seats.on = true, g_seats.stage = kSeatInside; }}, {"his vehicle stands here and nothing keeps it out", [] { g_his_rides.stand[0].state = static_cast<decltype(g_his_rides.stand[0].state)>(1), g_rides.saved.written = false; }}};
+        {"my Sam in his truck", [] { g_seats.on = true, g_seats.truck = sg_truck; }}, {"his vehicle stands here and nothing keeps it out", [] { g_his_rides.stand[0].state = static_cast<decltype(g_his_rides.stand[0].state)>(1), g_rides.saved.written = false; }}};
     const auto whole = [&] { g_cargo_gate.count = 0, g_cargo_gate.parks = 0, g_echo.off = 0, g_guard.on = g_materials.on = g_owners.on = true, g_guard.dead = g_materials.dead = 0, g_owners.dead = g_owners.hook_dead = 0; };
     closed = 0;
     for (const Case& c : wait) {
@@ -535,7 +535,7 @@ static void SaveGateRehearsal(BYTE* img) {
 
     SavingRehearsal();
     g_saves_alone = kSavesAlone, g_saves_together = kSavesTogether;
-    g_seats.on = seats_on, g_seats.stage = seats_stage, g_his_rides.stand[0].state = ride_state, g_rides.saved.written = rides_kept;
+    g_seats.on = seats_on, g_seats.truck = nullptr, g_his_rides.stand[0].state = ride_state, g_rides.saved.written = rides_kept;
     for (int i = 0; i < 13; ++i) *broken[i] = broken_was[i];
     for (const Kept& k : kept) PutBack(img + k.at, k.was, 14);
     for (int i = 0; i < 11; ++i) SetGlobal(globals[i].at, global_was[i]);

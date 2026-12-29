@@ -101,6 +101,7 @@ struct Piece {
     uint64_t look;
     LONG64 seen;
     bool used, failed, shown;
+    bool drawn;
     BYTE *entity, *model;
     WeakPtr weak;
     volatile LONG runs;
@@ -405,7 +406,7 @@ inline void RemovePiece(Piece* q) {
     q->entity = q->model = nullptr;
     EffectsAgain(static_cast<int>(q - g_items.piece));
     q->set = q->runs = 0;
-    q->shown = false;
+    q->shown = q->drawn = false;
 }
 inline void PieceSent(const Piece& q) { CheckSent(&q, offsetof(Piece, loose), "items"); }
 inline void LetGo(BYTE** held, int* n) {
@@ -420,6 +421,8 @@ struct Grave {
 inline Grave g_graves[kPieces] = {};
 inline BYTE* MyRide() { return g_items.my_ride; }
 inline bool RideHeld(const Piece& q);
+inline bool RideCovered(int piece);
+inline bool RidesAlong(const BYTE* v);
 inline bool JustLeft(const BYTE* e) { return e && e == g_items.left_ride && Clock() - g_items.left_at < 2 * g_echo.freq; }
 inline void CleanGraves() {
     for (Grave& g : g_graves)
@@ -456,7 +459,7 @@ inline void FreeSlot(Piece* q) {
 }
 inline bool MakePiece(Piece* q) {
     BYTE* base = g_echo.base;
-    BYTE *model_res = Find(q->model_res, Kind::Model), *art_res = None(q->art_res) ? nullptr : Find(q->art_res, Kind::Art), *fade_res = None(q->fade_res) ? nullptr : Find(q->fade_res, Kind::Fade), *variation[4] = {};
+    BYTE *model_res = Find(q->model_res, Kind::Model), *art_res = None(q->art_res) ? nullptr : Find(q->art_res, Kind::Art), *fade_res = None(q->fade_res) || q->ride ? nullptr : Find(q->fade_res, Kind::Fade), *variation[4] = {};
     bool have = model_res && (art_res || None(q->art_res));
     for (int i = 0; i < q->variations; ++i) have = (variation[i] = Find(q->variation[i], Kind::Variation)) && have;
     if (!have) return q->told ? false : (q->told = true, ++g_items.unknown, false);
@@ -819,7 +822,7 @@ inline void RecordItems(BYTE* sam, BYTE* shoes, LONG64 stamp) {
     Walk(f, sam, sam, kSam, shoes, 0, &left);
     BYTE* const ride = Rd<BYTE*>(sam, 0x80);
     if (g_items.my_ride && ride != g_items.my_ride) g_items.left_ride = g_items.my_ride, g_items.left_at = Clock();
-    g_items.my_ride = IsRide(ride) ? ride : nullptr;
+    g_items.my_ride = IsRide(ride) && !RidesAlong(ride) ? ride : nullptr;
     if (g_items.my_ride) {
         const int own = RecordItem(f, sam, ride, nullptr);
         if (own != kNobody) Walk(f, sam, ride, own, nullptr, 1, &left);
@@ -1223,7 +1226,10 @@ inline void PlayItems(LONG64 main_time, LONG64 other_time, float w, const BYTE* 
         g_items.live = g_items.live + 1;
         if (still) StillPiece(q);
         const bool show = (in[i] && q.runs >= 2) || RideHeld(q);
-        if (show != q.shown) reinterpret_cast<void (*)(void*, uint8_t)>(g_echo.base + kShowEntity)(q.entity, show), q.shown = show;
+        const bool covered = q.ride && RideCovered(q.id), draw = show && !covered;
+        if (draw != q.drawn) reinterpret_cast<void (*)(void*, uint8_t)>(g_echo.base + kShowEntity)(q.entity, draw), q.drawn = draw;
+        q.shown = show;
+        if (covered) in[i] = false;
         Call<void>(kWantUpdate, q.entity);
     }
     if (!have) return;

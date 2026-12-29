@@ -96,13 +96,13 @@ static void PeopleRehearsal(BYTE* img) {
     };
 
     for (int i = 0; i < 12; ++i) PlAdd(host, 0x1000 + i, 0xA000 + i, 1010 + i * 3, 5, 7 + i);
-    PlAdd(host, 0x2000, 0xB000, 1100, 3, 40), PlAdd(host, 0x3000, 0xC000, 1120, -1, 41), PlAdd(host, 0x4000, 0xD000, 1700, 5, 42);
+    PlAdd(host, 0x2000, 0xB000, 1100, 3, 40), PlAdd(host, 0x3000, 0xC000, 1120, -1, 41), PlAdd(host, 0x4000, 0xD000, 1700, 5, 42), PlAdd(host, 0x2100, 0xB100, 3900, 3, 47);
     PlAdd(guest, 0x3000, 0xC000, 1120, -1, 900), PlAdd(guest, 0x2000, 0xB000, 1104, 3, 901);
     for (int i = 11; i >= 0; --i) PlAdd(guest, 0x1000 + i, 0xA000 + i, 1010 + i * 3, 5, 950 + i);
     run(300);
     const PeopleMatch m = gp.match;
-    Check(wired && sound && hp.now == 15 && hp.far_off == 1 && hp.bandits == 12 && hp.porters == 1 && hp.others == 1,
-          "people: everybody the game has put in its list is found with his kind; who is far away is not told");
+    Check(wired && sound && hp.now == 16 && hp.far_off == 1 && hp.bandits == 12 && hp.porters == 2 && hp.others == 1,
+          "people: everybody the game has put in its list is found with his kind; who is far away is not told, but for a porter");
     Check(m.both == 14 && m.by_name == 14 && m.by_spot == 14 && !m.only_his && !m.only_mine && !m.twice && !m.other_kind && fabsf(m.farthest - 4) < 0.6f && hp.match.both == 14,
           "people: the same people in another order and with other ids are matched one to one, over a line that loses one packet in four");
     PlAdd(host, 0x5000, 0xE000, 1030, 5, 43), PlGone(guest, 5, false), PlGone(guest, 6);

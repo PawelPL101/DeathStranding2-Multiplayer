@@ -97,10 +97,10 @@ static void NamesRehearsal(BYTE* img) {
     w.world = true, w.in = false, run(60);
     const bool mine_first = !queued();
     w.in = true, run(300);
-    const bool coming = queued() == 1 && !strcmp(NmQueued(0), "Lou3 is connecting") && !me.said;
+    const bool coming = !queued() && !me.said;
     he_is_in = true, run(300);
-    const bool came_in = queued() == 2 && !strcmp(NmQueued(1), "Lou3 has connected");
-    Check(mine_first && coming && came_in, "names: he is connecting until he is really in, then he has connected, each once; one who comes in himself reads neither");
+    const bool came_in = queued() == 1 && !strcmp(NmQueued(0), "Lou3 has connected");
+    Check(mine_first && coming && came_in, "names: nothing is said while he is still connecting; when he is really in he has connected, once; one who comes in himself does not read it before he is in");
     memset(g_nm_feed + 0x30, 0, 0xFA8), me.said = false, me.shown = 0;
     for (int i = 0; i < 100; ++i) Put(g_nm_feed, 0x30 + i * 40, reinterpret_cast<uint64_t>(img + kNoText));
     g_nm_made = g_nm_freed = 0;
@@ -135,13 +135,9 @@ static void NamesRehearsal(BYTE* img) {
         const auto steps = [&](int n) { while (n--) h.now += g_echo.freq / 60, NamesStep(host, h); };
         host.steam = [] { return "Host"; };
         steps(150);
-        const bool patient = queued() == before;
-        steps(60);
-        const bool nameless = queued() == before + 1 && !strcmp(NmQueued(before), "A player is connecting");
         host.his[0].state = 2, strcpy_s(host.his[0].text, "Lou"), steps(60);
-        const bool once = queued() == before + 1;
         h.open = false, steps(60);
-        Check(patient && nameless && once && queued() == before + 2 && !strcmp(NmQueued(before + 1), "Lou has disconnected"), "names: without a name for three seconds it is a player; he gives up while he connects: that is said too");
+        Check(queued() == before && !host.said, "names: he gives up while he connects: the host reads nothing of it");
     }
     PutBack(img + kSetText, make, 14), PutBack(img + kFreeText, drop, 14);
     for (int i = 0; i < 3; ++i) SetGlobal(locks[i].at, Rd<void*>(kept_locks[i], 0));

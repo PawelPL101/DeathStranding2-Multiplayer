@@ -76,6 +76,7 @@ struct Voices {
     int far_off = 0, states = 0;
     volatile LONG kept = 0, full = 0, hint = 0;
     int waited = 0, reused = 0;
+    int paused = 0;
     int played = 0, grunts = 0, loops = 0, late = 0, capped = 0, running = 0, steps = 0, unknown = 0, close = 0;
     int refused = 0;
     int left_range = 0;
@@ -190,8 +191,9 @@ inline void NameAgain(const RideLoop& r) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
+inline bool RideSoundsThere();
 inline void RideSounds(BYTE* sam) {
-    BYTE* const ride = sam ? g_items.my_ride : nullptr;
+    BYTE* const ride = sam && !RideSoundsThere() ? g_items.my_ride : nullptr;
     AcquireSRWLockExclusive(&g_ride_lock);
     if (!sam)
         for (RideLoop& r : g_ride_loop) r.noted = false;
@@ -512,6 +514,10 @@ inline void PlaySounds(BYTE* sam) {
                 else if (s.start > due && !(s.voice && hush)) Find(s.sound, Kind::Sound);
                 continue;
             }
+            if (!TimeRuns()) {
+                n.played = true, ++v.paused;
+                continue;
+            }
             if (s.voice && hush) {
                 n.played = true;
                 if (v.away < kVoiceApart) ++v.close;
@@ -554,7 +560,7 @@ inline void PlaySounds(BYTE* sam) {
         const float own = ThingAway(sam, s), away = own >= 0 ? own : v.away;
         const float reach = n.reach > 0 ? (own >= 0 ? far_reach : n.reach) : own >= 0 ? kFarHearing : kHearing;
         const bool quiet = s.voice && (Resting() || v.away < (n.id >= 0 ? kVoiceApart : kVoiceApart + kVoiceEdge)), heard = !quiet && away < (n.id >= 0 ? reach + kEdge : reach);
-        const bool want = lasts && heard;
+        const bool want = lasts && heard && (n.id >= 0 || TimeRuns());
         if (!heard) n.barred = due;
         if (!lasts && n.id < 0 && !n.played && !n.begun && s.start <= due && heard && stop > here && stop > n.barred)
             n.played = true, SyncNever(kSyncLasting, n.tried ? kWhyNotHere : n.waited ? kWhyMany : kWhyOver, due, s.start, nullptr, s.sound);

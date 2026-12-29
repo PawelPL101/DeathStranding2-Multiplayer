@@ -11,9 +11,13 @@ constexpr int kCopyMenu = 2;
 constexpr uint64_t kCopySpare = 64ull << 20, kCopyMost = 256ull << 20, kCopyRoomLeast = 128ull << 10, kCopyPiece = 1ull << 20;
 
 inline bool CopyDocuments(wchar_t* out) {
+#ifdef DS2COOP_HIDDEN
+    return HiddenDocuments(out);
+#else
     const HMODULE lib = LoadLibraryExW(L"shell32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     const auto get = lib ? reinterpret_cast<HRESULT(WINAPI*)(HWND, int, HANDLE, DWORD, LPWSTR)>(GetProcAddress(lib, "SHGetFolderPathW")) : nullptr;
     return get && get(nullptr, 5, nullptr, 0, out) == S_OK && out[0];
+#endif
 }
 inline uint64_t CopySpace(const wchar_t* folder) {
     ULARGE_INTEGER room = {};

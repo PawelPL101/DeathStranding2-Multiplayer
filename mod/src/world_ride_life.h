@@ -38,7 +38,7 @@ struct RideLife {
     volatile LONG dead = 0;
     Detour hit;
     BlowTaken taken[kRideRows] = {};
-    int put = 0, ridden = 0, spared = 0, busy = 0, shown = 0, passed = 0;
+    int put = 0, ridden = 0, spared = 0, busy = 0, shown = 0, worn = 0, passed = 0;
     double amount = 0;
 };
 inline BlowsMine g_my_blows;
@@ -88,7 +88,7 @@ inline bool RideHitHook(BYTE* part, BYTE* hit, BYTE* v, BYTE* again) {
     bool mine = false;
     __try {
         for (int k = 0; k < kRideRows && Rd<int>(v, 0x498) == kRideKind; ++k)
-            if (g_his_rides.stand[k].v == v) i = k;
+            if (g_his_rides.stand[k].v == v && !g_his_rides.stand[k].borrowed) i = k;
         if (i >= 0 && hit) {
             const BYTE* const attack = Call<const BYTE*>(kRideAttackOf, hit);
             const uint64_t who = attack ? Rd<uint64_t>(attack, 0x20) : ~0ull;
@@ -133,7 +133,6 @@ struct RideLock {
     RideLock(const RideLock&) = delete;
     RideLock& operator=(const RideLock&) = delete;
 };
-inline bool SomebodyRides(const BYTE* v) { return Rd<uint64_t>(v, 0x4B0) != ~0ull; }
 inline bool RideSettles(const BYTE* v) {
     const BYTE* const g = Global(kGameState);
     return !(g && Rd<BYTE>(g, 0x160) & 0x40) && !(Rd<float>(v, 0x93C) > 0) && !(v[0x950] & 1) && !(Rd<uint32_t>(v, 0x4E8) & 4);
@@ -143,7 +142,7 @@ inline void BlowsPlay(RideLife& l, const HisBlows& his, const RidesMine& mine, c
         const RideMine& m = mine.ride[i];
         BlowTaken& t = l.taken[i];
         if (t.number != m.row.number) t = {m.row.number, 0, 0};
-        if (!m.row.number || !RideAlive(m.v, m.weak)) continue;
+        if (!m.row.number || m.lent || m.row.of || !RideAlive(m.v, m.weak)) continue;
         for (const RideBlow& b : his.row) {
             if (b.number != m.row.number) continue;
             if (b.run != t.run) t.run = b.run, t.total = 0;
@@ -176,25 +175,35 @@ inline void BlowsPlay(RideLife& l, const HisBlows& his, const RidesMine& mine, c
 }
 inline void RideAges(RideMine* m, const RideRow& now) {
     m->row.life = now.life, m->row.whole = now.whole, m->row.battery = now.battery;
-    memcpy(m->row.wear, now.wear, sizeof(now.wear));
+    if (!m->wear.stage) memcpy(m->row.wear, now.wear, sizeof(now.wear)), m->row.wreck = now.wreck;
 }
-inline void RideShowsLife(BYTE* v, const RideRow& r) {
+constexpr float kWearSeen = 0.1f;
+inline void RideWears(BYTE* v, RideWear& w) {
     static constexpr int kWear[5] = {0xF1C, 0xF14, 0xF20, 0xF24, 0xF28};
-    bool same = fabsf(Rd<float>(v, 0x910) - r.life) < 0.01f && fabsf(Rd<float>(v, 0x91C) - r.whole) < 0.0015f && fabsf(Rd<float>(v, 0x968) - r.battery) < 0.01f;
-    for (int i = 0; i < 5; ++i) same = same && Rd<float>(v, static_cast<size_t>(kWear[i])) == r.wear[i];
-    if (same) return;
-    const RideLock lock(v);
-    if (!lock.held) return void(++g_ride_life.busy);
-    PutAt<float>(v, 0x910, r.life), PutAt<float>(v, 0x91C, r.whole), PutAt<float>(v, 0x968, r.battery);
-    for (int i = 0; i < 5; ++i) PutAt<float>(v, static_cast<size_t>(kWear[i]), r.wear[i]);
-    v[0xF38] |= 2;
-    ++g_ride_life.shown;
+    if (w.stage == 1) v[0xF38] |= 8, w.stage = 2;
+    else if (w.stage == 2 && !(v[0xF38] & 8)) {
+        for (int i = 0; i < 5; ++i) PutAt<float>(v, static_cast<size_t>(kWear[i]), w.to[i]);
+        v[0xF38] |= w.wreck ? 3 : 1, w.stage = 0, ++g_ride_life.worn;
+    }
 }
-inline void RideLivesAs(const RidesHis& h) {
+inline void RideWearsAs(RideWear& w, const RideRow& r) {
+    bool other = w.wreck != r.wreck;
+    for (int i = 0; i < 5; ++i) other = other || fabsf(w.to[i] - r.wear[i]) >= kWearSeen;
+    if (other) memcpy(w.to, r.wear, sizeof(w.to)), w.wreck = r.wreck, w.stage = 1;
+}
+inline bool RideTakesLife(BYTE* v, const RideRow& r) {
+    if (fabsf(Rd<float>(v, 0x910) - r.life) < 0.01f && fabsf(Rd<float>(v, 0x91C) - r.whole) < 0.0015f && fabsf(Rd<float>(v, 0x968) - r.battery) < 0.01f) return true;
+    const RideLock lock(v);
+    if (!lock.held) return ++g_ride_life.busy, false;
+    PutAt<float>(v, 0x910, r.life), PutAt<float>(v, 0x91C, r.whole), PutAt<float>(v, 0x968, r.battery);
+    return ++g_ride_life.shown, true;
+}
+inline void RideShowsLife(BYTE* v, const RideRow& r, RideWear& w) { RideTakesLife(v, r), RideWearsAs(w, r), RideWears(v, w); }
+inline void RideLivesAs(RidesHis& h) {
     for (int i = 0; i < kRideRows; ++i) {
-        const RideStand& s = h.stand[i];
+        RideStand& s = h.stand[i];
         const RideRow& r = h.row[i];
-        if (s.state == kRideStands && r.number == s.number && r.serial == s.serial && r.how == kRideParked && RideAlive(s.v, s.weak)) RideShowsLife(s.v, r);
+        if (s.state == kRideStands && !s.borrowed && r.number == s.number && r.serial == s.serial && r.how == kRideParked && RideAlive(s.v, s.weak)) RideShowsLife(s.v, r, s.wear);
     }
 }
 
@@ -232,8 +241,8 @@ inline void LogRideLife() {
     const RideLife& l = g_ride_life;
     const BlowsMine& b = g_my_blows;
     if (!g_log_now || !g_two_pcs) return;
-    g_log_now("  hits: %s | mine on his: told %ld, too soon after the last %ld, without effect %ld, by others and not counted here %ld | his on mine: put in %d times, %.0f in all, not with somebody in it %d, not the last of its life %d, a moment later %d, waited while the game took nothing %d, refused %ld | shown anew %d times",
-              !l.on ? "OFF (the game's code differs)" : l.dead ? "OFF AFTER A FAULT" : "on", b.hits, b.again, b.nothing, b.others, l.put, l.amount, l.ridden, l.spared, l.busy, l.passed, g_his_blows.refused, l.shown);
+    g_log_now("  hits: %s | mine on his: told %ld, too soon after the last %ld, without effect %ld, by others and not counted here %ld | his on mine: put in %d times, %.0f in all, not with somebody in it %d, not the last of its life %d, a moment later %d, waited while the game took nothing %d, refused %ld | life or battery put on %d times, dirt and rust %d times",
+              !l.on ? "OFF (the game's code differs)" : l.dead ? "OFF AFTER A FAULT" : "on", b.hits, b.again, b.nothing, b.others, l.put, l.amount, l.ridden, l.spared, l.busy, l.passed, g_his_blows.refused, l.shown, l.worn);
 }
 
 }

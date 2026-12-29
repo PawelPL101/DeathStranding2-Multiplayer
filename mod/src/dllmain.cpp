@@ -2,11 +2,18 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include "known_game.h"
+#ifdef DS2COOP_HIDDEN
+#include "../hidden/hidden.h"
+#define GetModuleFileNameW ds2coop::HiddenFileName
+#endif
 
 #include "winhttp_exports.inc"
 
 #ifdef DS2COOP_ECHO_TEST
 #include "echo_test.h"
+#ifdef DS2COOP_HIDDEN
+#include "../hidden/hidden_mod.h"
+#endif
 #endif
 
 namespace {
@@ -188,6 +195,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, [[maybe_unused]] LPVOID ends
 #endif
     if (reason == DLL_PROCESS_ATTACH) {
         g_self = module;
+#ifdef DS2COOP_HIDDEN
+        if (!ds2coop::HiddenStart()) return TRUE;
+        ds2coop::HiddenGives({&ds2coop::HiddenChoose, &ds2coop::HiddenTell, &ds2coop::HiddenCommand});
+#endif
         if (HostIsDs2()) {
 #ifdef DS2COOP_ECHO_TEST
             const ExeInfo e = ReadExeInfo();

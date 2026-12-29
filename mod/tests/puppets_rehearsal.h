@@ -199,6 +199,24 @@ static void PuppetsRehearsal(BYTE* img) {
     Check(other && g_pus.hits == 6 && gu.no_hit > 0, "together: the next tranquilizer the game knows is taken; if it knows none, nothing is done");
     memcpy(row[1] + 0x20, &numbers[1], 2), memcpy(row[2] + 0x20, &numbers[2], 2);
 
+    start(), cam_x = 1045, sees = true;
+    const int h_rests = PuAdd(host, 20, 1060, 3, 5001), h_walks = PuAdd(host, 21, 1070, 3, 5002), h_near = PuAdd(host, 22, 1090, 3, 5003), h_away = PuAdd(host, 23, 3000, 3, 5004), h_mule = PuAdd(host, 24, 1080, 5, 5005),
+              h_gone = PuAdd(host, 25, 3200, 3, 5006), h_scene = PuAdd(host, 26, 1085, 3, 5007);
+    const int g_rests = PuAdd(guest, 20, 4000, 3, 6001), g_walks = PuAdd(guest, 21, 4100, 3, 6002), g_near = PuAdd(guest, 22, 1150, 3, 6003), g_away = PuAdd(guest, 23, 4200, 3, 6004), g_mule = PuAdd(guest, 24, 4300, 5, 6005),
+              g_gone = PuAdd(guest, 25, 4400, 3, 6006), g_scene = PuAdd(guest, 26, 4500, 3, 6007);
+    for (int i : {g_rests, g_gone, g_scene}) Put(guest.body[i], 0x98, 1ull << 9);
+    guest.low[g_scene][0x68] = 4;
+    run(8);
+    Check(gu.same == 6 && gu.alone == 1 && hu.told == 7, "porters: they are found again on the other PC however far they are; a MULE so far off is not told");
+    Check(fabs(x_of(guest, g_rests) - 1060) < 0.3 && fabs(x_of(guest, g_gone) - 3200) < 0.3 && gu.porters_moved == 2, "porters: one the game has put aside is laid where the other PC has him, once, near me or not");
+    Check(fabs(x_of(guest, g_walks) - 1070) < 0.3 && gu.placed == 1, "porters: one who walks far from me comes to where the other PC has him, also where I look");
+    Check(x_of(guest, g_near) == 1150 && x_of(guest, g_away) == 4200 && x_of(guest, g_mule) == 4300 && x_of(guest, g_scene) == 4500, "porters: nobody jumps before my eyes, and who is awake far from both, no porter, or in a scene is left alone");
+    Check(x_of(host, h_rests) == 1060 && x_of(host, h_walks) == 1070 && x_of(host, h_near) == 1090 && x_of(host, h_away) == 3000 && x_of(host, h_mule) == 1080 && x_of(host, h_gone) == 3200 && x_of(host, h_scene) == 1085, "porters: and none of the host's is touched");
+    Put(guest.body[g_rests], 0x98, 0);
+    const int before_wakes = g_pus.moved;
+    run(5);
+    Check(g_pus.moved == before_wakes, "porters: once he is there and awake he is not placed again");
+
     start();
     const int hd = PuAdd(host, 1, 900, 5, 1), ha = PuAdd(host, 2, 900, 5, 2), hk = PuAdd(host, 3, 900, 5, 3), hb = PuAdd(host, 4, 900, 4, 4), gd = PuAdd(guest, 1, 800, 5, 1), gd2 = PuAdd(guest, 1, 810, 5, 2),
               ga = PuAdd(guest, 5, 820, 5, 3), gk = PuAdd(guest, 3, 830, 3, 4), gb = PuAdd(guest, 4, 840, 4, 5);

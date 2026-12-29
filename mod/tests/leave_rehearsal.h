@@ -211,17 +211,14 @@ static void LeaveRehearsal(BYTE* img) {
     g_his_rides.stand[0].state = kNoRide, g_rides.saved.written = ride_hook;
     Check(ride_first && ride_then && ride_kept_out && ride_no_save, "disconnect: his vehicles go before the save is asked for, and where one could get into it nothing is saved");
     const bool seat_on = g_seats.on;
-    const SeatStage seat_was = g_seats.stage;
-    LsFresh(), LsOpens(), LsPress(), g_seats.on = true, g_seats.stage = kSeatInside, step(3), g_seats.stage = kSeatLands, step(3);
+    static BYTE seat_truck[0x20];
+    LsFresh(), LsOpens(), LsPress(), g_seats.on = true, g_seats.truck = seat_truck, step(6);
     const bool out_first = !g_ls_queued && !SaveWaits() && g_leave.phase == LeavePhase::Clear;
-    g_seats.stage = kSeatOutside, step(2);
+    g_seats.truck = nullptr, step(2);
     const bool out_then = g_ls_queued == 1;
-    LsFresh(), LsOpens(), LsPress(), g_seats.stage = kSeatInside, step(2), LsSeconds(kClearLimit + 1), step(2);
+    LsFresh(), LsOpens(), LsPress(), g_seats.truck = seat_truck, step(2), LsSeconds(kClearLimit + 1), step(2);
     const bool out_no_save = !g_ls_queued && !g_ls_yes && g_ls_no == 1;
-    LsFresh(), LsOpens(), LsPress(), g_seats.stage = kSeatOutside, g_seats.hangs = 1, step(2), LsSeconds(kClearLimit + 1), step(2);
-    const bool hangs_no_save = !g_ls_queued && !g_ls_yes && g_ls_no == 1;
-    g_seats.on = seat_on, g_seats.stage = seat_was, g_seats.hangs = 0;
-    Check(hangs_no_save, "disconnect: let go, but not on the ground yet: nothing is saved");
+    g_seats.on = seat_on, g_seats.truck = nullptr;
     Check(out_first && out_then && out_no_save, "disconnect: my Sam gets out of his truck before the save is asked for, and nothing is saved while he sits in it");
 
     LsFresh(), Put(g_ls_gs, 0x160, 0x40000004ull | 1ull << 57 | 1ull << 58 | 1ull << 60 | 8), LsOpens(), LsPress(), step(2);

@@ -5,6 +5,7 @@ namespace ds2coop {
 constexpr uint32_t kPlacePerson = 0x1AF2DF0, kHitPerson = 0x18B2A00;
 constexpr uint32_t kTypeGroundMover = 0x4482750, kTypeBanditDamage = 0x44582C0;
 constexpr uint16_t kSleepHits[] = {49, 54, 122};
+constexpr double kPorterAway = 120;
 constexpr double kPuppetNear = 60, kPuppetApart = 25, kPuppetMost = 400, kPuppetReach = 250, kPuppetUnseen = 50;
 constexpr double kOwnClear = 80, kOwnBack = 60, kOwnReach = 100, kOwnNearer = 15;
 constexpr double kOwnKeeps = 10, kOwnWakes = 2, kOwnWaits = 20, kOwnSame = 5;
@@ -54,6 +55,7 @@ struct Puppets {
     bool on = false;
     int told = 0, told_down = 0;
     int same = 0, twice = 0, alone = 0, other_kind = 0, asleep = 0, bound = 0, not_walking = 0, apart = 0, in_sight = 0, too_far = 0, only_here_down = 0;
+    int porters_moved = 0;
     int placed = 0, hit = 0, fell = 0, would_not_fall = 0, no_hit = 0, most_same = 0;
     float farthest = 0, farthest_ever = 0;
 };
@@ -296,7 +298,17 @@ inline void FollowPuppets(Puppets& p, const People& people, const PuppetIn& in) 
         if (f.hits > 0 && f.hits < 9 && life == kPuppetDown) f.hits = 9, ++p.fell;
         p.only_here_down += told.life == kPuppetUp && life != kPuppetUp;
         if (Rd<int>(low, 0x2D8) != 1 || told.life == kPuppetTaken) { f.apart_since = f.down_since = 0; continue; }
-        if (Rd<uint64_t>(body, 0x98) >> 9 & 1) { ++p.asleep, f.apart_since = f.down_since = 0; continue; }
+        const bool aside = Rd<uint64_t>(body, 0x98) >> 9 & 1;
+        if (aside && here.kind >> 8 == kPorterType + 1) {
+            ++p.asleep, f.down_since = 0;
+            if (told.life != kPuppetUp || !(apart >= kPuppetApart) || Rd<uint32_t>(low, 0x68) & 0x14) { f.apart_since = 0; continue; }
+            if (!f.apart_since) f.apart_since = in.now;
+            if (in.now - f.apart_since < g_echo.freq || !room) continue;
+            --room, ++p.porters_moved, f.apart_since = 0;
+            PlacePuppet(body, low, told.at);
+            continue;
+        }
+        if (aside) { ++p.asleep, f.apart_since = f.down_since = 0; continue; }
         if (Rd<uint32_t>(low, 0x68) & 0x14) { ++p.bound, f.apart_since = f.down_since = 0; continue; }
         if (!mover || !mover[0x68]) { ++p.not_walking, f.apart_since = f.down_since = 0; continue; }
         if (told.life != kPuppetUp) {
@@ -312,8 +324,11 @@ inline void FollowPuppets(Puppets& p, const People& people, const PuppetIn& in) 
         ++p.apart;
         if (!f.apart_since) f.apart_since = in.now;
         if (in.now - f.apart_since < g_echo.freq * 3) continue;
-        if (!(apart <= kPuppetMost) || !(me2 <= kPuppetReach * kPuppetReach)) { ++p.too_far; continue; }
-        if (!Unseen(in, at) || !Unseen(in, to)) { ++p.in_sight; continue; }
+        double here2 = 0;
+        for (int k = 0; k < 3; ++k) here2 += (at[k] - in.me[k]) * (at[k] - in.me[k]);
+        const bool porter = here.kind >> 8 == kPorterType + 1, comes = porter && here2 > kPorterAway * kPorterAway;
+        if ((!porter && !(apart <= kPuppetMost)) || !(me2 <= kPuppetReach * kPuppetReach)) { ++p.too_far; continue; }
+        if (!comes && (!Unseen(in, at) || !Unseen(in, to))) { ++p.in_sight; continue; }
         if (f.placed && in.now - f.placed_at < g_echo.freq * (10ll << (f.placed < 5 ? f.placed - 1 : 4))) continue;
         if (!room) continue;
         --room, ++f.placed, ++p.placed, f.placed_at = in.now, f.apart_since = 0;
@@ -433,10 +448,10 @@ inline void LogPuppets() {
     const Puppets& p = g_puppets;
     if (!g_log_now) return;
     g_log_now("people kept together%s%s: %s decides for them%s | told %d, of them not up %d | the same on both %d (most %d), only there %d, twice %d, of another kind %d, refused %ld | farthest apart %.0f m (ever %.0f) | "
-              "far apart %d: in my sight %d, too far %d; placed so far %d | hit so far %d, went down %d, would not %d, no such hit %d, down only here %d | left alone: put aside by the game %d, in a scene %d, not on foot %d",
+              "far apart %d: in my sight %d, too far %d; placed so far %d | hit so far %d, went down %d, would not %d, no such hit %d, down only here %d | left alone: put aside by the game %d, in a scene %d, not on foot %d | porters put where the other PC has them while the game rests them %d",
               p.on ? "" : " (OFF: the game's code differs)", p.dead ? " (OFF AFTER A FAULT)" : "", OwnsPeople() ? "this PC" : "the other PC", g_guest_elsewhere ? " (the host is elsewhere)" : "", p.told, p.told_down,
               p.same, p.most_same, p.alone, p.twice, p.other_kind, p.refused, p.farthest, p.farthest_ever, p.apart, p.in_sight, p.too_far, p.placed, p.hit, p.fell, p.would_not_fall, p.no_hit, p.only_here_down,
-              p.asleep, p.bound, p.not_walking);
+              p.asleep, p.bound, p.not_walking, p.porters_moved);
     if (g_two_pcs)
         g_log_now("people, one owner each: the guest owns %d now (most %d) | given to him %d times, %d of them asleep at the host; taken back %d; should change but cannot yet %d (busy here %d, there %d, not in the same place or state %d; bits of the last %X) | lay there when last heard of %d, laid down here later %d", p.given, p.given_most, p.gave, p.gave_asleep,
                   p.took, p.waited, p.busy_here, p.busy_there, p.not_agreed, p.busy_bits, p.kept_fell, p.fell_later);

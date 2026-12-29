@@ -12,7 +12,7 @@
 namespace ds2coop {
 
 #ifndef DS2COOP_RELEASE
-#define DS2COOP_ECHO_BUILD "echo-test-60"
+#define DS2COOP_ECHO_BUILD "echo-test-62"
 #endif
 constexpr char kEchoBuild[] = DS2COOP_ECHO_BUILD;
 constexpr char kBuiltAt[] = __DATE__ " " __TIME__;
@@ -143,6 +143,7 @@ template <class F> void LogPair(F log);
 inline bool g_want_apart = false;
 inline bool g_apart = false;
 inline bool g_two_pcs = false;
+inline bool g_stays = false;
 inline bool g_arriving = false;
 inline PoseRecord* g_my_ring = g_echo.ring;
 inline volatile LONG64* g_my_poses = &g_echo.ring_count;
@@ -296,9 +297,17 @@ void RidesTidy();
 void PrepareRideLife(NearPage& page);
 void OpenRideLife();
 void LogRideLife();
+void PrepareRideDirt();
+void LogRideDirt();
+void PrepareRideLead(NearPage& page);
+void OpenRideLead();
+void LogRideLead();
 void PrepareSeats(NearPage& page);
 void OpenSeats();
 void LogSeats();
+void PrepareRideNear(NearPage& page);
+void OpenRideNear();
+void LogRideNear();
 void SeatTidy();
 void SeatSits(void* model);
 void LogNames();
@@ -683,7 +692,9 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
     PrepareShipPlace(e.page);
     PrepareRides(e.page);
     PrepareRideLife(e.page);
-    PrepareSeats(e.page);
+    PrepareRideDirt();
+    PrepareRideLead(e.page);
+    PrepareSeats(e.page), PrepareRideNear(e.page);
     PrepareGuard(e.page);
     PrepareMaterials(e.page);
     PrepareCargoGate(e.page);
@@ -729,7 +740,9 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
         OpenFound();
         OpenSame();
         OpenTitleLook();
+#ifndef DS2COOP_HIDDEN
         OpenIntro(g_want_apart);
+#endif
         if (g_want_apart) OpenMultiplayer(), OpenLeave();
         if (g_want_apart) OpenScreen();
         if (g_want_apart) OpenLanPage();
@@ -743,7 +756,11 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
         OpenRope();
         OpenRides();
         OpenRideLife();
-        OpenSeats();
+        OpenRideLead();
+        OpenSeats(), OpenRideNear();
+#ifdef DS2COOP_HIDDEN
+        HiddenFrames();
+#endif
         e.error = "none";
         return e.installed = true;
     }
@@ -906,7 +923,9 @@ inline void EchoLogLoop(LogFn log) {
         LogRope();
         LogRides();
         LogRideLife();
-        LogSeats();
+        LogRideDirt();
+        LogRideLead();
+        LogSeats(), LogRideNear();
         char first[128] = "";
         if (g_ids.where)
             _snprintf_s(first, sizeof(first), _TRUNCATE, ", first in %s at +0x%lX: %s %llX", static_cast<const char*>(g_ids.where), g_ids.where_at, g_ids.where_object ? "an object of the game whose type is at" : "into the game at", g_ids.where_points);

@@ -9,9 +9,6 @@ constexpr FeedLook kFeedCame = {5, 3};
 constexpr FeedLook kFeedGone = {2, 6};
 constexpr int kNameRoom = 64;
 constexpr char kHasConnected[] = "%s has connected";
-constexpr char kConnecting[] = "%s is connecting";
-constexpr char kSomebody[] = "A player";
-constexpr double kNameFor = 3;
 constexpr char kHasDisconnected[] = "%s has disconnected";
 
 struct PlayerName {
@@ -127,16 +124,14 @@ inline void NamesStep(Names& n, const NamesIn& in) {
     const PlayerName& he = n.his[0];
     const bool named = he.state == 2;
     if (!in.open) {
-        if ((n.said || n.coming) && say(kHasDisconnected, n.who, kFeedGone)) n.said = n.coming = false, Event("names: said that the other one has disconnected");
+        n.coming = false;
+        if (n.said && say(kHasDisconnected, n.who, kFeedGone)) n.said = false, Event("names: said that the other one has disconnected");
     } else if (!n.said && named && he.in) {
         memcpy(n.who, he.text, sizeof(n.who));
         if (say(kHasConnected, n.who, kFeedCame)) n.said = true, n.coming = false, Event("names: said that the other one has connected");
-    } else if (!n.said && !n.coming && (named || static_cast<double>(in.now - n.opened) > kNameFor * static_cast<double>(g_echo.freq))) {
-        if (named) memcpy(n.who, he.text, sizeof(n.who));
-        else strcpy_s(n.who, kSomebody);
-        if (say(kConnecting, n.who, kFeedCame)) n.coming = true, Event("names: said that %s is connecting", named ? "the other one" : "somebody (his name is not known yet)");
+    } else if (!n.said && !n.coming) {
+        n.coming = true, Event("names: the other one is still connecting; nothing is said until he is in");
     }
-    if (named && n.coming) memcpy(n.who, he.text, sizeof(n.who));
 }
 inline bool StillJoining();
 inline void NamesStep(bool world) {

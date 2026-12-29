@@ -11,6 +11,7 @@ inline bool RidesHold(RidesHis& h, int piece, LONG64 now) {
         const RideRow& r = h.row[i];
         RideStand& s = h.stand[i];
         if (!r.number || r.piece != piece || r.how == kRideAway) continue;
+        if (r.of && !h.out[i]) return false;
         if (r.how == kRideParked && s.state == kRideStands && s.number == r.number && s.serial == r.serial) return false;
         s.asked = true;
         if (!s.hold) s.hold = now, ++h.held;

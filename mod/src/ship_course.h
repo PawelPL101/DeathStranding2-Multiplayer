@@ -7,13 +7,13 @@ constexpr char kAsked[] = "%s wants to set a course for the DHV Magellan. Hold t
 constexpr char kAskedWindow[] = "%s wants to set a course for the DHV Magellan.";
 constexpr char kWaiting[] = "Waiting for %s to agree to the course.";
 constexpr char kNo[] = "%s did not agree to the course.";
+constexpr char kNotThere[] = "%s hasn't unlocked Australia yet, so you can't travel there together.";
 constexpr char kNotNow[] = "%s cannot answer right now.";
 }
 
 constexpr uint32_t kCourseYes = 0x14C1E90, kCourseNo = 0x14C1F80, kCoursePage = 0x14C24B0;
 constexpr uint32_t kCourseMenu = 0x14C1440;
 constexpr uint32_t kTipShows = 0x1692530, kTipRest = 0x1692536;
-constexpr uint32_t kMenuIsOpen = 0x149FE50;
 constexpr uint32_t kSameButton = 0xE86180;
 constexpr uint32_t kCourseCan = 0xBBDC60, kCourseCanVtable = 0x3202BD8;
 constexpr uint32_t kCourseCanDone = 0xBBA650;
@@ -48,15 +48,15 @@ inline BYTE* CoursePageOfAll() {
     return ui ? Rd<BYTE*>(ui, 0x19B8) : nullptr;
 }
 inline void CoursePressed(LONG what) { InterlockedCompareExchange(&g_course_pressed, what, 0), Call<void>(kAskClose); }
-inline bool CourseOpenWindow(const char* words) {
+inline bool CourseOpenWindow(const char* words, bool only_ok = false) {
     static const void* const table[7] = {
         reinterpret_cast<const void*>(+[](CourseWindow*, int) {}), reinterpret_cast<const void*>(+[](CourseWindow*) { CoursePressed(1); }), reinterpret_cast<const void*>(+[](CourseWindow*) { CoursePressed(2); }),
         reinterpret_cast<const void*>(+[](CourseWindow*) { CoursePressed(2); }), reinterpret_cast<const void*>(+[](CourseWindow* w) { return w->one; }), reinterpret_cast<const void*>(+[](CourseWindow* w) { return w->single; }),
         reinterpret_cast<const void*>(+[](CourseWindow* w) { return w->last; })};
     BYTE* const page = CoursePageOfAll();
     if (!page) return false;
-    g_course_window.table = table, InterlockedExchange(&g_course_pressed, 0);
-    Call<void>(kAskWindow, Rd<BYTE*>(Global(kUiHolder), 0), static_cast<BYTE>(!g_course_hands.ready || g_course_hands.dead), static_cast<BYTE>(0), &g_course_window, kAskText, static_cast<BYTE>(0));
+    g_course_window.table = table, g_course_window.single = only_ok, InterlockedExchange(&g_course_pressed, 0);
+    Call<void>(kAskWindow, Rd<BYTE*>(Global(kUiHolder), 0), static_cast<BYTE>(!only_ok && (!g_course_hands.ready || g_course_hands.dead)), static_cast<BYTE>(only_ok), &g_course_window, kAskText, static_cast<BYTE>(only_ok));
     BYTE* text = g_echo.base + kNoText;
     Call<void>(kSetText, &text, words, static_cast<int>(strlen(words)));
     Call<void>(kTextGiven, page + 0xB8, &text), Call<void>(kFreeText, &text);
@@ -75,6 +75,18 @@ inline bool CourseQuestionOpen() {
     return box && Rd<const void*>(box, 0x48);
 }
 enum class CourseAsk { Line, Called, Open };
+struct CourseTell { char words[256] = {}; LONG64 since = 0, free = 0; int shown = 0, lines = 0; };
+inline CourseTell g_course_tell;
+inline void CourseTellStep(CourseTell& t, LONG64 now) {
+    if (!t.words[0]) return;
+    if (CourseQuestionOpen()) return void(t.free = 0);
+    if (!t.free) t.free = now;
+    if (now - t.free < g_echo.freq * 3 / 10) return;
+    if (CourseOpenWindow(t.words, true)) ++t.shown, Event("course: a box with OK for me");
+    else if (ShowInFeed(t.words)) ++t.lines;
+    else if (now - t.since < 20 * g_echo.freq) return;
+    t.words[0] = 0;
+}
 struct CourseWays {
     bool (*same)() = [] { return ShipSame(); };
     bool (*point)(BYTE*, uint16_t*) = [](BYTE* p, uint16_t* r) { return ShipPoint(p, r); };
@@ -278,6 +290,11 @@ inline void MyCourseStep(Course& c, const CourseIn& in, bool there) {
         if (c.mine != CourseMine::None || c.his >= CourseHis::Agreed || (c.his != CourseHis::None && !in.host) || (he.ask && he.ask != c.question && !in.host))
             return CourseOff(c, me, &c.not_now, course_words::kNotNow, "his own course comes first");
         if (!c.ways.point_of(c.to)) return CourseOff(c, me, &c.not_now, nullptr, "that place is not known here");
+        if (Rd<uint16_t>(c.ways.point_of(c.to), 0x48) == 200 && in.region != 200 && !HeHasRegion200()) {
+            if (!CourseWords(g_course_tell.words, course_words::kNotThere)) strcpy_s(g_course_tell.words, "The other player hasn't unlocked Australia yet, so you can't travel there together.");
+            g_course_tell.since = in.now, g_course_tell.free = 0;
+            return CourseOff(c, me, &c.not_now, nullptr, "that region is not open to him yet");
+        }
         if (!c.ways.same()) return CourseOff(c, me, &c.not_now, nullptr, "the two ships are not at one place yet");
         if (!c.ways.may_ask(&why) && why != kShipListBusy) return CourseOff(c, me, &c.not_now, nullptr, why);
         if (c.his != CourseHis::None) CourseAnswer(c, me, 3, "both asked: the host's stands");
@@ -373,6 +390,7 @@ inline void HisCourseStep(Course& c, const CourseIn& in, bool there) {
         c.his = CourseHis::Waits, c.no_window = c.key_waits = c.by_line = false;
         Event("course: he asks for course %u", ask);
         if (c.mine != CourseMine::None) return CourseAnswer(c, me, 3, in.host ? "both asked: the host's stands" : "my own flight is on");
+        if (const BYTE* const to = c.ways.point_of(c.his_to); to && Rd<uint16_t>(to, 0x48) == 200 && in.region != 200 && !g_region200) return CourseAnswer(c, me, 3, "that region is not open to me yet");
         if (!c.ways.same()) return CourseAnswer(c, me, 3, "the two ships are not at one place");
         if (!CourseMayGo(c, in, c.his_to, &why) && why != kShipListBusy) return CourseAnswer(c, me, 3, why);
     }
@@ -541,7 +559,7 @@ inline void CourseBroken(Course& c, ShipOne& me, bool line, LONG64 now) {
 inline void CourseStep(bool world) {
     Course& c = g_course;
     if (!g_course_hooks.on) return;
-    Guarded(&c.dead, "the course of the ship", [&] { CourseStep(c, CourseInNow(world)); });
+    Guarded(&c.dead, "the course of the ship", [&] { CourseStep(c, CourseInNow(world)), CourseTellStep(g_course_tell, Now()); });
     if (c.dead) g_place.agreed = false, CourseBroken(c, g_ship_one.mine[0], CourseLine(), Now());
 }
 

@@ -78,7 +78,7 @@ static void RideLifeRehearsal(BYTE* img) {
     Check(LfLife(t) == 47 && LfLife(v) == 47, "vehicle hits: after the line was made anew nothing is taken off twice");
     const int made = g_vh_world[1].made;
     PutAt(t, 0x968, 123.0f), PutAt(t, 0xF20, 0.375f), PutAt(t, 0x91C, 0.5f), v[0xF38] = 0, VhRun(p, 90);
-    Check(Rd<float>(v, 0x968) == 123 && Rd<float>(v, 0xF20) == 0.375f && Rd<float>(v, 0x91C) == 0.5f && (v[0xF38] & 2) && g_vh_world[1].made == made, "vehicle hits: battery and wear are told too, and the same one goes on standing");
+    Check(Rd<float>(v, 0x968) == 123 && Rd<float>(v, 0xF20) == 0.375f && Rd<float>(v, 0x91C) == 0.5f && !(v[0xF38] & 6) && g_vh_world[1].made == made, "vehicle hits: battery and wear are told too, and the same one goes on standing");
     PutAt(t, 0x910, 100.0f), VhRun(p, 90);
     const bool mended = LfLife(v) == 100;
     PutAt(v, 0x910, 3.0f), PutAt(v, 0x968, 1.0f), VhRun(p, 2);

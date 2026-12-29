@@ -3,20 +3,19 @@
 
 namespace ds2coop {
 
+constexpr uint32_t kShipGoes = 0xBB3290;
 constexpr uint32_t kShipStep = 0xBB53B0;
 constexpr uint32_t kShipNear = 0xBB67B0;
 constexpr uint32_t kShipFar = 0xBB65F0;
 constexpr uint32_t kGetFloatFact = 0x1DB3E0;
-constexpr uint32_t kKeyTable = 0x6281F68;
 constexpr char kLandUnder[] = "The DHV Magellan cannot land while someone is under it.";
 constexpr double kLandHull = 45;
-constexpr double kLandAsk = 120;
+constexpr double kLandAsk = 80;
 constexpr double kLandDeck = 2;
 constexpr double kLandHold = 0.75, kLandRests = 0.3;
 constexpr double kLandJump = 3;
 constexpr double kFarGuess = 300;
 constexpr int kLandDeaf = 5, kLandLatch = 15, kLandAsked = 10, kRiseSlow = 60, kLandYoung = 60, kLandSettles = 3;
-constexpr struct { char name; BYTE scan; } kLandKeys[] = {{'L', 0x26}, {'K', 0x25}, {'O', 0x18}, {'U', 0x16}, {'J', 0x24}, {'N', 0x31}};
 
 enum class LandSays : LONG { Game, No, Yes };
 struct LandMan {
@@ -36,6 +35,7 @@ struct LandIn {
     double place[3];
 };
 struct LandMetres { float far_, far_after, near_after, near_, area; bool known; };
+inline void LandDrop(BYTE* ship) { Call<void>(kShipGoes, ship, static_cast<BYTE>(0)); }
 struct ShipLand {
     Detour step, near_, far_;
     bool on = false;
@@ -61,12 +61,11 @@ struct ShipLand {
     bool wanted = false, under_told = false;
     LONG64 under_said = 0;
     int under_lines = 0;
-    int key = -1;
-    LONG64 key_at = 0;
-    ULONG key_used = 0, pad_used = 0;
-    bool keys_read = false;
-    bool (*ready)(char) = &LandButtonReady;
+    double ask = kLandAsk;
+    bool (*ready)() = &LandButtonReady;
     bool (*warn)(const char*) = &ShowWarning;
+    void (*drop)(BYTE*) = &LandDrop;
+    int dropped = 0;
     int lines = 0, presses = 0, orders = 0, by_guest = 0, by_boarding = 0, too_soon = 0, landed = 0, rose = 0, refused = 0;
 };
 inline ShipLand g_land;
@@ -146,26 +145,10 @@ inline bool LandFar(const ShipLand& s, const LandMan& p, bool been_near) {
     return s.metres.known ? d > s.metres.far_ || (been_near && d > s.metres.far_after) : d > kFarGuess;
 }
 
-inline void ReadLandKeys(ShipLand& s) {
-    s.key = -1, s.key_used = s.pad_used = 0, s.keys_read = false;
-    const BYTE* const own = Global(kKeyTable);
-    if (!own) return;
-    const auto each = [&](const BYTE* set, auto f) {
-        const int n = Rd<int>(set, 8);
-        const BYTE* const list = Rd<const BYTE*>(set, 0x10);
-        if (n <= 0 || n > 1000 || !list) return false;
-        for (int i = 0; i < n; ++i) for (int k = 0; k < 2; ++k) f(Rd<int>(list + i * 0x58 + k * 0x18, 4), Rd<int>(list + i * 0x58 + k * 0x18, 0x14));
-        return true;
-    };
-    each(own + 0x100, [&](int device, int raw) { if (device == 3 && raw >= 109 && raw <= 130) s.pad_used |= 1ul << (raw - 109); });
-    for (int set = 0; set < 9; ++set) {
-        const bool there = each(own + 0x418 + set * 0x58, [&](int device, int raw) {
-            for (size_t k = 0; k < ARRAYSIZE(kLandKeys); ++k) if (device == 2 && raw == kLandKeys[k].scan) s.key_used |= 1ul << k;
-        });
-        if (set == 0) s.keys_read = there;
-    }
-    for (int bare = 0; bare < 2; ++bare)
-        for (int k = 0; s.keys_read && k < static_cast<int>(ARRAYSIZE(kLandKeys)) && s.key < 0; ++k) if (!(s.key_used & 1ul << k) && (bare || !LandKeyBare(k))) s.key = k;
+inline bool LandKeyHeld() {
+    BYTE* const sam = static_cast<BYTE*>(g_echo.sam_entity);
+    const BYTE* const b = sam ? static_cast<const BYTE*>(FindComponent(sam, kTypeController)) : nullptr;
+    return b && (Rd<uint32_t>(b, 0x274 + (kGetOnSlot >> 5) * 4) >> (kGetOnSlot & 31) & 1);
 }
 
 inline void LandNothing(ShipLand& s) { s.say_near = s.say_far = 0, s.hold = 0; }
@@ -175,11 +158,11 @@ inline void LandOrder(ShipLand& s, ShipOne& mine, const char* who) {
 }
 inline void LandPrompt(ShipLand& s, const LandIn& in, bool may) {
     const double d = in.me.there ? LandFlat(s, in.me) : 1e9;
-    const double reach = kLandAsk;
+    const double reach = s.ask;
     if (s.state != 3 || d > reach * 1.2) s.shown = false;
-    s.offers = may && s.key >= 0 && d < reach;
+    s.offers = may && d < reach;
     if (!s.offers) return void((s.held_since = 0, s.armed = false));
-    if (!s.ready(kLandKeys[s.key].name)) s.shown = false;
+    if (!s.ready()) s.shown = false;
     else if (!s.shown && !LandUnder(s, in.me)) s.shown = true, ++s.lines;
     if (!s.shown) return void((s.held_since = 0, s.armed = false));
     if (!in.key) return void((s.armed = true, s.fired = false, s.held_since = 0));
@@ -188,12 +171,12 @@ inline void LandPrompt(ShipLand& s, const LandIn& in, bool may) {
     s.fired = in.now - s.held_since >= g_echo.freq * kLandHold;
     if (s.fired) s.fired_at = in.now;
 }
-struct LandLook { bool on; char key; int scan; float ring; };
+struct LandLook { bool on; float ring; };
 inline LandLook LandLookNow(const ShipLand& s, LONG64 now) {
     const bool rests = s.fired_at && now - s.fired_at < g_echo.freq * kLandRests;
-    if (s.key < 0 || !(rests || (s.offers && s.shown))) return {};
+    if (!rests && !(s.offers && s.shown)) return {};
     const double held = s.held_since ? static_cast<double>(now - s.held_since) / (g_echo.freq * kLandHold) : 0;
-    return {true, kLandKeys[s.key].name, kLandKeys[s.key].scan, rests || held > 1 ? 1.0f : static_cast<float>(held)};
+    return {true, rests || held > 1 ? 1.0f : static_cast<float>(held)};
 }
 inline void LandTellUnder(ShipLand& s, const LandIn& in, bool asked, bool someone) {
     const bool lands = (s.state == 3 && asked) || s.state == 4;
@@ -317,6 +300,11 @@ inline void LandStep(ShipLand& s, const LandIn& in, ShipOne& mine, const ShipOne
         if (!in.same || his.down == 0 || his.down == 5) s.wanted = false;
         LandTellUnder(s, in, s.asked || s.wanted, someone);
     }
+    if (c && s.drop && s.state == 3 && in.same && !in.apart && in.him.aboard && his.down == 0 && !me_under && !in.me.aboard && !boards && !orders) {
+        ++s.dropped, s.order = s.asked = false, near_says = LandSays::No;
+        s.drop(c);
+        Event("landing: he boarded his ship in the air, and it jumped to the ground: so does mine (state now %d; I am %.0f m from its middle)", c[0x194], in.me.there ? LandFlat(s, in.me) : -1.0);
+    }
     s.say_near = static_cast<LONG>(near_says), s.say_far = static_cast<LONG>(far_says), s.hold = c && s.state == 4 && someone && !s.no_hold;
 
     const LONG yes = s.near_yes, far_yes = s.far_yes;
@@ -332,18 +320,6 @@ inline void LandStep(ShipLand& s, const LandIn& in, ShipOne& mine, const ShipOne
     if (s.rises > kRiseSlow * g_echo.freq && !s.slow_told) s.slow_told = true, Event("landing: both are far for %d s and the ship stays down (what the game answered to its question: %d)", kRiseSlow, Rd<int>(c, 0x300));
 }
 
-inline bool LandKeyDown(int key) {
-    using KeyFn = SHORT(WINAPI*)(int);
-    using FrontFn = HWND(WINAPI*)();
-    using PidFn = DWORD(WINAPI*)(HWND, LPDWORD);
-    static const HMODULE u = GetModuleHandleW(L"user32.dll");
-    static const KeyFn state = u ? reinterpret_cast<KeyFn>(GetProcAddress(u, "GetAsyncKeyState")) : nullptr;
-    static const FrontFn front = u ? reinterpret_cast<FrontFn>(GetProcAddress(u, "GetForegroundWindow")) : nullptr;
-    static const PidFn pid_of = u ? reinterpret_cast<PidFn>(GetProcAddress(u, "GetWindowThreadProcessId")) : nullptr;
-    if (!state || !front || !pid_of || !(state(key) & 0x8000)) return false;
-    DWORD pid = 0;
-    return pid_of(front(), &pid), pid == GetCurrentProcessId();
-}
 inline LandIn LandInNow(bool world) {
     const SkyIn line = SkyInNow(world && g_echo.sam_model);
     const ShipOne &mine = g_ship_one.mine[0], &his = g_ship_one.his[0];
@@ -364,7 +340,7 @@ inline LandIn LandInNow(bool world) {
         memcpy(in.him.at, r.transform, 24);
     }
     in.him.there = in.him.there && SanePlace(in.him.at), in.me.there = in.me.there && SanePlace(in.me.at);
-    in.free = in.me.there && !(g_echo.s.bits0 & (kLeaveBits | kStandBits | 1ll << 2));
+    in.free = in.me.there && !g_items.my_ride && !SeatHolds() && !(g_echo.s.bits0 & (kLeaveBits | kStandBits | 1ll << 2));
     BYTE point[16];
     uint16_t region;
     if (const BYTE* const p = in.session && !LandShip() && ShipPoint(point, &region) ? ShipPointOf(point) : nullptr) in.place_known = SanePlace(reinterpret_cast<const double*>(p + 0x50)), memcpy(in.place, p + 0x50, 24);
@@ -375,15 +351,10 @@ inline void LandStep(bool world) {
     Guarded(&g_land.dead, "the ship's landing", [&] {
         ShipLand& s = g_land;
         LandIn in = LandInNow(world);
-        if (in.session && world && (!s.key_at || in.now - s.key_at > 2 * g_echo.freq)) {
-            const int key = s.key;
-            s.key_at = in.now, ReadLandKeys(s);
-            if (key != s.key) s.held_since = 0, s.armed = s.shown = false, Event("landing: the key is %c (scan %02X)", s.key < 0 ? '-' : kLandKeys[s.key].name, s.key < 0 ? 0 : kLandKeys[s.key].scan);
-        }
-        in.key = s.key >= 0 && in.free && LandKeyDown(kLandKeys[s.key].name);
+        in.key = in.free && LandKeyHeld();
         LandStep(s, in, g_ship_one.mine[0], g_ship_one.his[0]);
         const LandLook look = LandLookNow(s, in.now);
-        LandButtonTell(look.scan, look.ring, s.presses, in.now);
+        LandButtonTell(look.on, look.ring, s.presses, in.now);
     });
     if (g_land.dead) LandNothing(g_land), LandButtonTell(0, 0, 0, 0);
 }
@@ -392,6 +363,7 @@ inline void PrepareLand(NearPage& page) {
     PrepareLandButton(page);
     static const struct { uint32_t at; BYTE n, bytes[16]; } known[] = {
         {0xBB53B0, 16, {0x48, 0x89, 0x5C, 0x24, 0x10, 0x56, 0x48, 0x81, 0xEC, 0xB0, 0x00, 0x00, 0x00, 0xC5, 0xF8, 0x29}},
+        {0xBB3290, 14, {0x48, 0x89, 0x74, 0x24, 0x20, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x0F, 0xB6, 0x81, 0x94}},
         {0xBB67B0, 16, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48}},
         {0xBB65F0, 16, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48}},
         {0xBB2ACE, 8, {0xE8, 0xDD, 0x28, 0x00, 0x00, 0x48, 0x8B, 0xCB}},
@@ -438,10 +410,9 @@ inline void LogLand() {
     static const char* const says[] = {"the game's own", "no", "yes"};
     const LandMetres& m = s.metres;
     g_log_now("landing: %s; my ship %d, his %d, %.0f m up | near: %s, far: %s, held in the air %ld steps | asked for %d times (by me %d, by the other one %d, by itself %d), refused %d, waited for somebody under it %d, landed %d, rose %d | "
-              "metres: far %.0f, then %.0f; near %.0f, then %.0f; area of its point %.0f | it began on the ground when loaded %d, ended its way down in the air %d | facts written %ld, not there %ld | key %c (%s; used by the game: %lX), offered %d times; pad buttons the game uses on foot: %lX",
+              "metres: far %.0f, then %.0f; near %.0f, then %.0f; area of its point %.0f | it began on the ground when loaded %d, ended its way down in the air %d | facts written %ld, not there %ld | offered %d times",
               !s.on ? "OFF (the game's code differs)" : s.dead ? "OFF AFTER A FAULT" : s.gave_up ? "THE GAME DID NOT ANSWER, its own way" : s.left_alone ? "left alone" : "on", s.state, s.his_down, s.height, says[s.say_near], says[s.say_far], s.held,
-              s.orders, s.presses, s.by_guest, s.by_boarding, s.refused, s.too_soon, s.landed, s.rose, m.far_, m.far_after, m.near_, m.near_after, m.area, s.young, s.jumped, s.wrote, s.missing,
-              s.key < 0 ? '-' : kLandKeys[s.key].name, s.keys_read ? "read" : "NOT READ", s.key_used, s.lines, s.pad_used);
+              s.orders, s.presses, s.by_guest, s.by_boarding, s.refused, s.too_soon, s.landed, s.rose, m.far_, m.far_after, m.near_, m.near_after, m.area, s.young, s.jumped, s.wrote, s.missing, s.lines);
 }
 
 }

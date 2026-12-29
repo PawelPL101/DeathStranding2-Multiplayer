@@ -74,7 +74,7 @@ inline bool HullOf(const BYTE* place, const float* sent, Hull* out) {
 }
 inline const Hull* HisRide(Hull* out, double* ground = nullptr) {
     for (int i = 0; i < kPieces; ++i)
-        if (const Piece& q = g_items.piece[i]; q.used && q.ride && q.shown && PieceAlive(q)) {
+        if (const Piece& q = g_items.piece[i]; q.used && q.ride && q.drawn && PieceAlive(q)) {
             if (ground) *ground = Rd<double>(q.place, 16);
             return HullOf(q.place, q.size, out) ? out : nullptr;
         }

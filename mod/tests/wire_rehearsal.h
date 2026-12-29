@@ -104,7 +104,7 @@ static void WrRide(int i) {
     WrSpot(r.place, r.turn, i * 9);
 }
 static void WrBlow(int i) { g_my_blows.row[i] = {1 + i, 5000 + i, 12.0625f * static_cast<float>(i + 1), 0}; }
-static void WrSeat() { g_seats.mine = {1, 0, 3, 17, 1, 2, 9, 0}; }
+static void WrSeat() { g_seats.mine = {}, g_seats.mine.live = 1, g_seats.mine.along = 3, g_seats.mine.leads = 17, g_seats.mine.drives = 2, g_seats.mine.says.throttle = 0.5f, g_seats.mine.at[1] = 1.5f, g_seats.mine.turn[0] = g_seats.mine.turn[4] = g_seats.mine.turn[8] = 1; }
 
 static bool WrDrops() {
     for (int i = 0; i < kDrops; ++i) {
@@ -322,7 +322,7 @@ static void WrEach() {
                 break;
             case kSeatTable:
                 WrSeat(), kept = !p.same(), first = run();
-                g_seats.mine.wants = g_seats.mine.sits = 0, ++g_seats.mine.heard, kept = kept && !p.same(), second = run();
+                g_seats.mine.along = 0, g_seats.mine.at[1] = 0, kept = kept && !p.same(), second = run();
                 g_seats.mine = {}, kept = kept && !p.same(), third = run();
                 break;
             default:

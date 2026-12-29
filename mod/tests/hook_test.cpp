@@ -199,7 +199,7 @@ static uint64_t FakeHandler(void*, void*, void*, void*) { return ++g_guard_throu
 #include "rides_rehearsal.h"
 #include "ride_swap_rehearsal.h"
 #include "ride_life_rehearsal.h"
-#include "ride_seat_rehearsal.h"
+#include "ride_lend_rehearsal.h"
 #include "lists_rehearsal.h"
 #include "wire_rehearsal.h"
 #include "cargo_outer_rehearsal.h"
@@ -762,6 +762,13 @@ static void Rehearsal(BYTE* img) {
 }
 
 static void DiceAgain() { g_pk_seed = 20261225; }
+static bool Wanted(const char* name) {
+    static char only[512];
+    static const DWORD n = GetEnvironmentVariableA("DS2_ONLY", only, sizeof(only));
+    char part[80];
+    sprintf_s(part, ",%s,", name);
+    return !n || strstr(only, part);
+}
 int wmain(int argc, wchar_t** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     SetUnhandledExceptionFilter([](EXCEPTION_POINTERS* x) -> LONG {
@@ -903,8 +910,6 @@ int wmain(int argc, wchar_t** argv) {
             {&g_rides.saved, reinterpret_cast<const void*>(&RideSavedHook), 6, "does a vehicle go into the save"},
             {&g_rides.board, reinterpret_cast<const void*>(&RideBoardHook), 10, "somebody gets into a vehicle"},
             {&g_ride_life.hit, reinterpret_cast<const void*>(&RideHitHook), 5, "a vehicle is hit"},
-            {&g_seats.mover, reinterpret_cast<const void*>(&SamMoverHook), 5, "a step of Sam's body"},
-            {&g_seats.falls, reinterpret_cast<const void*>(&SamFallsHook), 9, "does Sam begin to fall"},
             {&g_echo.gear_guard, reinterpret_cast<const void*>(&GearGuardHook), 6, "gear update guard"},
             {&g_echo.inventory_guard, reinterpret_cast<const void*>(&InventoryGuardHook), 6, "inventory update guard"},
             {&g_echo.gear_update_guard, reinterpret_cast<const void*>(&GearUpdateGuardHook), 5, "first gear update guard"},
@@ -986,92 +991,92 @@ int wmain(int argc, wchar_t** argv) {
         *reinterpret_cast<BYTE**>(pose + 0x38) = joints + 10 * kJointBytes;
         Record(model, 0.01f);
         Check(g_echo.ring_count == 2 && g_echo.s.pose_refused == 1, "recorder refuses a wrong joint count");
-        DiceAgain(), PackRehearsal();
-        DiceAgain(), ListRehearsal();
-        DiceAgain(), LineRehearsal();
-        DiceAgain(), PairRehearsal();
-        DiceAgain(), SteamCallsRehearsal(img, argv[1]);
-        DiceAgain(), SteamWireRehearsal();
-        DiceAgain(), LanRehearsal();
-        DiceAgain(), PathRehearsal();
-        DiceAgain(), ClockRehearsal(img);
-        DiceAgain(), PointsRehearsal(img);
-        DiceAgain(), FeetRehearsal();
-        DiceAgain(), SolidRehearsal(img);
-        DiceAgain(), PlacesRehearsal(img);
-        DiceAgain(), HoloRehearsal(img);
-        DiceAgain(), StructsRehearsal(img);
-        DiceAgain(), FiguresRehearsal(img, argv[1]);
-        DiceAgain(), StonesRehearsal(img);
-        DiceAgain(), WatchRehearsal(img);
+        if (Wanted("Pack")) DiceAgain(), PackRehearsal();
+        if (Wanted("List")) DiceAgain(), ListRehearsal();
+        if (Wanted("Line")) DiceAgain(), LineRehearsal();
+        if (Wanted("Pair")) DiceAgain(), PairRehearsal();
+        if (Wanted("SteamCalls")) DiceAgain(), SteamCallsRehearsal(img, argv[1]);
+        if (Wanted("SteamWire")) DiceAgain(), SteamWireRehearsal();
+        if (Wanted("Lan")) DiceAgain(), LanRehearsal();
+        if (Wanted("Path")) DiceAgain(), PathRehearsal();
+        if (Wanted("Clock")) DiceAgain(), ClockRehearsal(img);
+        if (Wanted("Points")) DiceAgain(), PointsRehearsal(img);
+        if (Wanted("Feet")) DiceAgain(), FeetRehearsal();
+        if (Wanted("Solid")) DiceAgain(), SolidRehearsal(img);
+        if (Wanted("Places")) DiceAgain(), PlacesRehearsal(img);
+        if (Wanted("Holo")) DiceAgain(), HoloRehearsal(img);
+        if (Wanted("Structs")) DiceAgain(), StructsRehearsal(img);
+        if (Wanted("Figures")) DiceAgain(), FiguresRehearsal(img, argv[1]);
+        if (Wanted("Stones")) DiceAgain(), StonesRehearsal(img);
+        if (Wanted("Watch")) DiceAgain(), WatchRehearsal(img);
         Rehearsal(img);
-        DiceAgain(), ItemsRehearsal(img);
-        DiceAgain(), CargoLookRehearsal(img);
-        DiceAgain(), LinesRehearsal(img);
+        if (Wanted("Items")) DiceAgain(), ItemsRehearsal(img);
+        if (Wanted("CargoLook")) DiceAgain(), CargoLookRehearsal(img);
+        if (Wanted("Lines")) DiceAgain(), LinesRehearsal(img);
         PanelKeeps(img);
-        DiceAgain(), LoadRehearsal(img);
-        DiceAgain(), FilesRehearsal(img);
-        DiceAgain(), FiledRehearsal(img);
-        DiceAgain(), SnowRehearsal(img);
-        DiceAgain(), StreamsRehearsal(img);
-        DiceAgain(), SkyRehearsal(img);
-        DiceAgain(), BuildRehearsal(img);
-        DiceAgain(), KindsRehearsal(img);
-        DiceAgain(), StandingRehearsal(img);
-        DiceAgain(), BuildsRehearsal(img);
-        DiceAgain(), LadderRehearsal(img);
-        DiceAgain(), PeopleRehearsal(img);
-        DiceAgain(), PuppetsRehearsal(img);
-        DiceAgain(), LeadRehearsal(img);
-        DiceAgain(), HurtRehearsal(img);
-        DiceAgain(), VolleyRehearsal(img);
-        DiceAgain(), TitleRehearsal(img);
-        DiceAgain(), NamesRehearsal(img);
-        DiceAgain(), JoinRehearsal(img);
-        DiceAgain(), MenuRehearsal(img);
-        DiceAgain(), ScreenRehearsal(img);
-        DiceAgain(), SteamLobbyRehearsal(img);
+        if (Wanted("Load")) DiceAgain(), LoadRehearsal(img);
+        if (Wanted("Files")) DiceAgain(), FilesRehearsal(img);
+        if (Wanted("Filed")) DiceAgain(), FiledRehearsal(img);
+        if (Wanted("Snow")) DiceAgain(), SnowRehearsal(img);
+        if (Wanted("Streams")) DiceAgain(), StreamsRehearsal(img);
+        if (Wanted("Sky")) DiceAgain(), SkyRehearsal(img);
+        if (Wanted("Build")) DiceAgain(), BuildRehearsal(img);
+        if (Wanted("Kinds")) DiceAgain(), KindsRehearsal(img);
+        if (Wanted("Standing")) DiceAgain(), StandingRehearsal(img);
+        if (Wanted("Builds")) DiceAgain(), BuildsRehearsal(img);
+        if (Wanted("Ladder")) DiceAgain(), LadderRehearsal(img);
+        if (Wanted("People")) DiceAgain(), PeopleRehearsal(img);
+        if (Wanted("Puppets")) DiceAgain(), PuppetsRehearsal(img);
+        if (Wanted("Lead")) DiceAgain(), LeadRehearsal(img);
+        if (Wanted("Hurt")) DiceAgain(), HurtRehearsal(img);
+        if (Wanted("Volley")) DiceAgain(), VolleyRehearsal(img);
+        if (Wanted("Title")) DiceAgain(), TitleRehearsal(img);
+        if (Wanted("Names")) DiceAgain(), NamesRehearsal(img);
+        if (Wanted("Join")) DiceAgain(), JoinRehearsal(img);
+        if (Wanted("Menu")) DiceAgain(), MenuRehearsal(img);
+        if (Wanted("Screen")) DiceAgain(), ScreenRehearsal(img);
+        if (Wanted("SteamLobby")) DiceAgain(), SteamLobbyRehearsal(img);
         g_steam_online = true;
-        DiceAgain(), MenuRehearsal(img);
+        if (Wanted("Menu")) DiceAgain(), MenuRehearsal(img);
         g_steam_online = kSteamOnline;
-        DiceAgain(), SaveGuardRehearsal(img);
-        DiceAgain(), CargoLedgerRehearsal(img);
-        DiceAgain(), CargoSaveRehearsal(img);
-        DiceAgain(), LeaveRehearsal(img);
-        DiceAgain(), SaveGateRehearsal(img);
-        DiceAgain(), HarmRehearsal(img);
-        DiceAgain(), LiftRehearsal(img);
-        DiceAgain(), ArriveRehearsal(img);
-        DiceAgain(), MapnameRehearsal(img);
-        DiceAgain(), QuakesRehearsal(img);
-        DiceAgain(), PopupRehearsal(img);
-        DiceAgain(), RoadsRehearsal(img);
-        DiceAgain(), OwnersRehearsal(img), GradeRehearsal(img);
-        DiceAgain(), CargoHandsRehearsal(img);
-        DiceAgain(), CargoFoundRehearsal(img);
-        DiceAgain(), SameRehearsal(img);
-        DiceAgain(), EnemyRehearsal(img);
-        DiceAgain(), NoticedRehearsal(img);
-        DiceAgain(), MagellanRehearsal(img);
-        DiceAgain(), ShipPlaceRehearsal(img);
-        DiceAgain(), LandRehearsal(img);
-        DiceAgain(), ShipCourseRehearsal(img);
-        DiceAgain(), MeetRehearsal(img);
-        DiceAgain(), SessionRehearsal(img);
-        DiceAgain(), ShipTogetherRehearsal(img);
-        DiceAgain(), RopeRehearsal(img);
-        DiceAgain(), RidesRehearsal(img);
-        DiceAgain(), RideSwapRehearsal(img);
-        DiceAgain(), RideLifeRehearsal(img);
-        DiceAgain(), RideSeatRehearsal(img);
+        if (Wanted("SaveGuard")) DiceAgain(), SaveGuardRehearsal(img);
+        if (Wanted("CargoLedger")) DiceAgain(), CargoLedgerRehearsal(img);
+        if (Wanted("CargoSave")) DiceAgain(), CargoSaveRehearsal(img);
+        if (Wanted("Leave")) DiceAgain(), LeaveRehearsal(img);
+        if (Wanted("SaveGate")) DiceAgain(), SaveGateRehearsal(img);
+        if (Wanted("Harm")) DiceAgain(), HarmRehearsal(img);
+        if (Wanted("Lift")) DiceAgain(), LiftRehearsal(img);
+        if (Wanted("Arrive")) DiceAgain(), ArriveRehearsal(img);
+        if (Wanted("Mapname")) DiceAgain(), MapnameRehearsal(img);
+        if (Wanted("Quakes")) DiceAgain(), QuakesRehearsal(img);
+        if (Wanted("Popup")) DiceAgain(), PopupRehearsal(img);
+        if (Wanted("Roads")) DiceAgain(), RoadsRehearsal(img);
+        if (Wanted("Owners")) DiceAgain(), OwnersRehearsal(img), GradeRehearsal(img);
+        if (Wanted("CargoHands")) DiceAgain(), CargoHandsRehearsal(img);
+        if (Wanted("CargoFound")) DiceAgain(), CargoFoundRehearsal(img);
+        if (Wanted("Same")) DiceAgain(), SameRehearsal(img);
+        if (Wanted("Enemy")) DiceAgain(), EnemyRehearsal(img);
+        if (Wanted("Noticed")) DiceAgain(), NoticedRehearsal(img);
+        if (Wanted("Magellan")) DiceAgain(), MagellanRehearsal(img);
+        if (Wanted("ShipPlace")) DiceAgain(), ShipPlaceRehearsal(img);
+        if (Wanted("Land")) DiceAgain(), LandRehearsal(img);
+        if (Wanted("ShipCourse")) DiceAgain(), ShipCourseRehearsal(img);
+        if (Wanted("Meet")) DiceAgain(), MeetRehearsal(img);
+        if (Wanted("Session")) DiceAgain(), SessionRehearsal(img);
+        if (Wanted("ShipTogether")) DiceAgain(), ShipTogetherRehearsal(img);
+        if (Wanted("Rope")) DiceAgain(), RopeRehearsal(img);
+        if (Wanted("Rides")) DiceAgain(), RidesRehearsal(img);
+        if (Wanted("RideSwap")) DiceAgain(), RideSwapRehearsal(img);
+        if (Wanted("RideLife")) DiceAgain(), RideLifeRehearsal(img);
+        if (Wanted("RideLend")) DiceAgain(), RideLendRehearsal(img);
         ListNumbersRehearsal();
-        DiceAgain(), WireRehearsal();
-        DiceAgain(), CargoOuterRehearsal(img);
-        DiceAgain(), IntroRehearsal(img);
-        DiceAgain(), ReleaseRehearsal();
-        DiceAgain(), ShortLogRehearsal();
-        DiceAgain(), VersionsRehearsal();
-        DiceAgain(), LastRehearsal();
+        if (Wanted("Wire")) DiceAgain(), WireRehearsal();
+        if (Wanted("CargoOuter")) DiceAgain(), CargoOuterRehearsal(img);
+        if (Wanted("Intro")) DiceAgain(), IntroRehearsal(img);
+        if (Wanted("Release")) DiceAgain(), ReleaseRehearsal();
+        if (Wanted("ShortLog")) DiceAgain(), ShortLogRehearsal();
+        if (Wanted("Versions")) DiceAgain(), VersionsRehearsal();
+        if (Wanted("Last")) DiceAgain(), LastRehearsal();
     }
     printf(g_bad ? "%d FAILED\n" : "ALL OK\n", g_bad);
     return g_bad != 0;

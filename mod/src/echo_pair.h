@@ -435,13 +435,14 @@ inline uint32_t MyWord(bool in_world, bool scene) {
     return word;
 }
 enum : BYTE { kEarsListen = 1, kEarsDeaf = 2, kEarsRecDead = 4, kEarsHeard = 8, kEarsKept = 16, kEarsMoves = 32, kEarsCases = 64, kEarsPlays = 128 };
+inline bool g_region200 = false;
 inline uint32_t EarsWord(int64_t micro) {
     const uint32_t which = static_cast<uint32_t>(micro / (kSecond / 2) % 7) + 1, at = static_cast<uint32_t>(g_ears.fault_at);
     uint32_t value = 0;
     if (which == 1)
         value = (Listening() ? kEarsListen : 0) | (g_ears.deaf ? kEarsDeaf : 0) | (g_voices.rec_dead ? kEarsRecDead : 0) | (g_ears.written ? kEarsHeard : 0) | (g_voices.kept ? kEarsKept : 0) |
                 (g_fx.noted ? kEarsMoves : 0) | (g_shots.noted ? kEarsCases : 0) | (g_voices.played ? kEarsPlays : 0);
-    else if (which == 2) value = g_ears.faults < 255 ? static_cast<uint32_t>(g_ears.faults) : 255;
+    else if (which == 2) value = (g_ears.faults < 127 ? static_cast<uint32_t>(g_ears.faults) : 127) | (g_region200 ? 0x80 : 0);
     else if (which < 7) value = at >> (which - 3) * 8 & 0xFF;
     else value = static_cast<uint32_t>(g_ears.fault_place) & 0xFF;
     return (which | value << 3) << kWordEarsShift;
@@ -450,6 +451,7 @@ struct HisEars {
     BYTE value[8] = {}, known = 0;
 };
 inline HisEars g_his_ears;
+inline bool HeHasRegion200() { return !(g_his_ears.known & 4) || (g_his_ears.value[2] & 0x80); }
 inline void TakeEars(HisEars& e, uint32_t word) {
     const uint32_t which = word >> kWordEarsShift & 7;
     if (which) e.value[which] = static_cast<BYTE>(word >> (kWordEarsShift + 3)), e.known |= static_cast<BYTE>(1u << which);
@@ -460,7 +462,7 @@ template <class F> inline void LogEars(const HisEars& e, F log) {
     const uint32_t at = e.value[3] | e.value[4] << 8 | e.value[5] << 16 | static_cast<uint32_t>(e.value[6]) << 24;
     log("his PC's listener: %s%s | heard %s, sounds noted for me %s, move effects %s, empty cases %s | plays mine %s | faults %d%s, the first at %s+%X, place %d", w & kEarsDeaf ? "OFF AFTER FAULTS" : w & kEarsListen ? "on" : "NOT LISTENING",
         w & kEarsRecDead ? ", HIS NOTES ARE OFF AFTER A FAULT" : "", w & kEarsHeard ? "yes" : "NOTHING", w & kEarsKept ? "yes" : "NONE", w & kEarsMoves ? "yes" : "none", w & kEarsCases ? "yes" : "none", w & kEarsPlays ? "yes" : "none",
-        e.value[2], e.value[2] == 255 ? " or more" : "", e.value[7] & kFaultInMod ? "the mod" : "DS2.exe", at, e.value[7] & 0x7F);
+        e.value[2] & 127, (e.value[2] & 127) == 127 ? " or more" : "", e.value[7] & kFaultInMod ? "the mod" : "DS2.exe", at, e.value[7] & 0x7F);
 }
 
 struct PairGlue {
@@ -626,7 +628,7 @@ inline void PairStep(bool world, BYTE* sam) {
     const LONG64 n = g_echo.ring_count;
     const PoseRecord* newest = n ? &g_echo.ring[(n - 1) % kRing] : nullptr;
     const BYTE* me = world && sam ? sam + 0xE8 : nullptr;
-    p.mine = hidden ? g.word | kWordScene : g.word, p.moments = n > 3 ? 3 : static_cast<int>(n), p.moment_at = newest ? ToMicro(newest->qpc) : 0, p.look = g_looks.look.known, p.was_far = g.too_far;
+    p.mine = hidden && !g_stays ? g.word | kWordScene : g.word, p.moments = n > 3 ? 3 : static_cast<int>(n), p.moment_at = newest ? ToMicro(newest->qpc) : 0, p.look = g_looks.look.known, p.was_far = g.too_far;
     if (me && newest) {
         double d2 = 0;
         for (int i = 0; i < 3; ++i) d2 += (Rd<double>(me, i * 8) - Rd<double>(newest->transform, i * 8)) * (Rd<double>(me, i * 8) - Rd<double>(newest->transform, i * 8));

@@ -542,7 +542,11 @@ inline bool SeatHolds();
 #include "world_rides.h"
 #include "world_ride_swap.h"
 #include "world_ride_life.h"
+#include "world_ride_dirt.h"
+#include "world_ride_lend.h"
+#include "world_ride_lead.h"
 #include "world_ride_seat.h"
+#include "world_ride_near.h"
 #include "ride_watch.h"
 namespace ds2coop {
 
@@ -560,6 +564,9 @@ inline bool Pressed(int key) {
         key_state = reinterpret_cast<KeyFn>(GetProcAddress(u, "GetAsyncKeyState"));
         front = reinterpret_cast<FrontFn>(GetProcAddress(u, "GetForegroundWindow"));
         window_pid = reinterpret_cast<PidFn>(GetProcAddress(u, "GetWindowThreadProcessId"));
+#ifdef DS2COOP_HIDDEN
+        key_state = &HiddenKey, front = &HiddenFront;
+#endif
         if (!key_state || !front || !window_pid) return window_pid = nullptr, false;
     }
     const bool down = (key_state(key) & 0x8000) != 0;
@@ -646,6 +653,7 @@ inline void Live(BYTE* sam) {
     BlendTransform(track ? g_body.track : g_body.live, was);
     PlayItems(track ? g_show.track : g_show.live, track ? g_show.live : g_show.track, track ? 1 - g_body.mix : g_body.mix, g_body.spot, was);
     Guarded(&g_streams.dead, "his flames", [&] { PlayStreams(track ? g_show.track : g_show.live); });
+    if (!g_ride_dirt.dead) Guarded(&g_ride_dirt.dead, "dirt on his vehicle", [] { PlayRideDirt(); });
     if (g_items.fresh && !g_two_pcs) Guarded(&g_paint.dead, "dirt", [&] { PlayPaint(sam, NewestFrame()->qpc); });
 }
 inline void BodyStep(bool world, BYTE* sam, bool f5, bool f6, bool f7, bool f9) {
@@ -653,7 +661,8 @@ inline void BodyStep(bool world, BYTE* sam, bool f5, bool f6, bool f7, bool f9) 
 #ifdef DS2COOP_RELEASE
     f5 = f6 = f7 = f9 = false;
 #endif
-    const bool calm = world && sam && !(g_echo.s.bits0 & kLeaveBits);
+    const bool scene = (g_echo.s.bits0 & kLeaveBits) && !g_stays;
+    const bool calm = world && sam && !scene;
     g_body.world = calm;
     if (g_body.leaving && !g_body.weak.target && !g_body.boots.weak.target && !ItemsLeaving()) {
         g_body.leaving = false;
@@ -667,7 +676,7 @@ inline void BodyStep(bool world, BYTE* sam, bool f5, bool f6, bool f7, bool f9) 
     auto stop = [&]() -> const char* {
         if (!BodyAlive()) return "gone";
         if (!world || !sam) return "loading or leaving the world";
-        if (g_echo.s.bits0 & kLeaveBits) return "cutscene, travel, room or game over";
+        if (scene) return "cutscene, travel, room or game over";
         if (sam != g_body.made_for) return "Sam was re-created";
         if (g_leave.phase != LeavePhase::Idle) return "I am leaving the game";
         if (g_two_pcs) {
@@ -761,7 +770,7 @@ inline void BodyTick(bool world, BYTE* sam) {
     SortSounds();
     BodyStep(world, sam, f5, f6, f7, f9);
     const bool here = !g_two_pcs || !PairAway();
-    const bool seen = world && sam && g_body.entity && g_body.suit && !g_body.leaving && g_body.dress_in <= 0 && g_body.blend_ok && here, solid = seen && !(g_body.mode == 1 && g_show.mode == kFootsteps);
+    const bool seen = world && sam && g_body.entity && g_body.suit && !g_body.leaving && g_body.dress_in <= 0 && g_body.blend_ok && here, solid = seen && !g_stays && !(g_body.mode == 1 && g_show.mode == kFootsteps);
     Guarded(&g_solid.dead, "soft collision", [&] { WatchSolid(world ? sam : nullptr); });
     Hull hull;
     const Hull* ride = nullptr;

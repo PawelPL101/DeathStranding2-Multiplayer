@@ -129,7 +129,7 @@ inline void FindStep(LanFind* l, int64_t now) {
         if (now - l->games[i].heard <= kGameForgot) l->games[kept++] = l->games[i];
     l->count = kept;
 }
-inline void HostLan() { g_lan.pair = Pair{}, g_lan.pair.role = PairRole::Host, g_lan.made = true; }
+inline void HostLan() { g_lan.pair = Pair{}, g_lan.pair.role = PairRole::Host, g_lan.pair.home_only = g_lan.home_only, g_lan.made = true; }
 inline bool JoinLan(const LanGame& game) {
     if (game.fit != 1) return false;
     g_lan.pair = Pair{}, g_lan.pair.role = PairRole::Join, g_lan.pair.partner = game.address, g_lan.pair.his_port = game.port, g_lan.pair.home_only = g_lan.home_only, g_lan.made = true;

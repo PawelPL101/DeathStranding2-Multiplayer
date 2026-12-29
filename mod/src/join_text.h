@@ -3,9 +3,11 @@
 namespace ds2coop {
 
 constexpr uint32_t kShowBig = 0x14CC580, kHideBig = 0x14CC7B0;
+constexpr uint32_t kMenuIsOpen = 0x149FE50;
 constexpr int kBigCorner = 5;
 constexpr float kBigX = 960, kBigY = 200;
 constexpr double kJoinLongest = 60;
+constexpr double kJoinStuck = 10, kJoinLoads = 90;
 constexpr double kJoinSettles = 1;
 constexpr float kBigStays = 75;
 constexpr char kStillConnecting[] = "You're still connecting. This can take up to a minute.";
@@ -13,6 +15,9 @@ constexpr LONG64 kJoinFights = 1ll << 16 | 1ll << 34 | 1ll << 54 | 1ll << 57 | 1
 
 struct JoinText {
     LONG64 since = 0, ready = 0;
+    LONG64 loads = 0, stuck = 0, step = 0;
+    int yields = 0;
+    bool yielding = false;
     bool shows = false, done = false;
     LONG shown = 0;
     const char* why = "";
@@ -21,6 +26,7 @@ struct JoinIn {
     bool world, title, guest, calling, open;
     bool mine_away, his_known, his_here;
     bool arrived, fights;
+    bool begins, travels, menu, stuck;
     LONG64 now;
     void (*hold)(bool);
     void (*screen)(bool);
@@ -63,12 +69,30 @@ inline void JoinStep(JoinText& j, const JoinIn& in) {
     if (j.done) return;
     if (!in.guest) return void((j.since && (JoinEnds(j, in, "nobody else is there, or he hosts"), true)));
     if (!in.open && !in.calling) return void((j.since && (JoinEnds(j, in, "there is no line"), true)));
-    if (!in.world) return in.hold(false), in.screen(false);
-    if (!j.since) j.since = in.now;
     const auto seconds = [&](LONG64 since) { return static_cast<double>(in.now - since) / static_cast<double>(g_echo.freq); };
+    const LONG64 took = j.step ? in.now - j.step : 0;
+    j.step = in.now;
+    if (in.menu) {
+        j.yields += !j.yielding, j.yielding = true, j.ready = j.stuck = 0;
+        if (j.since) j.since += took;
+        if (j.loads) j.loads += took;
+        in.hold(false), in.screen(false);
+        if (j.shows && in.world) HideBig(kStillConnecting);
+        return void(j.shows = false);
+    }
+    j.yielding = false;
+    if (!in.world) {
+        in.hold(false);
+        if (!j.loads && in.begins) j.loads = in.now;
+        return in.screen((in.begins || in.travels) && !in.fights && seconds(j.loads ? j.loads : in.now) < kJoinLoads);
+    }
+    if (!j.since) j.since = in.now;
     if (!(in.open && in.arrived && in.his_known && in.his_here && !in.mine_away)) j.ready = 0;
     else if (!j.ready) j.ready = in.now;
     if (j.ready && seconds(j.ready) >= kJoinSettles) return JoinEnds(j, in, "he is in");
+    if (!in.stuck) j.stuck = 0;
+    else if (!j.stuck) j.stuck = in.now;
+    if (j.stuck && seconds(j.stuck) >= kJoinStuck) return JoinEnds(j, in, "the game does not let him be taken to the host now: he plays on where he is");
     if (seconds(j.since) >= kJoinLongest) return JoinEnds(j, in, "A MINUTE IS OVER, and he is let go all the same");
     in.hold(!in.fights), in.screen(!in.fights);
     if (!j.shows && ShowBig(kStillConnecting, kBigStays)) j.shows = true, ++j.shown, Event("join: he is told that he is still connecting");
@@ -87,13 +111,21 @@ inline void JoinStep(bool world) {
     in.mine_away = (line.mine & away) != 0 || !(line.mine & kWordHere);
     in.his_known = line.his_at && line.micro - line.his_at < kWordFor;
     in.his_here = (line.his & kWordHere) != 0;
-    in.arrived = !g_lift_on || g_lift_dead || g_lift.phase == LiftPhase::Done;
+    in.arrived = !g_lift_on || g_lift_dead || g_lift.phase == LiftPhase::Done || (line.his_at && LiftClosed(line.mine, line.his));
+    in.begins = world && !in.title && !line.world;
+    in.travels = g_lift.phase == LiftPhase::Asked || g_lift.phase == LiftPhase::Travels;
+    in.stuck = in.open && g_lift.phase == LiftPhase::Waits && g_lift.reasons != 0;
+    constexpr LONG64 busy = 1ll << 13 | 1ll << 24 | 1ll << 31, pages = 0x3Fll | 1ll << 6 | 1ll << 7 | 1ll << 8 | 1ll << 9 | 1ll << 10 | 1ll << 12 | 1ll << 14 | 1ll << 19 | 1ll << 20 | 1ll << 21 | 1ll << 30 | 1ll << 38 | 1ll << 40 | 1ll << 45;
+    const LONG64 now_on = g_echo.s.bits0;
+    const BYTE* const ui = Global(kUiHolder);
+    in.menu = world && !(now_on & busy) && !in.travels && ((now_on & pages) || (ui && Rd<BYTE*>(ui, 0) && Call<BYTE>(kMenuIsOpen, Rd<BYTE*>(ui, 0))));
     in.fights = (g_echo.s.bits0 & kJoinFights) != 0, in.now = Now(), in.hold = [](bool on) { HoldHands(g_join_hands, on); }, in.screen = &ShowJoinScreen;
     Guarded(&g_join_dead, "the guest comes in", [&] { JoinStep(g_join, in); });
     if (g_join_dead) HoldHands(g_join_hands, false), ShowJoinScreen(false);
 }
 inline void PrepareJoinText() {
     static const struct { uint32_t at; BYTE n, bytes[24]; } known[] = {
+        {kMenuIsOpen, 10, {0x48, 0x8B, 0x81, 0xB8, 0x19, 0x00, 0x00, 0x48, 0x85, 0xC0}},
         {0x14CC580, 24, {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08, 0x48, 0x89, 0x78, 0x10, 0x55, 0x48, 0x8D, 0x68, 0xA8, 0x48, 0x81, 0xEC, 0x50, 0x01, 0x00, 0x00, 0xC5}},
         {0x14CC5C9, 3, {0x89, 0x5D, 0xD4}},
         {0x14CC622, 7, {0x48, 0x8B, 0x05, 0xD7, 0x26, 0xD1, 0x08}},

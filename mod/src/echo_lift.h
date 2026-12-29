@@ -10,7 +10,7 @@ constexpr uint32_t kTravelTable = 0x32A4E80;
 constexpr uint32_t kMenuResource = 0x1466EF0;
 constexpr int kTravelState = 9, kLifts = 64, kFacilities = 8192;
 constexpr double kLiftNear = 150;
-constexpr int kLiftWindow = 120, kLiftCalm = 3, kLiftTaken = 15, kLiftLimit = 120;
+constexpr int kLiftWindow = 120, kLiftCalm = 1, kLiftTaken = 15, kLiftLimit = 120;
 constexpr double kLiftBeside = 300;
 constexpr int kLiftNoSpot = 15;
 constexpr uint32_t kTravelMove = 0x13C0390;
@@ -150,6 +150,19 @@ inline void FindLifts(Lift& f, BYTE* m, uint32_t region, const double* host) {
         ReleaseSRWLockShared(lock);
     }
 }
+inline void LookForRegion200(bool world, uint32_t mine) {
+    static LONG64 looked = 0;
+    static Lift all;
+    if (g_echo.on_title) return void((g_region200 = false, looked = 0));
+    if (!world || g_region200 || (looked && Now() - looked < 3 * g_echo.freq)) return;
+    looked = Now();
+    if (mine == 200) return void(g_region200 = true);
+    BYTE* const m = Global(kBuildings);
+    const double from[3] = {};
+    if (!m || mine != 100) return;
+    FindLifts(all, m, 200, from);
+    for (int i = 0; i < all.found && !g_region200; ++i) g_region200 = Call<BYTE*>(kFacilityThing, m, &all.list[i].name) && Call<uint8_t>(kMayTravel, &all.list[i].name);
+}
 inline void LiftEnds(Lift& f, const char* why) {
     f.phase = LiftPhase::Done, f.why = why;
     Event("lift: %s", why);
@@ -160,12 +173,11 @@ inline void Arrive(Lift& f, const LiftIn& in, const double* me, LONG64 step) {
     BYTE* const m = Global(kBuildings);
     if (!m) return LiftEnds(f, "not taken anywhere: the game has no list of facilities");
     FindLifts(f, m, region, in.host);
-    for (int i = 0; i < 4 * f.found; ++i) {
-        const LiftPlace& p = f.list[i % f.found];
-        const int turn = i / f.found;
-        if (p.room != (turn % 2 == 0) || (p.away <= kLiftBeside) != (turn < 2)) continue;
+    for (int i = 0; i < f.found; ++i) {
+        const LiftPlace& p = f.list[i];
         BYTE* const thing = Call<BYTE*>(kFacilityThing, m, &p.name);
-        if (!thing || !Call<uint8_t>(kMayTravel, &p.name)) { ++f.closed; continue; }
+        if (!thing) { ++f.closed; continue; }
+        const bool his_own = Call<uint8_t>(kMayTravel, &p.name) != 0;
         alignas(16) BYTE spot[0x40] = {};
         reinterpret_cast<void* (*)(BYTE*, BYTE*)>(Rd<void*>(Rd<BYTE*>(thing, 0), 0x290))(thing, spot);
         memcpy(f.to, spot, 24);
@@ -179,7 +191,7 @@ inline void Arrive(Lift& f, const LiftIn& in, const double* me, LONG64 step) {
         if (from == region) _snprintf_s(here, _TRUNCATE, "%.0f m from here", f.before);
         else _snprintf_s(here, _TRUNCATE, "he is in region %u now", from);
         Event("lift: the guest goes to facility %u in region %u, %.0f m from the host; %s (the game's own fast travel%s; its travel spot %.1f %.1f %.1f)", p.number, region, p.away, here,
-              p.room ? "" : "; without the mark of a Private Room: none that has it is open to him", f.to[0], f.to[1], f.to[2]);
+              his_own ? "" : "; in his own story he has not reached it yet", f.to[0], f.to[1], f.to[2]);
         memcpy(f.door, f.to, 24), f.put = 0;
         if (f.beside) f.spot = *in.spot, Event("lift: that facility is too far from the host: the guest comes out beside him, %.1f m from where he stands now%s", Metres(f.spot.at, in.host), f.again ? " (second try)" : "");
         else if (far_off) Event("lift: for a while the host stood nowhere the guest could come to: the facility first, and beside him later");
@@ -192,6 +204,8 @@ inline void Arrive(Lift& f, const LiftIn& in, const double* me, LONG64 step) {
     Event("lift: no facility for him: %d big ones, %d of them in region %u (%d with a Private Room), of those closed to him %d, in another region %d", f.centres, f.found, region, f.lists, f.closed, f.other_region);
     LiftEnds(f, "not taken anywhere: no facility is open to him in the host's region");
 }
+constexpr char kLiftClosed[] = "the host is in a region that this player has not reached yet";
+inline bool LiftClosed(uint32_t mine, uint32_t his) { return (his & 0xFFFF) == 200 && (mine & 0xFFFF) != 200 && !g_region200; }
 inline const char* LiftWaits(Lift& f, const LiftIn& in) {
     f.reasons = 0, f.states = f.states2 = 0;
     if (in.leaves) return "Disconnect is saving";
@@ -199,8 +213,9 @@ inline const char* LiftWaits(Lift& f, const LiftIn& in) {
     if (f.states || f.states2) return "he is in a menu, a scene, a room, a fight, or loads";
     if (!HasFacilities(in.mine & 0xFFFF)) return "he is in a region without facilities";
     if (!HasFacilities(in.his & 0xFFFF)) return "the host is in a region with no facilities";
+    if (LiftClosed(in.mine, in.his)) return kLiftClosed;
     if ((f.reasons = LiftReasons()) != 0) return "not safe now by the game's own rules (vehicle, falling, water, enemies, BTs, cargo on the move ...)";
-    if (!StoryAllows(f.facts)) return "the story does not allow fast travel now";
+    StoryAllows(f.facts);
     if (!TravelState()) return "the game takes no travel now";
     if (const BYTE* const ship = Global(0x623E5C0); ship && ((Rd<uint32_t>(ship, 0xC0) & 0xE0E0) || Rd<uint64_t>(ship, 0xC8))) return "the DHV Magellan is on its way";
     const BYTE* rule = nullptr;
@@ -314,6 +329,7 @@ inline void SpotStep(bool world) {
     if (g_spots.dead) g_spots.mine[0].state = 0;
 }
 inline void LiftStep(bool world) {
+    if (g_lift_on && g_two_pcs) Guarded(&g_lift_dead, "which regions are open to him", [&] { const SkyIn line = SkyInNow(world && g_echo.sam_model); LookForRegion200(line.world, line.mine & 0xFFFF); });
     if (g_lift_on && g_two_pcs) Guarded(&g_lift_dead, "the guest's arrival", [&] { LiftStep(g_lift, LiftInNow(world)); });
 }
 inline void PrepareLift(NearPage& page) {
