@@ -150,6 +150,13 @@ struct Stride {
     float* way;
     const float *wish, *forward, *up;
 };
+inline void Lessen(const Stride& in, const float* way, float dt, float* wish) {
+    float right[3];
+    const float dx = (way[0] - in.way[0]) / dt, dy = (way[1] - in.way[1]) / dt;
+    for (int i = 0; i < 3; ++i) right[i] = in.forward[(i + 1) % 3] * in.up[(i + 2) % 3] - in.forward[(i + 2) % 3] * in.up[(i + 1) % 3];
+    wish[0] += dx * right[0] + dy * right[1], wish[1] += dx * in.forward[0] + dy * in.forward[1];
+    in.way[0] = way[0], in.way[1] = way[1];
+}
 inline bool SoftStop(const BYTE* mover, float dt, const Stride& in, float* wish) {
     Solid& s = g_solid;
     if (!mover || !in.start || !in.way || !in.wish || !in.forward || !in.up || !(dt > 0.0001f) || !g_echo.sam_entity || Rd<void*>(mover, 0x48) != g_echo.sam_entity) return false;
@@ -163,7 +170,7 @@ inline bool SoftStop(const BYTE* mover, float dt, const Stride& in, float* wish)
     MemoryBarrier();
     if (turn & 1 || turn != s.turn) return InterlockedIncrement(&s.torn), false;
     if (static_cast<double>(Clock() - when) > kStale * static_cast<double>(g_echo.freq)) return false;
-    float way[4], right[3];
+    float way[4];
     memcpy(way, in.way, 16), memcpy(wish, in.wish, 16);
     for (int i = 0; i < 3; ++i) {
         me[i] = in.start[i];
@@ -175,16 +182,23 @@ inline bool SoftStop(const BYTE* mover, float dt, const Stride& in, float* wish)
     if (x * x + y * y < wide * wide * 0.98 && fabs(me[2] - other[2]) < kTall) InterlockedIncrement(&s.inside);
     if (!KeepOut(me, other, wide, way)) return false;
     s.began = sqrt(x * x + y * y);
-    const float dx = (way[0] - in.way[0]) / dt, dy = (way[1] - in.way[1]) / dt;
-    for (int i = 0; i < 3; ++i) right[i] = in.forward[(i + 1) % 3] * in.up[(i + 2) % 3] - in.forward[(i + 2) % 3] * in.up[(i + 1) % 3];
-    wish[0] += dx * right[0] + dy * right[1], wish[1] += dx * in.forward[0] + dy * in.forward[1];
-    in.way[0] = way[0], in.way[1] = way[1];
+    Lessen(in, way, dt, wish);
     InterlockedIncrement(&s.held);
     return true;
 }
+inline bool ShaftWalls(const Stride& in, float* way);
+inline bool InShaft(const BYTE* mover, float dt, const Stride& in, float* wish) {
+    if (!mover || !in.start || !in.way || !in.wish || !in.forward || !in.up || !(dt > 0.0001f) || !g_echo.sam_entity || Rd<void*>(mover, 0x48) != g_echo.sam_entity) return false;
+    float way[4];
+    memcpy(way, in.way, 16), memcpy(wish, in.wish, 16);
+    if (!ShaftWalls(in, way)) return false;
+    Lessen(in, way, dt, wish), in.way[2] = way[2];
+    return true;
+}
 inline void WalkStepHook(BYTE* mover, float dt, const double* start, float* way, const float* wish, const float* forward, const float* up, float d) {
-    alignas(16) float less[4];
+    alignas(16) float less[4], held[4];
     const float* use = wish;
+    if (InShaft(mover, dt, {start, way, wish, forward, up}, held)) use = wish = held;
     if (g_solid.there && !g_solid.dead && !g_echo.off) __try {
             if (SoftStop(mover, dt, {start, way, wish, forward, up}, less)) use = less;
         } __except (FeatureFault(GetExceptionInformation(), &g_solid.dead, "soft collision")) {

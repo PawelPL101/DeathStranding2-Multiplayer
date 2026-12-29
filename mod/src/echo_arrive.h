@@ -34,20 +34,21 @@ inline bool Arrives(Arriving& a, LONG64 bits, int room_step, LONG64 now) {
 }
 
 constexpr int kStayFor = 20;
-constexpr double kStayNear = 15;
+constexpr double kStayNear = 15, kStayJump = 2;
 struct Staying {
     bool known = false, over = false;
-    double from[3] = {};
+    double from[3] = {}, last[3] = {};
     LONG64 since = 0;
 };
 inline bool StaysHere(Staying& s, LONG64 bits, int room_step, const double* at, LONG64 now) {
     constexpr LONG64 room = 1ll << 3, scene = 1ll << 6 | 1ll << 7;
     const LONG64 leave = bits & kLeaveBits;
     if (!at) return s = Staying{}, false;
-    if (!leave) return s = Staying{}, s.known = true, memcpy(s.from, at, 24), false;
+    if (!leave) return s = Staying{}, s.known = true, memcpy(s.from, at, 24), memcpy(s.last, at, 24), false;
     if (!s.known || s.over) return false;
     if (!s.since) s.since = now;
-    const bool inside = (leave & room) && room_step >= 3;
+    const bool inside = (leave & room) && (room_step >= 3 || Metres(at, s.last) > kStayJump);
+    memcpy(s.last, at, 24);
     s.over = (leave & ~(room | scene)) || inside || now - s.since > kStayFor * g_echo.freq || !(Metres(at, s.from) <= kStayNear);
     return !s.over;
 }

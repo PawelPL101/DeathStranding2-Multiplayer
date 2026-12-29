@@ -513,6 +513,7 @@ inline bool SeatHolds();
 #include "enemy_look.h"
 #include "echo_harm.h"
 #include "echo_spot.h"
+#include "scene_doors.h"
 #include "echo_lift.h"
 #include "hold_hands.h"
 #include "join_screen.h"
@@ -812,6 +813,7 @@ inline void BodyTick(bool world, BYTE* sam) {
     SeatStep(world, sam, seen);
     RideWatchStep(world, sam);
     RopeStep(world, sam, seen);
+    DoorsStep(world);
     GateStep(world, sam);
     SavingStep(world);
     LeaveStep();
