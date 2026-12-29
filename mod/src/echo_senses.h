@@ -214,7 +214,7 @@ inline thread_local bool t_for_him = false;
 inline bool ThrownByMe(const BYTE* e) {
     if (!g_thrower_known || Rd<const BYTE*>(e, 0) != g_echo.base + kThrownVtable) return false;
     const BYTE* const who = Rd<const BYTE*>(e, 0x358);
-    return who && (who - 0x20 == g_echo.sam_entity || who - 0x20 == MyRide());
+    return who && (who - 0x20 == g_echo.sam_entity || who - 0x20 == MyRide() || ThrownForBoth(who - 0x20));
 }
 inline int WhoseSound(BYTE* e) {
     for (int i = 0; e && i < 8; ++i, e = Rd<BYTE*>(e, 0x80)) {
@@ -307,6 +307,7 @@ inline void ForgetRideLoop(void* inst) {
 }
 constexpr int kCloseBy = 3;
 inline bool CloseToSam(const BYTE* e) {
+    if (!g_echo.sam_model || g_echo.s.bits0 & (1ll << 13 | 1ll << 24 | 1ll << 31)) return false;
     double far2 = 0;
     for (int i = 0; i < 3; ++i) {
         const double d = Rd<double>(e + 0xE8, i * 8) - Rd<double>(static_cast<const BYTE*>(g_echo.sam_entity) + 0xE8, i * 8);

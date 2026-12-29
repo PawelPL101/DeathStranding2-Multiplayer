@@ -8,7 +8,7 @@ constexpr char kWordOtherGame[] = "Other game version";
 constexpr char kWordOtherMod[] = "Other mod version";
 constexpr char kWordPlayers[] = "Players";
 constexpr char kWordKick[] = "Kick";
-constexpr char kWordLan[] = "LAN", kWordOnline[] = "Online", kWordHost[] = "Host Game", kWordBack[] = "Back";
+constexpr char kWordLan[] = "LAN", kWordOnline[] = "Online", kWordHost[] = "Host Game", kWordIsHost[] = "Host", kWordBack[] = "Back";
 constexpr char kWordYourGame[] = "Your Game", kWordOnlineLater[] = "Coming later";
 constexpr char kAboutHost[] = "Open your game to the other PCs in your home.\n\nPick a save, and they find your game here under Open Games.";
 constexpr char kAboutLeave[] = "Stop hosting, or leave the game you picked.";

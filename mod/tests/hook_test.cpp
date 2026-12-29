@@ -773,6 +773,7 @@ static bool Wanted(const char* name) {
 }
 int wmain(int argc, wchar_t** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
+    ds2coop::g_any_things = true, ds2coop::g_dir.none = true;
     SetUnhandledExceptionFilter([](EXCEPTION_POINTERS* x) -> LONG {
         BYTE* at = static_cast<BYTE*>(x->ExceptionRecord->ExceptionAddress);
         printf("CRASH %08lX at %p (game image +%llX, test +%llX), address %llX, calls so far [%s]\n", x->ExceptionRecord->ExceptionCode, at,

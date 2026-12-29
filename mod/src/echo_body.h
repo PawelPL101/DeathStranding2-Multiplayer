@@ -536,7 +536,9 @@ inline bool SeatHolds();
 #include "cargo_found.h"
 #include "world_same.h"
 #include "echo_lead.h"
+#include "echo_mule_odradek.h"
 #include "echo_volley.h"
+#include "echo_scanned.h"
 #include "save_materials.h"
 #include "save_gate.h"
 #include "save_copy.h"
@@ -550,6 +552,7 @@ inline bool SeatHolds();
 #include "world_ride_lead.h"
 #include "world_ride_seat.h"
 #include "world_ride_near.h"
+#include "echo_crew.h"
 #include "ride_watch.h"
 namespace ds2coop {
 
@@ -691,14 +694,15 @@ inline void BodyStep(bool world, BYTE* sam, bool f5, bool f6, bool f7, bool f9) 
     };
     const char* why = g_body.entity ? stop() : nullptr;
     if (why) RemoveBody(why);
-    ItemsClean(calm);
-    TidyIds(!calm);
+    const bool shown = calm || (world && sam && g_arriving);
+    ItemsClean(calm, shown);
+    TidyIds(!shown);
     LoadStep(calm, sam);
     FilesStep(calm);
     KeepPlaces(!calm || paused);
     SnowStep(calm, sam);
     TryFigures();
-    Guarded(&g_voices.rec_dead, "my sounds for him", [&] { CleanSounds(calm); });
+    Guarded(&g_voices.rec_dead, "my sounds for him", [&] { CleanSounds(shown); });
     if (g_apart && !calm) Guarded(&g_voices.dead, "his sounds", [] { StopLoops(); });
     Guarded(&g_shots.dead, "empty cases and glows", [&] { RunShots(calm && g_body.entity && g_body.suit && g_body.mode == 1 && g_body.boots_in == 0, !calm, !world || !sam); });
     Guarded(&g_fx.dead, "move effects", [&] { calm ? RunFx(g_body.entity && g_body.suit && g_body.mode == 1 && g_body.boots_in == 0, true) : ForgetFx(); });
@@ -795,6 +799,7 @@ inline void BodyTick(bool world, BYTE* sam) {
     HarmStep(world);
     PuppetsStep(world);
     PresentStep(world);
+    CrewStep(world);
     LeadStep(world);
     HappenStep(world);
 #ifndef DS2COOP_RELEASE
@@ -802,6 +807,7 @@ inline void BodyTick(bool world, BYTE* sam) {
 #endif
     HurtStep(world);
     VolleyStep(world);
+    ScannedStep(world);
     NoticedStep(world);
     PlayersStep(world);
     NamesStep(world);

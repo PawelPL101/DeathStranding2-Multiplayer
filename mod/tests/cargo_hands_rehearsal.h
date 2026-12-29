@@ -259,7 +259,7 @@ static void CargoHandsRehearsal(BYTE* img) {
 
     memset(g_ck_item, 0, sizeof(g_ck_item));
     for (int i = 0; i < 8; ++i) CkInt(g_ck_item[i], 0x44, 0x1000 + i), CkInt(g_ck_item[i], 0x68, 100), CkInt(g_ck_item[i], 0x64, 50), CkInt(g_ck_item[i], 0x58, 10), g_gr_item[i] = g_ck_item[i];
-    g_ck_item[1][0x49] = 6, g_ck_item[2][0x7C] = 1, g_ck_item[3][0x48] = 3, CkInt(g_ck_item[4], 0x44, 0x7F544FFE), g_ck_item[6][0x48] = 2;
+    g_ck_item[1][0x49] = 6, g_ck_item[2][0x7C] = 1, g_ck_item[3][0x48] = 3, CkInt(g_ck_item[4], 0x44, 0x7F544FFE), g_ck_item[6][0x48] = 2, g_ck_item[6][0x49] = 18;
     CkInt(g_gr_items, 0x18, 7), Put(g_gr_items, 0x20, U(g_gr_item));
     size_t room = 0;
     for (const auto& part : kGrParts) room += part.bytes;

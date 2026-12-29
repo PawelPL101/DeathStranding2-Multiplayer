@@ -17,7 +17,7 @@ constexpr uint32_t kTravelMove = 0x13C0390;
 constexpr int kLiftPatience = 900, kLiftWrong = 5;
 constexpr uint32_t kBaggage = 0x623EA48;
 constexpr LONG64 kTravels = 1ll << 13;
-constexpr LONG64 kLiftFine = 1ll << 33 | 1ll << 35 | 1ll << 43 | 1ll << 44 | 1ll << 46 | 1ll << 47 | 1ll << 48 | 1ll << 52 | 1ll << 53;
+constexpr LONG64 kLiftFine = 1ll << 60   | 1ll << 33 | 1ll << 35 | 1ll << 43 | 1ll << 44 | 1ll << 46 | 1ll << 47 | 1ll << 48 | 1ll << 52 | 1ll << 53;
 constexpr LONG64 kLiftNever2 = 1ll | 1ll << 3 | 1ll << 5 | 1ll << 6 | 1ll << 7 | 1ll << 10 | 1ll << 15 | 1ll << 20;
 
 enum class LiftPhase { Waits, Asked, Travels, Done };

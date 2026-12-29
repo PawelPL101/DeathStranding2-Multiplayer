@@ -126,6 +126,7 @@ static void PeopleRehearsal(BYTE* img) {
     Check(hp.no_room > 0 && sound && !gp.refused, "people: with more than there is room for, the rest is left out and counted");
     guest_x = 5000;
     run(300);
+    printf("      people: apart: now %d %d %d, his %d; best %d %d %d\n", gp.match.both, gp.match.only_his, gp.match.only_mine, hp.match.only_mine, gp.best.both, gp.best.only_his, gp.best.only_mine);
     Check(!gp.match.both && !gp.match.only_his && !gp.match.only_mine && !hp.match.only_mine && gp.best.both == 12 && gp.best.only_his == 116 && gp.best.only_mine == 1, "people: with the two far apart nobody is compared, and the fullest look is kept");
     world = false;
     run(120);

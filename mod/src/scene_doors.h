@@ -10,7 +10,7 @@ constexpr double kDoorCloses = 3, kPlateWide = 6.5, kPlateTall = 3, kPlateUp = 2
 constexpr int kPlateTimes = 16, kFloors = 8;
 constexpr double kHoleLost = 60, kHoleOpens = 0.03, kHoleDeep = 1.5, kHoleEdge = 0.4, kHoleBelow = 0.2, kHoleWaits = 0.3;
 
-enum : uint32_t { kDoorStation = 1, kDoorPlate };
+enum : uint32_t { kDoorStation = 1, kDoorPlate, kDoorGate };
 struct DoorRow {
     uint32_t state, kind;
     Id who;
@@ -70,10 +70,12 @@ struct Doors {
 };
 inline Doors g_doors;
 
+#include "ship_gates.h"
 inline bool GoodDoor(const DoorRow& r) {
     for (const float v : r.off)
         if (!(fabsf(v) <= static_cast<float>(kPlateMost))) return false;
     if (None(r.who) || r.once > 1 || r.at < 0) return false;
+    if (r.kind == kDoorGate) return r.want < kGates && !r.once && r.at > 0 && GoodGate(r.off);
     return r.kind == kDoorStation ? r.want < kNoRequest && r.want != 4 : r.kind == kDoorPlate && r.want == kNoRequest && r.at > 0;
 }
 constexpr Field kDoorSent[] = {{offsetof(DoorRow, kind), offsetof(DoorRow, at) - offsetof(DoorRow, kind), false}, {offsetof(DoorRow, at), 8, true}};
@@ -363,6 +365,11 @@ inline void TellDoors(Doors& d, bool tells, LONG64 now) {
         for (const Plate& p : d.plate)
             if (!None(p.who) && p.seen > stale && !p.moved && fabs(p.mine[0]) + fabs(p.mine[1]) + fabs(p.mine[2]) > kPlateStill) tell(kDoorPlate, p.who, kNoRequest, p.rides, p.mine);
     }
+    GatesStep(d.now, kDoors, DoorsNow(), tells, [&](const Id& who, const double* off) {
+        BYTE k = 0;
+        while (k < kGates - 1 && !(g_gates.gate[k].who == who)) ++k;
+        tell(kDoorGate, who, k, 0, off), g_gates.told += 1;
+    });
     for (DoorRow& r : d.mine)
         r.spare[0] ? (void)(r.spare[0] = 0) : (void)(r = {});
 }
@@ -421,6 +428,7 @@ inline void LogDoors() {
     if (!g_log_now || !g_two_pcs) return;
     g_log_now("the lift and doors of his scene: %s | mine told %d, no room %d | his: asked %d times, switched on for it %d, lowered %d (%.2f m), holes in the floor %d, I fell in %d, put back up %d, kept open for me %d | refused %ld",
               !d.on ? d.no_room ? "OFF (no room)" : "OFF (the game's code differs)" : d.dead ? "OFF AFTER A FAULT" : "on", d.told, d.full, d.opened, d.shown, d.lowered, d.lowest, d.holes, d.falls, d.rescued, d.kept_open, d.refused);
+    g_log_now("the ship's doors: %s | mine told in %d steps | his: opened %d, put %ld times | locks freed after a fault %ld", !d.on ? "OFF" : g_gates.dead ? "OFF AFTER A FAULT" : "on", g_gates.told, g_gates.opened, g_gates.put, g_locks_freed);
 }
 
 }

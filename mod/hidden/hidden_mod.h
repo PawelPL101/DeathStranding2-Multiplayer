@@ -44,6 +44,28 @@ inline int HiddenTell(char* json, int room) {
     t.Put(",\"rides\":{\"told\":%d,\"his_here\":%d,\"dead\":%ld},\"people\":{\"now\":%d,\"bandits\":%d,\"porters\":%d}", told, here, g_rides.dead, g_people.now, g_people.bandits, g_people.porters);
     return t.n;
 }
+inline void HiddenGear(HiddenText& t) {
+    const Frame *const mine = NewestFrame(), *const his = g_items.frames ? &g_items.ring[(g_items.frames - 1) % kFrames] : nullptr;
+    const BYTE *const sam = LocalPlayerEntity(), *const room = RoomState();
+    const LONG64 now = Now();
+    double lift = 0;
+    for (const Plate& p : g_doors.plate)
+        if (!None(p.who) && fabs(p.moved ? p.off[2] : p.mine[2]) > fabs(lift)) lift = p.moved ? p.off[2] : p.mine[2];
+    int drawn = 0;
+    for (const Piece& q : g_items.piece) drawn += q.entity && q.drawn;
+    t.Put("{\"ok\":true,\"bits\":\"%llX\",\"arriving\":%d,\"stays\":%d,\"room\":%d,\"kind\":%d,\"menu\":%d,\"sent\":%lld,\"sent_items\":%d,\"sent_shown\":%d,\"had\":%lld,\"had_items\":%d,\"live\":%d,\"drawn\":%d,\"made\":%d,\"body\":%d,\"suit\":%d,\"boots\":%d,\"dress\":%d,", g_echo.s.bits0, g_arriving, g_stays,
+          room ? Rd<int>(room, 0x60) : -1, SceneKind(), g_echo.s.menu_sam_state, *g_my_framed, mine ? mine->items : -1, g_cargo_look.shown, g_items.frames, his ? his->items : -1, static_cast<int>(g_items.live), drawn, static_cast<int>(g_items.made), g_body.entity != nullptr, g_body.suit != nullptr, g_body.boots_in, g_body.dress_in);
+    for (const Plate& p : g_doors.plate)
+        if (!None(p.who) && p.moved && p.tells) {
+            const PlateTime& n = p.told[(p.tells - 1) % kPlateTimes];
+            double raw[3] = {};
+            const LONG64 at = DoorsNow().shown;
+            PlateAt(p, at, raw);
+            t.Put("\"told\":%.3f,\"told_age\":%.2f,\"behind\":%.2f,\"raw\":%.3f,\"tells\":%d,", n.off[2], static_cast<double>(Clock() - n.at) / static_cast<double>(g_echo.freq), at ? static_cast<double>(Clock() - at) / static_cast<double>(g_echo.freq) : -1.0, raw[2], p.tells);
+            break;
+        }
+    t.Put("\"sam\":%.3f,\"his\":%.3f,\"lift\":%.3f,\"age\":%.2f}", sam ? Rd<double>(sam, 0xF8) : 0.0, Rd<double>(g_body.spot, 16), lift, his ? static_cast<double>(now - his->qpc) / static_cast<double>(g_echo.freq) : -1.0);
+}
 inline void HiddenDoors(HiddenText& t, float metres) {
     const BYTE *const m = Rd<const BYTE*>(g_echo.base, 0x623F9B0), *const sam = LocalPlayerEntity();
     t.Put("{\"ok\":true,\"near\":[");
@@ -94,10 +116,19 @@ inline void HiddenPeople(HiddenText& t, float metres) {
         const BYTE *const low = PuppetPart(body, kTypeNpcLow), *const bandit = PuppetLow(body);
         const BYTE* const set = bandit ? Rd<const BYTE*>(bandit, 0x4E8) : nullptr;
         const Person* const known = PersonOfId(g_people.mine, id);
-        t.Put("%s[\"%llx\",\"%08X\",\"%08X\",%d,%d,%.1f,%.1f,%.1f,%d,%d,%d,%d,%d]", any ? "," : "", id, low ? Rd<uint32_t>(low, 0x5C) : 0, known ? Short(known->spot) : 0, static_cast<int>(id >> 56),
-              set ? static_cast<int>(Rd<uint32_t>(set, 0x40)) : -1, at[0], at[1], at[2], bandit ? Rd<int>(bandit, 0x2D8) : -1, static_cast<int>(Rd<uint64_t>(body, 0x98) >> 9 & 1), known ? 1 : 0, OtherOwns(id) ? 1 : 0, Leads(id) ? 1 : 0);
+        const BYTE* const hurt = bandit ? PuppetPart(body, kTypeBanditDamage) : nullptr;
+        const Gauge life = hurt ? LifeOf(hurt) : Gauge{}, mind = hurt ? MindOf(hurt) : Gauge{};
+        t.Put("%s[\"%llx\",\"%08X\",\"%08X\",%d,%d,%.1f,%.1f,%.1f,%d,%d,%d,%d,%d,\"%p\",%.0f,%.0f]", any ? "," : "", id, low ? Rd<uint32_t>(low, 0x5C) : 0, known ? Short(known->spot) : 0, static_cast<int>(id >> 56),
+              set ? static_cast<int>(Rd<uint32_t>(set, 0x40)) : -1, at[0], at[1], at[2], bandit ? Rd<int>(bandit, 0x2D8) : -1, static_cast<int>(Rd<uint64_t>(body, 0x98) >> 9 & 1), known ? 1 : 0, OtherOwns(id) ? 1 : 0, Leads(id) ? 1 : 0, bandit, life.there ? life.now : -1, mind.there ? mind.now : -1);
         any = true;
     }
+    BYTE* const sam_now = static_cast<BYTE*>(g_echo.sam_entity);
+    const BYTE* const arm = sam_now ? MyScanArm(sam_now) : nullptr;
+    t.Put("],\"scan\":[%d,%d,%d,%d],\"x\":[", arm ? Rd<int>(arm, 0x120) : -1, g_scanned.scans, g_scanned.found_him, g_scanned.lits);
+    t.Put("],\"hurt\":[%d,%d,%d,%d,%d,%d],\"thrown\":%ld,\"flying\":[", static_cast<int>(g_hurt.touched[1] + g_hurt.touched[2] + g_hurt.touched[3] + g_hurt.touched[4] + g_hurt.touched[5]), static_cast<int>(g_hurt.touched[1]), g_hurt.told[1], g_hurt.told[2] + g_hurt.told[3] + g_hurt.told[4] + g_hurt.told[5], g_hurt.given, g_ears.state, g_thrown.enemies);
+    bool more = false;
+    for (const Flying& f : g_thrown.flying)
+        if (f.entity) t.Put("%s[%.1f,%.1f,%.1f]", more ? "," : "", f.at[0], f.at[1], f.at[2]), more = true;
     t.Put("]}");
 }
 inline bool HiddenCommand(const char* line, char* json, int room) {
@@ -105,6 +136,8 @@ inline bool HiddenCommand(const char* line, char* json, int room) {
     float metres = 60;
     double at[4] = {};
     if (!strncmp(line, "probe", 5)) return sscanf_s(line + 5, "%lf %lf %lf %lf", &at[0], &at[1], &at[2], &at[3]), HiddenProbe(t, at[0], at[1], at[2], at[3]), true;
+    if (!strncmp(line, "groans", 6)) return t.Put("{\"ok\":true,\"known\":%ld,\"far_off\":%d,\"refused\":%d}", g_voices.groans, g_voices.far_off, g_voices.refused), true;
+    if (!strncmp(line, "gear", 4)) return HiddenGear(t), true;
     if (!strncmp(line, "doors", 5)) return sscanf_s(line + 5, "%f", &metres), HiddenDoors(t, metres), true;
     if (!strncmp(line, "present ", 8)) return InterlockedExchange(&g_present.dead, line[8] == '0'), t.Put("{\"ok\":true,\"dead\":%ld,\"on\":%d,\"sent\":%d}", g_present.dead, g_present.on ? 1 : 0, g_present.sent_out), true;
     if (!strncmp(line, "people", 6)) return sscanf_s(line + 6, "%f", &metres), HiddenPeople(t, metres), true;

@@ -1,7 +1,10 @@
+// Includes code from Stranded Together 2 by TrollTaylor, https://github.com/TrollTaylor/stranded-together-2
+// Copyright (C) 2026 TrollTaylor and contributors, GPL-3.0, changed: whom an enemy turns to, and that his alarm goes with him (TurnsTo, AlarmOf).
 #pragma once
 
 namespace ds2coop {
 
+constexpr uint32_t kHarmAdd = 0x18B5C30, kHarmNew = 0xBAFA10;
 constexpr uint32_t kPlacePerson = 0x1AF2DF0, kHitPerson = 0x18B2A00;
 constexpr uint32_t kTypeGroundMover = 0x4482750, kTypeBanditDamage = 0x44582C0;
 constexpr uint16_t kSleepHits[] = {49, 54, 122};
@@ -9,7 +12,8 @@ constexpr double kPorterAway = 120, kPorterApart = 3;
 constexpr double kPuppetNear = 60, kPuppetApart = 25, kPuppetMost = 400, kPuppetReach = 250, kPuppetUnseen = 50;
 constexpr double kOwnClear = 80, kOwnBack = 60, kOwnReach = 100, kOwnNearer = 15;
 constexpr double kOwnKeeps = 10, kOwnWakes = 2, kOwnWaits = 20, kOwnSame = 5;
-enum PuppetMarks : uint32_t { kMarkAwake = 1, kMarkYours = 2, kMarkBusy = 4, kMarkLeftOut = 8, kMarkThere = 16, kMarkOut = 32, kMarksAll = 63 };
+enum PuppetMarks : uint32_t { kMarkAwake = 1, kMarkYours = 2, kMarkBusy = 4, kMarkLeftOut = 8, kMarkThere = 16, kMarkOut = 32, kMarkAlarm = 64  , kMarksAll = 64 * 5 - 1, kMarkTied = 512, kMarkDrives = 1024 };
+constexpr uint32_t kWary = 2;
 inline uint32_t PresentMarks(const BYTE* low);
 constexpr double kElsewhereFar = 640, kElsewhereNear = 600;
 
@@ -32,22 +36,33 @@ struct Followed {
     uint64_t id;
     LONG64 apart_since, down_since, placed_at, hit_at;
     int placed, hits;
+    LONG64 lies_since, up_since, woken_at;
+    int woken;
 };
 struct FellThere {
     Id spot;
     uint32_t name, kind, area;
     LONG64 heard, hit_at;
     int hits;
+    bool tied;
 };
 constexpr int kFellRoom = 64;
 constexpr double kFellKept = 300;
+struct Tied {
+    uint64_t id;
+    LONG64 asked;
+    int asks;
+};
 struct Puppets {
+    Tied tied[kPeople] = {};
+    int tied_now = 0, tied_here = 0, freed_here = 0;
     Puppet mine[kPeople] = {}, his[kPeople] = {};
     Followed follow[kPeople] = {};
     Owned owned[kPeople] = {};
     uint64_t theirs[kPeople] = {};
     FellThere fell_there[kFellRoom] = {};
     int kept_fell = 0, fell_later = 0;
+    int turned = 0, alarmed = 0;
     int given = 0, given_most = 0, gave = 0, took = 0, gave_asleep = 0, waited = 0;
     int busy_here = 0, busy_there = 0, not_agreed = 0;
     uint32_t busy_bits = 0;
@@ -57,6 +72,7 @@ struct Puppets {
     int told = 0, told_down = 0;
     int same = 0, twice = 0, alone = 0, other_kind = 0, asleep = 0, bound = 0, not_walking = 0, apart = 0, in_sight = 0, too_far = 0, only_here_down = 0;
     int porters_moved = 0;
+    int woken = 0, held_down = 0;
     int placed = 0, hit = 0, fell = 0, would_not_fall = 0, no_hit = 0, most_same = 0;
     float farthest = 0, farthest_ever = 0;
 };
@@ -71,10 +87,12 @@ struct PuppetIn {
 };
 inline bool Theirs(const PuppetIn& in, int i, uint64_t id) { return in.theirs ? in.theirs[i] == id : in.follows; }
 
+inline uint32_t CrewSeat(const BYTE* body);
+inline int CrewGives(int i, int there, const BYTE* body, bool given, uint32_t his_marks);
 inline bool GoodPuppet(const Puppet& p) {
     for (float v : p.at)
         if (!(fabsf(v) < 1e5f)) return false;
-    return p.life < kPuppetLives && p.marks <= kMarksAll && (p.marks & (kMarkLeftOut | kMarkThere)) != (kMarkLeftOut | kMarkThere);
+    return p.life < kPuppetLives && (p.marks & ~(kMarkTied | kMarkDrives)) <= kMarksAll && (p.marks & (kMarkLeftOut | kMarkThere)) != (kMarkLeftOut | kMarkThere);
 }
 constexpr Field kPuppetSent[] = {{offsetof(Puppet, name), sizeof(uint32_t) * 6, false}};
 inline void SetPuppetTableAt(Tables* all, Puppet* list, Puppets* with) {
@@ -113,9 +131,33 @@ inline BYTE* PuppetLow(BYTE* body) {
     BYTE* const low = PuppetPart(body, kTypeNpcLow);
     return low && Rd<const BYTE*>(low, 0) == g_echo.base + kBanditLowVtable ? low : nullptr;
 }
+inline bool IsTied(const BYTE* low) { return Rd<int>(low, 0x2D8) == 4 && Rd<uint32_t>(low, 0x2DC) & 0x80000; }
 inline uint32_t PuppetState(const BYTE* low) {
     const int state = Rd<int>(low, 0x2D8);
     return state == 4 ? kPuppetDown : state == 3 ? kPuppetDead : state == 5 ? kPuppetTaken : kPuppetUp;
+}
+
+struct Alarm { int level; float sure, rises; };
+inline Alarm* AlarmOf(BYTE* low, uint32_t kind) {
+    Alarm* const a = low && kind >> 8 && kind >> 8 < 5 && kind >> 8 != kPorterType + 1 ? reinterpret_cast<Alarm*>(low + 0xF8) : nullptr;
+    return a && a->level >= 0 && a->level <= 4 && a->sure >= 0 && a->sure <= 100 ? a : nullptr;
+}
+inline uint32_t AlarmTold(uint32_t marks) { return (marks & kMarksAll) / kMarkAlarm; }
+inline void TakeAlarm(Puppets& p, BYTE* low, uint32_t kind, uint32_t level) {
+    Alarm* const a = AlarmOf(low, kind);
+    if (!a || level > 4 || a->level >= static_cast<int>(level)) return;
+    *a = {static_cast<int>(level), level == 4 ? 100.0f : 0.0f, level == 4 ? 1.0f : 0.0f}, ++p.alarmed;
+}
+inline bool BeforeHisEyes(const BYTE* body, const double* who, double far_off) {
+    double ahead = 0;
+    for (int k = 0; k < 3; ++k) ahead += (who[k] - Rd<double>(body, 0xE8 + static_cast<size_t>(k) * 8)) * Rd<float>(body, 0x100 + 12 + static_cast<size_t>(k) * 4);
+    return far_off < 35 && ahead > 0.5 * far_off;
+}
+inline bool TurnsTo(double owner, bool owner_seen, double other, bool other_seen, uint32_t alarm) {
+    const bool wary = alarm >= kWary;
+    if (!(other_seen || other < 8 || (wary && other < 60))) return false;
+    const auto pull = [](double d, bool seen) { return (d + 2) * (seen ? 0.7 : 1); };
+    return pull(other, other_seen) < pull(owner, owner_seen) * (wary ? 0.7 : 1) * 0.7;
 }
 
 inline void TellPuppets(Puppets& p, const People& people, const PuppetIn& in) {
@@ -141,7 +183,8 @@ inline void TellPuppets(Puppets& p, const People& people, const PuppetIn& in) {
             if (!GoodPuppet(now)) { e = {}; continue; }
             const BYTE* const mover = PuppetPart(body, kTypeGroundMover);
             now.marks = (Rd<uint64_t>(body, 0x98) >> 9 & 1 ? 0 : kMarkAwake) | (Rd<uint32_t>(low, 0x68) & 0x14 || (now.life == kPuppetUp && (!mover || !mover[0x68])) ? kMarkBusy : 0) |
-                        (given ? kMarkYours : 0) | PresentMarks(low);
+                        (given ? kMarkYours : 0) | (IsTied(low) ? kMarkTied : 0) | (CrewSeat(body) & 1 ? kMarkDrives : 0) | PresentMarks(low);
+            if (const Alarm* const a = AlarmOf(low, who.kind)) now.marks += static_cast<uint32_t>(a->level) * kMarkAlarm;
             if (e.state != 2 || moved >= 0.25 || now.life != e.life || now.marks != e.marks) e = now;
             e.at_time = in.now;
         }
@@ -181,9 +224,20 @@ inline void DecideOwners(Puppets& p, const People& people, const PuppetIn& in) {
         }
         me = sqrt(me), him = sqrt(him);
         const bool sleeps = here_awake != there_awake;
-        bool give = false;
+        bool give = false, turns = false;
+        const Alarm* const own = AlarmOf(low, who.kind);
+        const uint32_t alarm = o.given ? AlarmTold(his.marks) : own ? static_cast<uint32_t>(own->level) : 0;
         if (sleeps) give = there_awake;
         else if (here_awake) give = o.given ? me > kOwnBack && him < me + kOwnNearer : me > kOwnClear && him < kOwnReach && him + kOwnNearer < me;
+        if (own && here_awake && there_awake && his.life == kPuppetUp && Rd<int>(low, 0x2D8) == 1 && !(Rd<uint32_t>(low, 0x68) & 0x14) && !(his.marks & kMarkBusy)) {
+            const bool sees_me = BeforeHisEyes(body, in.me, me), sees_him = BeforeHisEyes(body, in.him, him);
+            turns = o.given ? TurnsTo(him, sees_him, me, sees_me, alarm) : TurnsTo(me, sees_me, him, sees_him, alarm);
+            if (turns) give = !o.given;
+            else if (alarm >= kWary && (o.given ? him : me) < 60) give = o.given;
+            else if (o.given && him < 60) give = true;
+        }
+        const int crew = sleeps ? -1 : CrewGives(i, there, body, o.given, his.marks);
+        if (crew >= 0) give = crew != 0, turns = crew != static_cast<int>(o.given);
         if (give == o.given) { o.wanted = 0; }
         else {
             if (!o.wanted) o.wanted = in.now;
@@ -195,8 +249,11 @@ inline void DecideOwners(Puppets& p, const People& people, const PuppetIn& in) {
             double off2 = 0;
             for (int k = 0; k < 3; ++k) off2 += (his.at[k] - Rd<double>(body, 0xE8 + static_cast<size_t>(k) * 8)) * (his.at[k] - Rd<double>(body, 0xE8 + static_cast<size_t>(k) * 8));
             const bool agree = give || ((life == kPuppetUp) == (his.life == kPuppetUp) && off2 < kOwnSame * kOwnSame) || waits >= f * static_cast<LONG64>(kOwnWaits);
-            const bool due = static_cast<double>(waits) >= kOwnWakes * static_cast<double>(f) && (sleeps || static_cast<double>(kept) >= kOwnKeeps * static_cast<double>(f));
+            const bool turn_due = turns && waits >= f / 2 && kept >= (alarm >= kWary ? f * 5 : f * 3 / 2);
+            const bool due = turn_due || static_cast<double>(waits) >= kOwnWakes * static_cast<double>(f) && (sleeps || static_cast<double>(kept) >= kOwnKeeps * static_cast<double>(f));
             if (due && !busy && agree) {
+                if (!give) TakeAlarm(p, low, who.kind, AlarmTold(his.marks));
+                p.turned += turns;
                 o.given = give, o.changed = in.now, o.wanted = 0, ++(give ? p.gave : p.took), p.gave_asleep += give && sleeps;
             } else if (due) {
                 ++p.waited, p.busy_here += !give && bits, p.busy_there += !give && his.marks & kMarkBusy, p.not_agreed += !agree;
@@ -212,6 +269,8 @@ inline void ReadOwners(Puppets& p, const People& people) {
         const Person& who = people.mine[i];
         const int there = who.state == 2 ? PuppetThere(p, people, i) : -1;
         const bool mine = there >= 0 && p.his[there].marks & kMarkYours;
+        if (mine && p.theirs[i] == who.id)
+            if (BYTE* const body = PuppetBody(who.id)) TakeAlarm(p, PuppetLow(body), who.kind, AlarmTold(p.his[there].marks));
         p.theirs[i] = who.state == 2 && !mine ? who.id : 0, p.given += mine;
     }
     p.given_most = p.given > p.given_most ? p.given : p.given_most;
@@ -231,6 +290,17 @@ inline void PlacePuppet(BYTE* body, BYTE* low, const float* at) {
 struct SleepAsk { volatile LONG64 id; volatile LONG attack; LONG64 at; };
 inline SleepAsk g_sleep[8];
 inline volatile LONG g_sleep_runs = 0;
+constexpr LONG kTieAsk = -1;
+inline void TieNow(BYTE* part) {
+    BYTE* const gauges = Rd<BYTE*>(part, 0x168);
+    if (!gauges || !(Rd<BYTE>(gauges, 0xA0) & 1)) return;
+    const float before = Rd<float>(gauges, 0xA8) > 1 ? Rd<float>(gauges, 0xA8) : 1, none = 0;
+    alignas(32) BYTE r[0x100] = {};
+    Call<void*>(kHarmNew, static_cast<void*>(r));
+    r[0xFA] = r[0xFB] = 1;
+    memcpy(gauges + 0xA8, &before, 4), memcpy(gauges + 0xAC, &none, 4);
+    Call<void>(kHarmAdd, static_cast<void*>(part + 0x60), static_cast<const void*>(r));
+}
 inline void SleepHere(BYTE* part) {
     if (!g_sleep_runs) InterlockedExchange(&g_sleep_runs, 1);
     const BYTE* body = nullptr;
@@ -239,8 +309,21 @@ inline void SleepHere(BYTE* part) {
         if (!id || (!body && !(body = Rd<const BYTE*>(part, 0x48))) || Rd<LONG64>(body, 0x320) != id) continue;
         if (Rd<const BYTE*>(Rd<const BYTE*>(part, 0), 0x90) != g_echo.base + kHitPerson) continue;
         const LONG attack = a.attack;
-        if (InterlockedCompareExchange64(&a.id, 0, id) == id) Call<void>(kHitPerson, part, static_cast<uint32_t>(attack), false, false);
+        if (InterlockedCompareExchange64(&a.id, 0, id) == id) attack == kTieAsk ? TieNow(part) : Call<void>(kHitPerson, part, static_cast<uint32_t>(attack), false, false);
     }
+}
+inline bool AskHit(LONG64 id, LONG attack, LONG64 now) {
+    for (SleepAsk& a : g_sleep) {
+        if (a.id && now - a.at < g_echo.freq * 2) continue;
+        InterlockedExchange64(&a.id, 0), InterlockedExchange(&a.attack, attack), a.at = now;
+        return InterlockedExchange64(&a.id, id), true;
+    }
+    return false;
+}
+inline bool TiePuppet(BYTE* body, LONG64 now) {
+    BYTE* const part = g_sleep_runs ? PuppetPart(body, kTypeBanditDamage) : nullptr;
+    BYTE* const gauges = part && Rd<const BYTE*>(Rd<const BYTE*>(part, 0), 0x90) == g_echo.base + kHitPerson ? Rd<BYTE*>(part, 0x168) : nullptr;
+    return gauges && Rd<BYTE>(gauges, 0xA0) & 1 && AskHit(Rd<LONG64>(body, 0x320), kTieAsk, now);
 }
 inline bool HitPuppet(BYTE* body, LONG64 now) {
     if (!g_sleep_runs) return false;
@@ -252,20 +335,46 @@ inline bool HitPuppet(BYTE* body, LONG64 now) {
     BYTE* const* const rows = Rd<BYTE* const*>(known, 0x28);
     for (uint16_t attack : kSleepHits)
         for (int i = 0; rows && i < n && i < 4096; ++i)
-            if (rows[i] && Rd<uint16_t>(rows[i], 0x20) == attack) {
-                for (SleepAsk& a : g_sleep) {
-                    if (a.id && now - a.at < g_echo.freq * 2) continue;
-                    InterlockedExchange64(&a.id, 0), InterlockedExchange(&a.attack, attack), a.at = now;
-                    return InterlockedExchange64(&a.id, Rd<LONG64>(body, 0x320)), true;
-                }
-                return false;
-            }
+            if (rows[i] && Rd<uint16_t>(rows[i], 0x20) == attack) return AskHit(Rd<LONG64>(body, 0x320), attack, now);
     return false;
 }
 
 inline bool Leads(uint64_t id);
+inline void SleepsAsThere(Puppets& p, Followed& f, BYTE* body, const BYTE* low, uint32_t there, LONG64 now) {
+    if (Rd<int>(low, 0x2D8) != 4) { f.lies_since = f.up_since = 0, f.woken = 0; return; }
+    if (!f.lies_since) f.lies_since = now;
+    if (there != kPuppetUp) f.up_since = 0;
+    else if (!f.up_since) f.up_since = now;
+    BYTE* const part = Rd<uint32_t>(low, 0x68) & 0x14 ? nullptr : PuppetPart(body, kTypeBanditDamage);
+    BYTE* const gauges = part ? Rd<BYTE*>(part, 0x168) : nullptr;
+    if (!gauges || !(Rd<BYTE>(gauges, 0x50) & 1)) return;
+    const float most = Rd<float>(gauges, 0x60), sleeps = most * 0.97f;
+    if (!(most > 0 && most < 1e6f)) return;
+    const bool tied = IsTied(low) && Rd<BYTE>(gauges, 0xA0) & 1;
+    const float ropes = Rd<float>(gauges, 0xB0), holds = ropes * 0.97f;
+    if (there == kPuppetDown && tied && ropes > 0 && Rd<float>(gauges, 0xAC) > holds) memcpy(gauges + 0xAC, &holds, 4), ++p.held_down;
+    if (tied && there == kPuppetUp && (!f.up_since || now - f.lies_since < g_echo.freq * 5)) return;
+    if (there == kPuppetDown && Rd<float>(gauges, 0x5C) > sleeps) { memcpy(gauges + 0x5C, &sleeps, 4), ++p.held_down; return; }
+    if (!f.up_since || now - f.up_since < g_echo.freq / 2 || now - f.lies_since < g_echo.freq * 2 || f.woken >= 3 || (f.woken_at && now - f.woken_at < g_echo.freq * 3)) return;
+    memcpy(gauges + 0x5C, &most, 4), f.woken_at = now, ++f.woken, ++p.woken;
+    if (tied && ropes > 0 && ropes < 1e6f) memcpy(gauges + 0xAC, &ropes, 4), ++p.freed_here;
+}
+inline void TiedAsThere(Puppets& p, int mine, const Person& here, const Puppet& told, LONG64 now) {
+    Tied& t = p.tied[mine];
+    if (t.id != here.id) t = {}, t.id = here.id;
+    if (!(told.marks & kMarkTied) || told.life != kPuppetDown) { t.asks = 0, t.asked = 0; return; }
+    ++p.tied_now;
+    if (t.asks >= 3) return;
+    BYTE *const body = PuppetBody(here.id), *const low = body ? PuppetLow(body) : nullptr;
+    if (!low) return;
+    if (IsTied(low)) { p.tied_here += t.asks > 0, t.asks = 9; return; }
+    const uint32_t life = PuppetState(low);
+    if ((life != kPuppetUp && life != kPuppetDown) || Rd<uint32_t>(low, 0x68) & 0x14 || Rd<uint64_t>(body, 0x98) >> 9 & 1) return;
+    if (t.asked && now - t.asked < g_echo.freq * 3 / 2) return;
+    if (TiePuppet(body, now)) t.asked = now, ++t.asks;
+}
 inline void FollowPuppets(Puppets& p, const People& people, const PuppetIn& in) {
-    p.same = p.twice = p.alone = p.other_kind = p.asleep = p.bound = p.not_walking = p.apart = p.in_sight = p.too_far = p.only_here_down = 0, p.farthest = 0;
+    p.same = p.twice = p.alone = p.other_kind = p.asleep = p.bound = p.not_walking = p.apart = p.in_sight = p.too_far = p.only_here_down = p.held_down = p.tied_now = 0, p.farthest = 0;
     static bool met[kPeople];
     memset(met, 0, sizeof(met));
     int room = 2;
@@ -281,6 +390,7 @@ inline void FollowPuppets(Puppets& p, const People& people, const PuppetIn& in) 
         if (!found) { ++p.alone; continue; }
         if (found > 1 || of_them > 1) { ++p.twice; continue; }
         const Person& here = people.mine[mine];
+        if (here.kind == there.kind && here.kind >> 8 != 5) TiedAsThere(p, mine, here, told, in.now);
         if (!Theirs(in, mine, here.id)) continue;
         if (here.kind != there.kind || here.kind >> 8 == 5) { ++p.other_kind; continue; }
         ++p.same;
@@ -298,9 +408,10 @@ inline void FollowPuppets(Puppets& p, const People& people, const PuppetIn& in) 
         if (told.life == kPuppetUp || told.life == kPuppetTaken) f.down_since = f.hit_at = 0, f.hits = 0;
         if (f.hits > 0 && f.hits < 9 && life == kPuppetDown) f.hits = 9, ++p.fell;
         p.only_here_down += told.life == kPuppetUp && life != kPuppetUp;
+        SleepsAsThere(p, f, body, low, told.life, in.now);
         if (Rd<int>(low, 0x2D8) != 1 || told.life == kPuppetTaken) { f.apart_since = f.down_since = 0; continue; }
         const bool aside = Rd<uint64_t>(body, 0x98) >> 9 & 1;
-        if (aside && here.kind >> 8 == kPorterType + 1) {
+        if (aside && (here.kind >> 8 == kPorterType + 1 || !Rd<const BYTE*>(body, 0x80))) {
             ++p.asleep, f.down_since = 0;
             if (told.life != kPuppetUp || !(apart >= kPorterApart) || Rd<uint32_t>(low, 0x68) & 0x14) { f.apart_since = 0; continue; }
             if (!f.apart_since) f.apart_since = in.now;
@@ -359,7 +470,7 @@ inline void RememberFallen(Puppets& p, const People& people, const PuppetIn& in)
             continue;
         }
         if (!m && (m = free) != nullptr) *m = {}, m->spot = there.spot, m->name = there.name, m->kind = there.kind, m->area = there.area;
-        if (m) m->heard = in.now;
+        if (m) m->heard = in.now, m->tied = told.marks & kMarkTied;
     }
     p.kept_fell = 0;
     for (FellThere& m : p.fell_there) {
@@ -380,7 +491,8 @@ inline void RememberFallen(Puppets& p, const People& people, const PuppetIn& in)
         if (Rd<uint64_t>(body, 0x98) >> 9 & 1 || Rd<uint32_t>(low, 0x68) & 0x14 || !mover || !mover[0x68] || Rd<int>(low, 0x2D8) != 1) continue;
         if (m.hits && in.now - m.hit_at < g_echo.freq * 3) continue;
         if (m.hits >= 3) { m = {}; continue; }
-        ++m.hits, m.hit_at = in.now, HitPuppet(body, in.now);
+        ++m.hits, m.hit_at = in.now;
+        if (!m.tied || !TiePuppet(body, in.now)) HitPuppet(body, in.now);
     }
 }
 inline void PuppetsStep(Puppets& p, const People& people, const PuppetIn& in) {
@@ -449,13 +561,13 @@ inline void LogPuppets() {
     const Puppets& p = g_puppets;
     if (!g_log_now) return;
     g_log_now("people kept together%s%s: %s decides for them%s | told %d, of them not up %d | the same on both %d (most %d), only there %d, twice %d, of another kind %d, refused %ld | farthest apart %.0f m (ever %.0f) | "
-              "far apart %d: in my sight %d, too far %d; placed so far %d | hit so far %d, went down %d, would not %d, no such hit %d, down only here %d | left alone: put aside by the game %d, in a scene %d, not on foot %d | porters put where the other PC has them while the game rests them %d",
+              "far apart %d: in my sight %d, too far %d; placed so far %d | hit so far %d, went down %d, would not %d, no such hit %d, down only here %d; woken here %d | left alone: put aside by the game %d, in a scene %d, not on foot %d | porters put where the other PC has them while the game rests them %d",
               p.on ? "" : " (OFF: the game's code differs)", p.dead ? " (OFF AFTER A FAULT)" : "", OwnsPeople() ? "this PC" : "the other PC", g_guest_elsewhere ? " (the host is elsewhere)" : "", p.told, p.told_down,
-              p.same, p.most_same, p.alone, p.twice, p.other_kind, p.refused, p.farthest, p.farthest_ever, p.apart, p.in_sight, p.too_far, p.placed, p.hit, p.fell, p.would_not_fall, p.no_hit, p.only_here_down,
+              p.same, p.most_same, p.alone, p.twice, p.other_kind, p.refused, p.farthest, p.farthest_ever, p.apart, p.in_sight, p.too_far, p.placed, p.hit, p.fell, p.would_not_fall, p.no_hit, p.only_here_down, p.woken,
               p.asleep, p.bound, p.not_walking, p.porters_moved);
     if (g_two_pcs)
-        g_log_now("people, one owner each: the guest owns %d now (most %d) | given to him %d times, %d of them asleep at the host; taken back %d; should change but cannot yet %d (busy here %d, there %d, not in the same place or state %d; bits of the last %X) | lay there when last heard of %d, laid down here later %d", p.given, p.given_most, p.gave, p.gave_asleep,
-                  p.took, p.waited, p.busy_here, p.busy_there, p.not_agreed, p.busy_bits, p.kept_fell, p.fell_later);
+        g_log_now("people, one owner each: the guest owns %d now (most %d), %d times one turned to the other player, %d came alarmed | given to him %d times, %d of them asleep at the host; taken back %d; should change but cannot yet %d (busy here %d, there %d, not in the same place or state %d; bits of the last %X) | lay there when last heard of %d, laid down here later %d | tied up there %d, tied here for it %d, freed here %d", p.given, p.given_most, p.turned, p.alarmed, p.gave, p.gave_asleep,
+                  p.took, p.waited, p.busy_here, p.busy_there, p.not_agreed, p.busy_bits, p.kept_fell, p.fell_later, p.tied_now, p.tied_here, p.freed_here);
 }
 
 }
