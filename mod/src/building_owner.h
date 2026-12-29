@@ -17,6 +17,7 @@ constexpr int kOwnerTable = 28, kMostLikes = 999999999, kOurs = 1024, kKindOwnNa
 constexpr int kOwnerWait = 4, kOwnerLook = 5, kOwnerLines = 60;
 constexpr uint32_t kSetFinished = 0x4E8, kSetLikes = 0x728;
 enum OwnerLack : BYTE { kNoName = 1, kNoBuilder = 2, kLikesNever = 4, kLikesNoPlace = 8, kNotFinished = 16, kLooked = 0x80 };
+enum OwnerBuilder : BYTE { kBuilderNone = 1, kBuilderHis = 2, kBuilderOther = 3 };
 constexpr size_t kLikeList = 0x2C0;
 
 struct BuildOwner {
@@ -28,7 +29,7 @@ struct BuildOwner {
     int likes;
     char name[kNameRoom];
 };
-struct OwnerCopy { uint32_t number; LONG64 asked; int hand, use, place; bool named, again; BYTE lacks; };
+struct OwnerCopy { uint32_t number; LONG64 asked; int hand, use, place; bool named, again; BYTE lacks, builder; };
 struct OwnerDone { uint32_t number, run; int hand, use, all, place; };
 struct OwnerWait { uint32_t number; int hand, use; BYTE type; };
 struct LikesNow { int hand, use, total; BYTE type; bool there; };
@@ -292,8 +293,11 @@ inline void OwnerOfHis(Owners& w, Builds& b, int i, BYTE* m, const BuildIn& in) 
         a = {}, a.number = e.number, a.run = static_cast<uint32_t>(in.now / (g_echo.freq / 1000 + 1)) + ++w.runs, a.run += !a.run, a.state = 2;
         c.hand = c.use = 0;
     }
+    c.builder = 0;
     if (!e.number_here || !e.stood) return;
     const BYTE* const o = Call<BYTE*>(kBuildFind, m, e.number_here);
+    const int builder = o ? Rd<int>(o, 0x1E4) : 0;
+    c.builder = !builder ? kBuilderNone : builder == g_grades.shown.handle ? kBuilderHis : kBuilderOther;
     OwnerLook(w, c, e, m, o, in);
     if (!c.named) {
         if (c.number == e.number && !c.again && OwnerName(w, i, e.number)) BuildAgain(b, e, true, in), c.again = !e.number_here, w.again += c.again;

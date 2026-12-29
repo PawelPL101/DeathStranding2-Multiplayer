@@ -4,12 +4,12 @@ constexpr int kGhRoom = 0x800;
 struct GhWorld {
     BYTE accounts[0x1D4200], profiles[0x200], profile[0x100], bridges[0x100], record[3][0x100], entry[0x50], real[0x100];
     BYTE hud[0x800], info[0x200], texts[0x200], row[0x40], widget[0x100];
-    BYTE part[0x110][kGhRoom];
+    BYTE part[0x110][kGhRoom], sign[0x500], screen[0x100], set[0x300], place[0x100], box[0x80], size[0x40];
     BYTE* list[3];
     BYTE *writer[0x10], *star_of;
     int star_for;
     void* nothing[0x40];
-    int handle, copies, asked;
+    int handle, copies, asked, keys, ticks, icon;
     int64_t graded[5], liked;
     float level, bar;
     const BYTE* level_of;
@@ -46,6 +46,11 @@ static void GhTotal(const int64_t* v, BYTE** out) { g_gh->liked = *v, *out = GhT
 static float GhLevel(const BYTE* r) { return g_gh->level_of = r, g_gh->level; }
 static void GhBar(void*, float v) { g_gh->bar = v; }
 
+static void GhKeyText(void*, const BYTE* key, BYTE** out) { g_gh->keys |= 1 << *key, *out = GhText("key", 3); }
+static void GhStarTick(BYTE*) { ++g_gh->ticks; }
+static BYTE* GhBox(BYTE*) { return g_gh->box; }
+static void* GhIcon(int id) { return g_gh->icon = id, nullptr; }
+
 static void GradeRehearsal(BYTE* img) {
     Grades& g = g_grades;
     Check(g.on && g.profile.written && g.copy.written && g.bridge.written && img[kProfileOf] == 0xE9 && img[kProfileCopy] == 0xE9 && img[kBridgeFind] == 0xE9, "grade: the game's code is as it was read, and the three hooks are in");
@@ -55,7 +60,7 @@ static void GradeRehearsal(BYTE* img) {
         g.profile.Disable(), g.copy.Disable(), g.bridge.Disable();
         bool off = page.Allocate(img, 0x1000);
         PrepareGrades(page), off = off && g.on;
-        for (uint32_t at : {kProfileOf + 12, kProfileCopy + 9, kBridgeFind + 11, 0xC60496u, 0xC604A0u, 0xC604D0u, 0x1659D85u, 0x165CC24u, 0x15E1A3Fu, 0x15E19FBu, 0x165CE78u, 0x1472DD2u, 0x165AF6Du, 0x1659257u, 0x1659F10u, 0x165AE68u, 0x1659F3Cu, 0x165AE83u, 0xC604EEu, 0xC60512u, 0x15E1A64u, 0x15E1B00u, 0x165CEA6u, 0xC53A67u}) {
+        for (uint32_t at : {kProfileOf + 12, kProfileCopy + 9, kBridgeFind + 11, 0xC60496u, 0xC604A0u, 0xC604D0u, 0x1659D85u, 0x165CC24u, 0x15E1A3Fu, 0x15E19FBu, 0x165CE78u, 0x1472DD2u, 0x165AF6Du, 0x1659257u, 0x1659F10u, 0x165AE68u, 0x1659F3Cu, 0x165AE83u, 0xC604EEu, 0xC60512u, 0x15E1A64u, 0x15E1B00u, 0x165CEA6u, 0xC53A67u, 0x17E8303u, 0x17E8308u, 0x17E8314u, 0x17E8337u, 0x17E833Fu, 0x17E8353u, 0x17E8359u, 0x17E8431u, 0x17E8438u, 0x17E8473u, 0x17E84B0u, 0x17E6E14u, 0x1481610u, 0x14816B2u, 0x14816CDu}) {
             BYTE turned = static_cast<BYTE>(img[at] ^ 1);
             PutBack(img + at, &turned, 1);
             page.used = 0, PrepareGrades(page), off = off && !g.on && !page.used;
@@ -71,7 +76,8 @@ static void GradeRehearsal(BYTE* img) {
         {0xEC930, reinterpret_cast<const void*>(&GhNumber)}, {0x147FEF0, reinterpret_cast<const void*>(&GhProfileText)}, {0x787E80, reinterpret_cast<const void*>(&GhPartText)}, {0x1472FB0, reinterpret_cast<const void*>(&GhQuiet)}, {0xA42C0, reinterpret_cast<const void*>(&GhNameText)}, {0x147FF90, reinterpret_cast<const void*>(&GhNameText)},
         {0x147A960, reinterpret_cast<const void*>(&GhFillIn)}, {0x15E1560, reinterpret_cast<const void*>(&GhBigStar)}, {0x15E1640, reinterpret_cast<const void*>(&GhQuiet)}, {0x783E30, reinterpret_cast<const void*>(&GhQuiet)}, {0x788C50, reinterpret_cast<const void*>(&GhQuiet)},
         {0x788A10, reinterpret_cast<const void*>(&GhQuiet)}, {0x16529B0, reinterpret_cast<const void*>(&GhBar)}, {0xC4D7C0, reinterpret_cast<const void*>(&GhLevel)}, {0x1473090, reinterpret_cast<const void*>(&GhWhose)},
-        {0x1C2240, reinterpret_cast<const void*>(&GhFirst)}, {0x1487B20, reinterpret_cast<const void*>(&GhGrade)}, {0x14878D0, reinterpret_cast<const void*>(&GhGradeText)}, {0x14791A0, reinterpret_cast<const void*>(&GhTotal)}};
+        {0x1C2240, reinterpret_cast<const void*>(&GhFirst)}, {0x1487B20, reinterpret_cast<const void*>(&GhGrade)}, {0x14878D0, reinterpret_cast<const void*>(&GhGradeText)}, {0x14791A0, reinterpret_cast<const void*>(&GhTotal)},
+        {0x102870, reinterpret_cast<const void*>(&GhKeyText)}, {0x15E16C0, reinterpret_cast<const void*>(&GhStarTick)}, {0x1482640, reinterpret_cast<const void*>(&GhIcon)}, {0xC51CC0, reinterpret_cast<const void*>(&GhQuiet)}};
     constexpr int kStands = ARRAYSIZE(stands);
     BYTE keep[kStands][14];
     for (int i = 0; i < kStands; ++i) memcpy(keep[i], img + stands[i].at, 14), StandIn(stands[i].at, stands[i].fn);
@@ -79,7 +85,7 @@ static void GradeRehearsal(BYTE* img) {
         {0x2C173C0, reinterpret_cast<const void*>(&TryAcquireSRWLockExclusive)}, {0x2C173E8, reinterpret_cast<const void*>(&AcquireSRWLockShared)}, {0x2C173F0, reinterpret_cast<const void*>(&ReleaseSRWLockShared)},
         {0x2C17410, reinterpret_cast<const void*>(&TryEnterCriticalSection)}, {0x2C173F8, reinterpret_cast<const void*>(&EnterCriticalSection)}, {0x2C173A8, reinterpret_cast<const void*>(&LeaveCriticalSection)},
         {0x2C17958, reinterpret_cast<const void*>(&strncmp)}, {0x2C16B60, reinterpret_cast<const void*>(&memcmp)}, {kAccounts, w->accounts}, {kProfiles, w->profiles}, {0x623E678, w->bridges}, {0x623EBF8, w->texts}, {0x62473E0, nullptr}, {0x62473D8, w->writer},
-        {0x63B9F08, img + kNoText}, {0x623F9A0, nullptr}, {0x623F9A8, reinterpret_cast<const void*>(0x7FFFFFFFFFFFll)}};
+        {0x63B9F08, img + kNoText}, {0x623E4D8, nullptr}, {0x623F9A0, nullptr}, {0x623F9A8, reinterpret_cast<const void*>(0x7FFFFFFFFFFFll)}};
     constexpr int kGlobals = ARRAYSIZE(globals);
     BYTE kept[kGlobals][8];
     for (int i = 0; i < kGlobals; ++i) memcpy(kept[i], img + globals[i].at, 8), SetGlobal(globals[i].at, globals[i].to);
@@ -284,6 +290,66 @@ static void GradeRehearsal(BYTE* img) {
     const bool box = likes_box(his, true);
     Check(box && likes_box(real, true) && likes_box(third, false) && likes_box(1, false), "tag: his building has the likes box of an online player with the building's own likes in it; a third player's and mine have the plain one");
 
+    void* boxes[2] = {reinterpret_cast<void*>(&GhBox), reinterpret_cast<void*>(&GhBox)};
+    const int wide = 100;
+    Put(w->screen, 0xE8, U(w->set)), Put(w->box, 0x20, U(w->size)), memcpy(w->size + 0x2C, &wide, 4);
+    const auto draw_sign = [&] { reinterpret_cast<void (*)(BYTE*, BYTE*, float)>(img + 0x17E8130)(w->screen, w->sign, 0.016f); };
+    const auto sign = [&](int handle) {
+        memset(w->sign, 0, sizeof(w->sign)), memcpy(w->sign + 0x2C, &handle, 4), w->sign[0x31] = 1, Put(w->sign, 0xB8, U(w->place));
+        for (int at = 0x2D8; at <= 0x428; at += 8) {
+            BYTE* const p = w->part[at / 8];
+            memset(p, 0, kGhRoom), Put(p, 0, U(w->nothing)), Put(p, 0x120, U(w->part[0x100])), Put(p, 0x360, U(before)), p[0x15E] = 1;
+            if (at < 0x310 || at >= 0x3C0) Put(w->sign, at, U(p));
+        }
+        Put(w->part[0x100], 0xB0, U(boxes));
+        w->star_of = nullptr, w->star_for = w->copies = w->asked = w->keys = w->ticks = 0, w->level_of = nullptr, draw_sign();
+    };
+    const auto lit = [&](uint32_t part) { return w->part[part / 8][0x15E] == 1; };
+    const auto online = [&] { return lit(0x2E8) && !lit(0x2E0) && lit(0x2F0) && lit(0x300) && !lit(0x2F8) && lit(0x410) && !lit(0x400); };
+    const auto level_is = [&](float left) { return lit(0x420) && fabs(Rd<float>(w->part[0x428 / 8], 0x1A0) - left) < 0.01f; };
+    const auto signs_are = [&](uint32_t mark, const char* text) {
+        bool as = lit(0x3C8) == (mark != 0);
+        for (uint32_t at : {0x3D0u, 0x3D8u, 0x3E0u, 0x3E8u}) as = as && lit(at) == (at == mark);
+        return as && (!mark || says(mark == 0x3E8 ? 0x3F8 : 0x3F0, text)) && lit(0x3F8) == (mark == 0x3E8);
+    };
+    w->record[2][0x7C] = 2, sign(his);
+    Check(online() && w->star_of == w->sign + 0x310 && w->star_for == his && lit(0x308), "sign: the game's own sign over a building, run whole for his: the layout of a real player, his grade, his likes and his big star");
+    Check((w->keys & 0xA) == 0xA && signs_are(0x3E8, "x10") && !w->copies && !w->asked && quiet(), "sign: his own count at the highest mark, both words are asked for, and nobody asks the game's profiles for him");
+    Check(level_is(15) && lit(0x3C0) && w->level_of == w->record[2], "sign: the connection level and the contract are those of his row in my game's own list");
+    const int stars_before = g.sign_marks;
+    w->sign[0x31] = 0;
+    for (int i = 0; i < 100; ++i) draw_sign();
+    Check(w->sign[0x430] == 1 && w->ticks == 100 && g.sign_marks == stars_before && signs_are(0x3E8, "x10"), "sign: it is made once and then only its star runs on, not all of it in every frame");
+    const auto he_has = [&](int a, int b, int c, int d) {
+        const int v[kGradeMarks] = {a, b, c, d};
+        memcpy(g.his[0].mark, v, sizeof(v)), GradeStep(g, g_owners, in), sign(his);
+    };
+    he_has(40, 30, 20, 0);
+    bool each_sign = signs_are(0x3E0, "x20");
+    he_has(40, 30, 0, 0), each_sign = each_sign && signs_are(0x3D8, "x30");
+    he_has(40, 0, 0, 0), each_sign = each_sign && signs_are(0x3D0, "x40");
+    he_has(0, 0, 0, 0), each_sign = each_sign && signs_are(0, "");
+    he_has(40, 30, 20, 10), Check(each_sign, "sign: without the highest mark the next one he has, each with its own count, and none when he has none");
+    const LONG no_steam = g.no_steam;
+    in.his_steam = 0, GradeStep(g, g_owners, in), sign(his);
+    const bool lan = online() && level_is(50) && !lit(0x3C0) && !w->level_of && g.no_steam == no_steam + 1 && signs_are(0x3E8, "x10") && w->star_for == his;
+    in.his_steam = his_number + 1, GradeStep(g, g_owners, in), sign(his);
+    const bool stranger = online() && level_is(50) && !lit(0x3C0) && !w->level_of;
+    Check(lan && stranger, "sign: over a home network, or when he is not in the list, the level is the empty one the game has for a stranger, no contract, and all the rest is there");
+    const auto map_level = [&](int handle) { return reinterpret_cast<float (*)(const int*)>(img + 0x14815D0)(&handle); };
+    const auto map_contract = [&](int handle) { return w->icon = 0, reinterpret_cast<void* (*)(const int*)>(img + 0x1481670)(&handle), w->icon; };
+    const bool map_none = map_level(his) == 0 && map_contract(his) == 0xF3;
+    in.his_steam = his_number, GradeStep(g, g_owners, in);
+    Check(map_none && map_level(his) == 3.5f && map_contract(his) == 0xF1 && map_level(third) == 0 && map_contract(third) == 0xF3, "map: the level and the contract of his row there too, and nothing without it or for a third player");
+    const LONG third_was = g.seen[1].not_his, his_was = g.seen[1].his, set_was = g.seen[0].his, words_was = g.seen[5].not_his;
+    sign(third);
+    const bool third_sign = lit(0x2E0) && !lit(0x2E8) && !lit(0x2F0) && !lit(0x410) && !w->star_of && !lit(0x308) && signs_are(0, "") && w->copies == 1 && w->sign[0x430] == 1;
+    sign(real);
+    Check(third_sign && online() && w->copies == 1 && w->star_for == real, "sign: a third player's building keeps the plain sign, and a real online player is left to the game");
+    sign(his), words(third, 3);
+    const bool still = made_up(kSignSet, his) && !made_up(kMapAsks, his);
+    Check(still && g.seen[1].not_his == third_was + 1 && g.seen[1].his == his_was + 1 && g.seen[0].his == set_was + 1 && g.seen[5].not_his == words_was + 1, "grade: each place that asks is counted, his apart from the others, and counting changes no answer");
+
     {
         const auto steam_was = g_pair.wire.pair.steam;
         const auto peer_was = g_pair.wire.peer;
@@ -311,11 +377,12 @@ static void GradeRehearsal(BYTE* img) {
     Check(changed && bad && good, "grade: a change comes through, and a number that makes no sense is refused");
     g.his[0] = {2, 0, {}, {}}, memcpy(g.his[0].number, theirs, sizeof(theirs)), GradeStep(g, g_owners, in);
 
-    static char said[2000];
+    static char said[4000];
+    static size_t longest = 0;
     const auto log_was = g_log_now;
-    said[0] = 0, g_log_now = [](const char* f, ...) { const size_t n = strlen(said); va_list v; va_start(v, f), _vsnprintf_s(said + n, sizeof(said) - n, _TRUNCATE, f, v), va_end(v); };
+    said[0] = 0, g_log_now = [](const char* f, ...) { const size_t n = strlen(said); va_list v; va_start(v, f), _vsnprintf_s(said + n, sizeof(said) - n, _TRUNCATE, f, v), va_end(v), longest = strlen(said) - n > longest ? strlen(said) - n : longest; };
     LogGrades(), g_log_now = log_was;
-    Check(strlen(said) > 100 && !strstr(said, "OFF") && !strstr(said, "Host_Two") && !strstr(said, "7656") && !strstr(said, "steam_"), "grade: the log says how often, and never a name or an account");
+    Check(strlen(said) > 100 && longest < 850 && strstr(said, "the sign drawn") && !strstr(said, "OFF") && !strstr(said, "Host_Two") && !strstr(said, "7656") && !strstr(said, "steam_"), "grade: the log says how often, and never a name or an account");
     printf("  %s\n", said);
 
     in.his_name = nullptr, GradeStep(g, g_owners, in), star(his);
@@ -334,6 +401,7 @@ static void GradeRehearsal(BYTE* img) {
     Check(fell && plain && free && !g_owners.dead && !g_owners.hook_dead, "grade: after a fault only this is off, and the tag is as before");
 
     g.dead = 0, g.mine[0] = {}, g.his[0] = {}, g.shown = {}, g.asked = 0, g.refused = 0, t_grade_given = 0;
+    for (GradeSeen& e : g.seen) e.his = e.not_his = 0;
     PutBack(img + 0x15E1C19, drawing, 2), VirtualFree(code, 0, MEM_RELEASE);
     g_owners.ours[0] = ours_was[0], g_owners.ours[1] = ours_was[1];
     g.profile.call_original = original[0], g.copy.call_original = original[1], g.bridge.call_original = original[2];

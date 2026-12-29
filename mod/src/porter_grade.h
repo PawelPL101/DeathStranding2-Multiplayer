@@ -10,6 +10,8 @@ constexpr uint32_t kBridgeFind = 0xC4CD30;
 constexpr uint32_t kTagAsks = 0x1659D89, kStarsAsk = 0x165CC28, kGradeAsks = 0x15E1A43;
 constexpr uint32_t kGradeTakes = 0x15E19FF, kWordsTake = 0x1472DD1, kStarsFind = 0x165CE7C;
 constexpr uint32_t kMarksTake = 0x1659F14, kContractFind = 0x165AE6C, kLikesAsk = 0x165AF71, kFrameAsks = 0x165925B;
+constexpr uint32_t kSignSet = 0x17E6E18, kSignAsks = 0x17E8307, kSignTakes = 0x17E8357, kSignFind = 0x17E8477;
+constexpr uint32_t kMapAsks = 0x16C5B8E, kMapLevel = 0x1481614, kMapContract = 0x14816B6;
 constexpr int kGradeTable = 59, kGradeNumbers = 7, kGradeMarks = 4, kGradeAgain = 2, kMarkMost = 1000000;
 constexpr size_t kMarksAt[kGradeMarks] = {0x6C, 0x70, 0x74, 0x80};
 constexpr size_t kProfileNumbers = 0x20, kProfileRoom = 0x100;
@@ -27,6 +29,7 @@ struct GradeShown {
     int mark[kGradeMarks];
     char steam[32];
 };
+struct GradeSeen { uint32_t back; volatile LONG his, not_his; };
 struct Grades {
     GradeRow mine[1] = {}, his[1] = {};
     SRWLOCK lock = SRWLOCK_INIT;
@@ -34,7 +37,8 @@ struct Grades {
     Detour profile, copy, bridge;
     LONG64 asked = 0;
     bool on = false, no_room = false;
-    volatile LONG dead = 0, refused = 0, stars = 0, texts = 0, marks = 0, linked = 0, not_linked = 0;
+    volatile LONG dead = 0, refused = 0, stars = 0, texts = 0, marks = 0, linked = 0, not_linked = 0, no_steam = 0, sign_marks = 0;
+    GradeSeen seen[6] = {{kSignSet, 0, 0}, {kSignAsks, 0, 0}, {kTagAsks, 0, 0}, {kStarsAsk, 0, 0}, {kMapAsks, 0, 0}, {kWordsTake, 0, 0}};
 };
 inline Grades g_grades;
 inline thread_local int t_grade_given = 0;
@@ -75,14 +79,22 @@ inline bool GradeOf(Grades& g, int handle, GradeShown* out) {
     ReleaseSRWLockShared(&g.lock);
     return his;
 }
+inline void GradeAsked(Grades& g, uint32_t back, int handle, bool his) {
+    for (GradeSeen& e : g.seen)
+        if (e.back == back && (his || Ours(g_owners, handle))) InterlockedIncrement(his ? &e.his : &e.not_his);
+}
 inline bool GradeShows(uint32_t back, int handle) {
     if (back == kGradeAsks) {
         const int given = t_grade_given;
         t_grade_given = 0;
         return given && given == handle;
     }
+    const bool shows = back == kTagAsks || back == kStarsAsk || back == kLikesAsk || back == kFrameAsks || back == kSignAsks;
+    if (!shows && back != kSignSet && back != kMapAsks) return false;
     GradeShown s;
-    return (back == kTagAsks || back == kStarsAsk || back == kLikesAsk || back == kFrameAsks) && GradeOf(g_grades, handle, &s);
+    const bool his = GradeOf(g_grades, handle, &s);
+    GradeAsked(g_grades, back, handle, his);
+    return his && shows;
 }
 
 inline bool ReadMyGrade(GradeRow* out) {
@@ -181,14 +193,17 @@ inline BYTE* ProfileOfHook(BYTE* all, const int* account) {
 inline uint8_t ProfileCopyHook(void* all, const int* account, BYTE* out, uint8_t quiet) {
     const uint32_t back = static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base);
     Grades& g = g_grades;
-    if (back == kWordsTake || back == kMarksTake) {
+    const bool marks = back == kMarksTake || back == kSignTakes;
+    if (back == kWordsTake || marks) {
         __try {
             GradeShown s;
-            if (GradeOf(g, *account, &s)) {
+            const bool his = GradeOf(g, *account, &s);
+            GradeAsked(g, back, *account, his);
+            if (his) {
                 memcpy(out + kProfileNumbers, s.number, sizeof(s.number));
-                if (back == kMarksTake)
+                if (marks)
                     for (int i = 0; i < kGradeMarks; ++i) memcpy(out + kMarksAt[i], &s.mark[i], 4);
-                InterlockedIncrement(back == kMarksTake ? &g.marks : &g.texts);
+                InterlockedIncrement(back == kSignTakes ? &g.sign_marks : marks ? &g.marks : &g.texts);
                 return 0;
             }
         } __except (FeatureFault(GetExceptionInformation(), &g.dead, "the words of the porter grade")) {
@@ -218,12 +233,13 @@ inline int BridgeWith(const BYTE* list, const char* steam) {
 inline int BridgeFindHook(const BYTE* list, const int* account) {
     const uint32_t back = static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base);
     Grades& g = g_grades;
-    if (back == kStarsFind || back == kContractFind) {
+    const bool level = back == kStarsFind || back == kSignFind || back == kMapLevel;
+    if (level || back == kContractFind || back == kMapContract) {
         __try {
             GradeShown s;
             if (GradeOf(g, *account, &s)) {
                 const int at = BridgeWith(list, s.steam);
-                if (back == kStarsFind) InterlockedIncrement(at < 0 ? &g.not_linked : &g.linked);
+                if (level) InterlockedIncrement(!*s.steam ? &g.no_steam : at < 0 ? &g.not_linked : &g.linked);
                 return at;
             }
         } __except (FeatureFault(GetExceptionInformation(), &g.dead, "the stars of the connection level")) {
@@ -254,6 +270,18 @@ inline void PrepareGrades(NearPage& page) {
         {0x165AE67, 7, {0xE8, 0xC4, 0x1E, 0x5F, 0xFF, 0x85, 0xC0}},
         {0x1659F35, 14, {0x8B, 0x45, 0xEC, 0x44, 0x8B, 0x6D, 0xF0, 0x44, 0x8B, 0x65, 0xF4, 0x89, 0x45, 0x78}},
         {0x165AE80, 4, {0x0F, 0xB6, 0x7F, 0x7C}},
+        {0x17E8302, 7, {0xE8, 0xD9, 0x9F, 0x46, 0xFF, 0x84, 0xC0}},
+        {0x17E8311, 4, {0x41, 0x80, 0xFE, 0x02}},
+        {0x17E8334, 4, {0x48, 0x8D, 0x57, 0x2C}},
+        {0x17E833C, 4, {0x4C, 0x8D, 0x45, 0xE0}},
+        {0x17E8352, 8, {0xE8, 0x79, 0x7D, 0x47, 0xFF, 0x0F, 0xB6, 0xC8}},
+        {0x17E842F, 10, {0x8B, 0x45, 0x50, 0x44, 0x8B, 0x7D, 0x4C, 0x8B, 0x75, 0x60}},
+        {0x17E8472, 7, {0xE8, 0xB9, 0x48, 0x46, 0xFF, 0x85, 0xC0}},
+        {0x17E84AC, 5, {0x45, 0x0F, 0xB6, 0x65, 0x7C}},
+        {0x17E6E13, 7, {0xE8, 0xC8, 0xB4, 0x46, 0xFF, 0x84, 0xC0}},
+        {0x148160F, 7, {0xE8, 0x1C, 0xB7, 0x7C, 0xFF, 0x85, 0xC0}},
+        {0x14816B1, 7, {0xE8, 0x7A, 0xB6, 0x7C, 0xFF, 0x85, 0xC0}},
+        {0x14816CA, 4, {0x0F, 0xB6, 0x40, 0x7C}},
         {0xC604EC, 6, {0x8B, 0x41, 0x6C, 0x89, 0x46, 0x6C}},
         {0xC6050A, 12, {0x8B, 0x81, 0x80, 0x00, 0x00, 0x00, 0x89, 0x86, 0x80, 0x00, 0x00, 0x00}},
     };
@@ -273,9 +301,14 @@ inline void OpenGrades() {
 }
 inline void LogGrades() {
     const Grades& g = g_grades;
-    g_log_now("porter grade%s%s: mine told %s, his known %s, a building of his here %s, his number on Steam %s | the star was given his numbers %ld times, the words %ld times, the small marks %ld times | connection level: found in my game's own list %ld times, not in it %ld times | refused %ld",
+    g_log_now("porter grade%s%s: mine told %s, his known %s, a building of his here %s, his number on Steam %s | the star was given his numbers %ld times, the words %ld times, the small marks %ld times in the tag and %ld times in the sign | connection level: found in my game's own list %ld times, not in it %ld times, no number on Steam to look for %ld times | refused %ld",
               g.on ? "" : g.no_room ? " (OFF, NO ROOM)" : " (OFF, DIFFERENT CODE)", g.dead ? " (OFF AFTER A FAULT)" : "", g.mine[0].state == 2 ? "yes" : "no", g.his[0].state == 2 ? "yes" : "no", g.shown.handle ? "yes" : "no", *g.shown.steam ? "known" : "not known",
-              g.stars, g.texts, g.marks, g.linked, g.not_linked, g.refused);
+              g.stars, g.texts, g.marks, g.sign_marks, g.linked, g.not_linked, g.no_steam, g.refused);
+    int by[4] = {};
+    for (int i = 0; i < kBuilds; ++i) ++by[g_owners.copy[i].builder & 3];
+    const GradeSeen* const e = g.seen;
+    g_log_now("porter grade, where the game asked about a made-up player (his, with his numbers / any other or without numbers): the sign over a thing made ready %ld / %ld, the sign drawn %ld / %ld, the compass tag %ld / %ld, its small stars %ld / %ld, the map %ld / %ld, the words %ld / %ld | copies standing here: his account on them %d, another account %d, none %d",
+              e[0].his, e[0].not_his, e[1].his, e[1].not_his, e[2].his, e[2].not_his, e[3].his, e[3].not_his, e[4].his, e[4].not_his, e[5].his, e[5].not_his, by[kBuilderHis], by[kBuilderOther], by[kBuilderNone]);
 }
 
 }
