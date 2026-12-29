@@ -36,6 +36,8 @@ From Git Bash, in `livetest`:
 |---|---|
 | `bash tools/go.sh` | starts both games and says `both in after N s` when they play together |
 | `bash tools/again.sh` | stops them, builds the mod's own part again, starts them again: about 2 to 3 minutes |
+| `bash tools/title.sh` | the host goes into the world, the joiner waits at the title: for menus |
+| `bash tools/oct.sh` | the joiner comes in with the second save of the list, out of its private room to the surface. If that save is older than the host's, the host's newer buildings are copies there (`ask("g1", "builds")` lists them) |
 | `./build/st2-testenv.exe stop` | ends both and puts the game folder back |
 | `./build/st2-testenv.exe list` / `prune --keep 5` | the runs so far / deletes the old ones |
 
@@ -60,6 +62,8 @@ ask("g1", "trace 0xADDRESS")                # who calls a function
 ```
 
 `tools/watch.py` has `watch(game, address)`: the processor says which code writes to an address. The buttons are those of an Xbox controller: `a b x y lb rb l3 r3 up down left right start back`. Getting off a vehicle needs `x` held for more than a second.
+
+`tools/menu.py g1 out.png down a wait:3 b` presses through menus and makes one sheet with a picture after each press. `tools/look.py` does the same with any stick or button.
 
 `tools/jitter.py` rides in the truck and writes down every frame (`load(game)` reads them). `tools/ride2.py leap` lets the passenger jump off at speed, `tools/leapsee.py [host]` makes one sheet of its pictures.
 

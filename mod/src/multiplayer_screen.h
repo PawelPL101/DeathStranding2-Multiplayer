@@ -32,6 +32,7 @@ struct MscSource {
     int tabs;
     const char* tab[kMscTabs];
     int icon[kMscTabs];
+    bool (*back)() = nullptr;
 };
 constexpr uint32_t kMscIcons = 0x32E41E0;
 enum : int { kIconGame = 0x30, kIconDisplay = 0x60, kIconLanguage = 0x80, kIconGlobe = -1 };
@@ -463,7 +464,9 @@ template <int kHook, class F> inline uint64_t MscPressed(BYTE* page, uint64_t a,
     return answer;
 }
 inline uint64_t MscAcceptHook(BYTE* page, uint64_t a, uint64_t b, uint64_t c) { return MscPressed<1>(page, a, b, c, 0, [&] { MscPress(g_msc, page); }); }
-inline uint64_t MscCancelHook(BYTE* page, uint64_t a, uint64_t b, uint64_t c) { return MscPressed<2>(page, a, b, c, 0, [&] { MscShut(Rd<BYTE*>(page, 0xD0)); }); }
+inline uint64_t MscCancelHook(BYTE* page, uint64_t a, uint64_t b, uint64_t c) { return MscPressed<2>(page, a, b, c, 0, [&] {
+    if (!g_msc.now || !g_msc.now->back || !g_msc.now->back()) MscShut(Rd<BYTE*>(page, 0xD0));
+}); }
 inline uint64_t MscSidewaysHook(BYTE* page, uint64_t a, uint64_t b, uint64_t c) {
     return MscPressed<3>(page, a, b, c, 1, [] {
         BYTE* const manager = Rd<BYTE*>(g_echo.base, kMenuManager);

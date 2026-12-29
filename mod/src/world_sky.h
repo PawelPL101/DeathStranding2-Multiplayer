@@ -110,7 +110,7 @@ struct Sky {
     volatile LONG64 stepped_at, set_at;
     bool eases;
     LONG64 told_used, rows_used;
-    int why_now, wait_now, own_marks, chances;
+    int load_sets, why_now, wait_now, own_marks, chances;
     float apart, factor_now, factor_least, factor_most, largest_set;
     SkyCount n;
 };
@@ -355,6 +355,29 @@ inline int SkyPlanWeather(Sky& s, const SkyIn& in, int base, bool own_place, con
     p->mgr = mgr, p->at = in.qpc, p->told = now.at, p->rows_at = newest, p->cells = now.cells, p->set = set, p->area = area, p->weather = now.weather, p->last = now.last, p->next = now.next, p->at_once = !s.eases;
     return kSkyWrites;
 }
+inline void SkySet(Sky& s, BYTE* clock, const SkyAsk& ask) {
+    SkyCount& n = s.n;
+    const float hour = ask.hour;
+    int32_t day = Rd<int32_t>(clock, 0x28) + ask.day_step;
+    if (day < 0) day = 0, ++n.day_floor;
+    const int32_t h = static_cast<int32_t>(hour);
+    const float minutes = (hour - static_cast<float>(h)) * 60.0f;
+    const int32_t m = static_cast<int32_t>(minutes), sec = static_cast<int32_t>((minutes - static_cast<float>(m)) * 60.0f);
+    memcpy(clock + 0x20, &hour, 4), memcpy(clock + 0x28, &day, 4), memcpy(clock + 0x2C, &h, 4), memcpy(clock + 0x30, &m, 4), memcpy(clock + 0x34, &sec, 4);
+    memcpy(clock + 0x48, clock + 0x20, 0x18);
+    InterlockedExchange64(&s.set_at, Now());
+    if (fabsf(ask.apart) > s.largest_set) s.largest_set = fabsf(ask.apart);
+    s.carry = 0, ++n.sets;
+}
+constexpr uint64_t kBitLoads = 1ull << 24;
+inline void SkyLoads(Sky& s, const SkyIn& in, const SkyNow& now) {
+    if (!(g_echo.s.bits0 & kBitLoads) || !now.runs) return;
+    SkyIn there = in;
+    there.world = true, there.mine = (in.mine | kWordHere) & ~(kWordScene | kWordMoving | kWordStands);
+    if (SkyBase(s, there) != kSkyFollows) return;
+    SkyAsk ask;
+    if (SkyPlanClock(s, in, now, &ask) && ask.what == 2) SkySet(s, ask.clock, ask), ++s.load_sets;
+}
 inline void SkyFollow(Sky& s, const SkyIn& in) {
     SkyCount& n = s.n;
     const int base = SkyBase(s, in);
@@ -364,6 +387,7 @@ inline void SkyFollow(Sky& s, const SkyIn& in) {
     if (why == kSkyFollows && !now.runs) why = kSkyHostHeld;
     if (why == kSkyFollows && own_place) why = kSkyOwnTime;
     ++n.why[why], s.why_now = why;
+    if (why == kSkyMeOut && !own_place) Guarded(&s.dead, "the shared time of day", [&] { SkyLoads(s, in, now); });
     SkyOrder& o = s.order;
     if (InterlockedCompareExchange(&o.state, 3, 0) == 0 || InterlockedCompareExchange(&o.state, 3, 1) == 1) {
         bool have = false;
@@ -418,17 +442,7 @@ inline uint32_t SkyClockBefore(Sky& s, BYTE* clock, uint32_t ticks, const SkyAsk
     if (!ticks) return ++n.order_no_ticks, ticks;
     if (held) return ++n.order_held, ticks;
     if (ask->what == 2) {
-        const float hour = ask->hour;
-        int32_t day = Rd<int32_t>(clock, 0x28) + ask->day_step;
-        if (day < 0) day = 0, ++n.day_floor;
-        const int32_t h = static_cast<int32_t>(hour);
-        const float minutes = (hour - static_cast<float>(h)) * 60.0f;
-        const int32_t m = static_cast<int32_t>(minutes), sec = static_cast<int32_t>((minutes - static_cast<float>(m)) * 60.0f);
-        memcpy(clock + 0x20, &hour, 4), memcpy(clock + 0x28, &day, 4), memcpy(clock + 0x2C, &h, 4), memcpy(clock + 0x30, &m, 4), memcpy(clock + 0x34, &sec, 4);
-        memcpy(clock + 0x48, clock + 0x20, 0x18);
-        InterlockedExchange64(&s.set_at, Now());
-        if (fabsf(ask->apart) > s.largest_set) s.largest_set = fabsf(ask->apart);
-        s.carry = 0, ++n.sets, *did_set = true;
+        SkySet(s, clock, *ask), *did_set = true;
         return ticks;
     }
     const double want = static_cast<double>(ticks) * ask->factor + s.carry;
@@ -632,9 +646,9 @@ inline void LogSkyOf(const Sky& s, void (*log)(const char*, ...)) {
     }
     log("sky%s: %s%s | time of day: mine %s at %.1f game s a second (a day takes %.0f s; factors %.2f %.2f %.2f %.2f), the host's %s, apart %.0f game s (a minus: mine is ahead) | steered %ld steps (factor now %.2f, least %.2f, most %.2f), "
         "set %ld times (largest %.0f game s) | hours told to the mission scripts %ld (not the next hour: %ld; by a set of mine: %ld) | my clock held: paused %ld, script %ld, timed change %ld, cycle off %ld, switch %ld | "
-        "in a scene %ld steps (held %ld)",
+        "in a scene %ld steps (held %ld), set while loading %d times",
         off, role, s.on && in.guest ? kWhy[s.why_now] : "", me.clock ? mine : "no clock", me.rate, me.per_day, me.factor[0], me.factor[1], me.factor[2], me.factor[3], host, apart, n.steered, s.factor_now, s.factor_least,
-        s.factor_most, n.sets, s.largest_set, n.told, n.told_jumps, n.told_by_set, n.held[kHeldPause], n.held[kHeldScript], n.held[kHeldTimed], n.held[kHeldCycleOff], n.held[kHeldSwitch], n.scene_steps, n.scene_held);
+        s.factor_most, n.sets, s.largest_set, n.told, n.told_jumps, n.told_by_set, n.held[kHeldPause], n.held[kHeldScript], n.held[kHeldTimed], n.held[kHeldCycleOff], n.held[kHeldSwitch], n.scene_steps, n.scene_held, s.load_sets);
     log("sky clock: steps in which the host's time was followed %ld | not followed: no line %ld, no news %ld, host loading %ld, host in a scene %ld, host changing region %ld, host paused %ld, me loading %ld, me in a scene %ld, "
         "me changing region %ld, me paused %ld, nothing told yet %ld, told too long ago %ld, host's clock not running %ld, a place with its own time %ld | asked of the clock step and not done: my clock held %ld, no ticks %ld, "
         "too late %ld, another clock %ld, busy %ld, too many ticks %ld, my clock has no speed %ld, a set too soon after a set %ld, no clock %ld | day kept at 0 %ld",

@@ -8,9 +8,14 @@ constexpr char kWordOtherGame[] = "Other game version";
 constexpr char kWordOtherMod[] = "Other mod version";
 constexpr char kWordPlayers[] = "Players";
 constexpr char kWordKick[] = "Kick";
-constexpr char kWordLan[] = "LAN", kWordOnline[] = "Online", kWordHost[] = "Host", kWordBack[] = "Back";
+constexpr char kWordLan[] = "LAN", kWordOnline[] = "Online", kWordHost[] = "Host Game", kWordBack[] = "Back";
+constexpr char kWordYourGame[] = "Your Game", kWordOnlineLater[] = "Coming later";
+constexpr char kAboutHost[] = "Open your game to the other PCs in your home.\n\nPick a save, and they find your game here under Open Games.";
+constexpr char kAboutLeave[] = "Stop hosting, or leave the game you picked.";
+constexpr char kAboutLooking[] = "Games that are open on your home network show up here by themselves.";
+constexpr char kAboutOnline[] = "Playing over the internet does not work yet. Use LAN when both PCs are on the same home network.";
 
-enum : uint32_t { kRowHost = 1, kRowLeave, kRowBack, kRowBar, kRowLooking, kRowOnline, kRowGames = 0x100 };
+enum : uint32_t { kRowHost = 1, kRowLeave, kRowBack, kRowBar, kRowLooking, kRowOnline, kRowTop, kRowGames = 0x100, kRowSaves = 0x40 };
 enum class Wish { None, Host, Join, Nobody };
 struct LanPage {
     LanFind find;
@@ -24,6 +29,9 @@ struct LanPage {
     PairRole chosen = PairRole::Alone;
     Wish wish = Wish::None;
     LanGame pick = {};
+    Wish asks = Wish::None;
+    SavePick save[kPicksMost] = {}, with = {};
+    int saves = 0;
 };
 inline LanPage g_lan_page;
 template <class F> inline void LanLocked(F&& f) {
@@ -49,40 +57,72 @@ struct RowsOut {
         _snprintf_s(out[n - 1].about, _TRUNCATE, "%s", about), out[n - 1].region = region;
     }
 };
-inline int LanRows(int tab, MscRow* out, int most, uint32_t*) {
+inline int LanRows(int tab, MscRow* out, int most, uint32_t* view) {
     RowsOut r = {out, most, 0};
-    if (tab == 1) return r.Add(kRowOnline, MscKind::Note, true, kWordOnline), r.n;
+    if (tab == 1) return r.Add(kRowOnline, MscKind::Note, true, kWordOnline, kWordOnlineLater), r.Panel(kRowOnline, kAboutOnline, 0), r.n;
     if (tab) return 0;
     LanLocked([&](const LanPage& p) {
-        if (p.chosen == PairRole::Alone) r.Add(kRowHost, MscKind::Line, false, kWordHost);
-        else r.Add(kRowLeave, MscKind::Line, false, kDisconnect);
+        if (view) *view = static_cast<uint32_t>(p.asks);
+        if (p.asks != Wish::None) {
+            r.Add(kRowBar, MscKind::Bar, false, p.asks == Wish::Host ? kWordHostSave : kWordPickSave);
+            for (int i = 0; i < p.saves; ++i) {
+                char title[64], when[48];
+                SaveWords(p.save[i], title, sizeof(title), when, sizeof(when)), r.Add(kRowSaves + static_cast<uint32_t>(i), MscKind::Line, false, title, when);
+                r.Panel(kRowSaves + static_cast<uint32_t>(i), p.save[i].about, 0);
+            }
+            return r.Add(kRowBack, MscKind::Line, false, kWordBack);
+        }
+        r.Add(kRowTop, MscKind::Bar, false, kWordYourGame);
+        if (p.chosen == PairRole::Alone) r.Add(kRowHost, MscKind::Line, false, kWordHost), r.Panel(kRowHost, kAboutHost, 0);
+        else r.Add(kRowLeave, MscKind::Line, false, kDisconnect), r.Panel(kRowLeave, kAboutLeave, 0);
         r.Add(kRowBack, MscKind::Line, false, kWordBack), r.Add(kRowBar, MscKind::Bar, false, kWordOpenGames);
         for (int i = 0; i < p.count; ++i) {
             const LanGame& g = p.seen[i];
             BYTE a[4];
-            char at[32];
+            char at[32], play[16] = {};
+            if (g.about.players) _snprintf_s(play, _TRUNCATE, "%d / %d", g.about.players, g.about.most);
             memcpy(a, &g.address, 4), _snprintf_s(at, _TRUNCATE, "%d.%d.%d.%d:%d", a[0], a[1], a[2], a[3], g.port);
-            const char* const beside = g.fit == 2 ? kWordOtherGame : g.fit == 3 ? kWordOtherMod : g.name[0] ? at : "";
+            const char* const beside = g.fit == 2 ? kWordOtherGame : g.fit == 3 ? kWordOtherMod : !g.name[0] ? "" : play[0] ? play : at;
             r.Add(g.id + kRowGames, MscKind::Line, g.fit != 1, g.fit == 1 && g.name[0] ? g.name : at, beside);
             char about[sizeof(MscRow::about)];
             if (g.fit == 1 && g.name[0]) AboutText(about, g.name, g.about), r.Panel(g.id + kRowGames, about, g.about.region);
         }
-        if (!p.count) r.Add(kRowLooking, MscKind::Note, true, kWordLooking);
+        if (!p.count) r.Add(kRowLooking, MscKind::Note, true, kWordLooking), r.Panel(kRowLooking, kAboutLooking, 0);
     });
     return r.n;
 }
 inline bool LanPressed(int tab, uint32_t id) {
     if (tab) return false;
-    if (id == kRowBack) return true;
-    bool done = false;
+    bool done = false, was_asking = false;
     LanLocked([&](LanPage& p) {
-        if (id == kRowHost || id == kRowLeave) p.wish = id == kRowHost ? Wish::Host : Wish::Nobody, done = true;
+        was_asking = p.asks != Wish::None;
+        if (!was_asking) return;
+        const Wish asked = p.asks;
+        if (id == kRowBack) p.asks = Wish::None;
+        for (int i = 0; i < p.saves; ++i)
+            if (id == kRowSaves + static_cast<uint32_t>(i)) p.with = p.save[i], p.wish = asked, p.asks = Wish::None, done = true;
+    });
+    if (was_asking) return done;
+    if (id == kRowBack) return true;
+    LanLocked([&](LanPage& p) {
+        const auto ask = [&](Wish w) {
+            p.with = {};
+            if (p.saves) p.asks = w;
+            else p.wish = w, done = true;
+        };
+        if (id == kRowLeave) p.with = {}, p.wish = Wish::Nobody, done = true;
+        if (id == kRowHost) return ask(Wish::Host);
         for (int i = 0; i < p.count && !done; ++i)
-            if (p.seen[i].id + kRowGames == id && p.seen[i].fit == 1) p.pick = p.seen[i], p.wish = Wish::Join, done = true;
+            if (p.seen[i].id + kRowGames == id && p.seen[i].fit == 1) return p.pick = p.seen[i], ask(Wish::Join);
     });
     return done;
 }
-inline constexpr MscSource kLanSource = {&LanRows, &LanPressed, 2, {kWordLan, kWordOnline}, {kIconDisplay, kIconOnline}};
+inline bool LanBack() {
+    bool was = false;
+    LanLocked([&](LanPage& p) { was = p.asks != Wish::None, p.asks = Wish::None; });
+    return was;
+}
+inline constexpr MscSource kLanSource = {&LanRows, &LanPressed, 2, {kWordLan, kWordOnline}, {kIconDisplay, kIconOnline}, &LanBack};
 
 inline void LanSearch(LanPage& p, bool look, int64_t now) {
     if (!look) {
@@ -125,12 +165,20 @@ inline void LanPageStep() {
     const MscState& m = g_msc;
     static volatile LONG out_dead = 0;
     Guarded(&out_dead, "a kicked player stays out", [] { KickedStaysOut(); });
+    Guarded(&g_save_picks.dead, "loading the save he picked", [] { SavePickStep(); });
     Guarded(&p.dead, "the search for games", [&] {
         LanNameStep(Clock());
         LanSearch(p, m.page && m.ours && m.now == &kLanSource, ToMicro(Now()));
         Wish wish = Wish::None;
         LanGame pick = {};
-        LanLocked([&](LanPage& s) { wish = s.wish, pick = s.pick, s.wish = Wish::None; });
+        SavePick with = {}, saves[kPicksMost];
+        const bool open = m.page && m.ours && m.now == &kLanSource;
+        const int found = open ? LookAtSaves(saves, kPicksMost) : 0;
+        LanLocked([&](LanPage& s) {
+            wish = s.wish, pick = s.pick, with = s.with, s.wish = Wish::None;
+            if (!open) s.asks = Wish::None;
+            else if (s.asks == Wish::None) memcpy(s.save, saves, sizeof(saves[0]) * static_cast<size_t>(found)), s.saves = found;
+        });
         if (wish == Wish::Join && LanComesToMe(pick)) wish = Wish::None, Event("multiplayer: the game he pressed is of the PC that is already joining this one: this PC stays the host");
         if (wish != Wish::None) {
             g_lan.online_page = false, OnlineSide();
@@ -139,6 +187,7 @@ inline void LanPageStep() {
             g_lan.nobody = wish == Wish::Nobody;
             ++(wish == Wish::Host ? p.hosts : wish == Wish::Join ? p.joins : p.nobody);
             Event("multiplayer: chosen on the screen: %s", wish == Wish::Host ? "Host" : wish == Wish::Join ? "Join, one game of the list" : "nobody");
+            if (with.sort) Event("multiplayer: %s with a save: sort %d, number %d: %s", wish == Wish::Host ? "hosts" : "joins", with.sort, with.number, LoadPicked(with) ? "loading" : "no menu to load it with");
             InterlockedExchange(&g_msc.say, 1);
         }
         LanShows(p);

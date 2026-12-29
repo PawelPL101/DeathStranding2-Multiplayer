@@ -497,6 +497,7 @@ inline void KeepNumbers(BYTE* sam) {
 #include "region_panel.h"
 #include "multiplayer_lines.h"
 #include "lan_names.h"
+#include "save_pick.h"
 #include "lan_page.h"
 #include "players_page.h"
 namespace ds2coop {

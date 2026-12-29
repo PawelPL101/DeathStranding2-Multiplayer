@@ -48,6 +48,9 @@ Build 60 is the newest code. **It is not fully tested:** nobody has played it ye
 These are fixes for bugs from the last sessions. Until somebody has played them, count them as broken.
 
 - **Enemies:** each enemy belongs to one player's game, and the other game follows it. In the last test, enemies did not work at all
+- **Multiplayer menu:** pressing an open game, or Host Game, asks which save to use and loads it, so there is no Continue to press. It works in two hidden games on one PC. Joining without any save has not been tried
+- **Private room:** a player who joins with a save from a private room sees day or night outside the window as the host has it. It works in the hidden games
+- **Porter Grade:** star, grade and numbers on the sign of the other player's buildings. It works in the hidden games; the map and Steam have not been looked at
 - **Ropes:** only one player can use a rope at a time, and both see it in the same place
 - **Ladders:** the ladder stays in the other player's hands while they place it or climb it
 - **Passenger seat:** getting into the other player's truck, written anew. It works in two hidden games on one PC; jumping off while it drives (he rolls over the ground and the truck goes on) worked there too. Getting off just as the truck starts does not yet
@@ -139,6 +142,7 @@ I'm PawelPL101, and I made this mod together with Claude, an AI.
 
 - The test environment in `livetest` and `mod/hidden`. Includes code from Stranded Together 2 by TrollTaylor, https://github.com/TrollTaylor/stranded-together-2. Copyright (C) 2026 TrollTaylor and contributors, GPL-3.0, changed. The mod that you play does not contain it.
 - The truck code is our own, but which of the game's functions it needs was learned from the notes of Stranded Together 2.
+- The save picker is our own code too. Where the game keeps its list of saves and which function loads one was learned from the same notes.
 - [MinHook](https://github.com/TsudaKageyu/minhook) by Tsuda Kageyu, in `mod/hidden` only.
 
 Without Claude this mod would not exist. Without me it wouldn't either.

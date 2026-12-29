@@ -60,6 +60,19 @@ inline bool HiddenCommand(const char* line, char* json, int room) {
         }
         return t.Put("]}"), true;
     }
+    if (!strncmp(line, "builds", 6)) {
+        t.Put("{\"ok\":true,\"his\":[");
+        bool any = false;
+        for (int i = 0; i < kBuilds; ++i) {
+            const Build& e = g_builds.his[i];
+            if (g_owners.copy[i].builder != kBuilderHis || !e.number_here) continue;
+            const BYTE* const o = Call<BYTE*>(kBuildFind, Global(kBuildings), e.number_here);
+            t.Put("%s{\"n\":%d,\"o\":\"%p\",\"stood\":%d,\"lacks\":%d,\"record\":\"", any ? "," : "", e.number_here, o, e.stood, g_owners.copy[i].lacks), any = true;
+            for (int k = 0; k < kBuildBytes && k < 128; ++k) t.Put("%02x", e.record[k]);
+            t.Put("\"}");
+        }
+        return t.Put("]}"), true;
+    }
     return false;
 }
 }
