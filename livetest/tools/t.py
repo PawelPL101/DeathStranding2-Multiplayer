@@ -60,6 +60,8 @@ def lastlog(g,word,n=1):
     run=max(glob.glob("../testenv-runs/*"),key=os.path.getmtime)
     l=[x for x in open(run+"/%s/ds2coop/ds2coop.log"%g,encoding="utf-8",errors="replace") if word in x][-n:]
     for x in l: print(g,re.sub(r"\b(\d{1,3}\.){3}\d{1,3}\b","<ip>",x.strip())[:420])
+def settle(g="host"):
+    pad(g,rt=1.0,ms=250); pad(g,lt=1.0,ms=900); time.sleep(2.5)
 def home(g="host", at=(-426.6,-962.0,204.0), f=(0.114,0.9935), v=None):
     r=rides(g,300); v=v or next((x for x in r["near"] if x["v"][-8:]==r["in"][-8:]),None) or near(g,1,300); V=int(v["v"],16)
     b=struct.pack("<3d9fI",*at, f[1],-f[0],0, f[0],f[1],0, 0,0,1, 0)
