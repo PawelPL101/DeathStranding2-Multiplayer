@@ -173,7 +173,7 @@ inline void SetTables(Tables* all, const TableSet& in) {
         bool sane = AllFinite(s.joint + 0x10, 16);
         for (int i = 0; sane && i < 12; ++i) sane = fabsf(m[i]) <= 16;
         sane = sane && m[12] * m[12] + m[13] * m[13] + m[14] * m[14] <= kSoundFar * kSoundFar;
-        return s.start > 0 && s.stop >= 0 && !None(s.sound) && PlainBool(reinterpret_cast<const BYTE*>(&s.loop)) && PlainBool(reinterpret_cast<const BYTE*>(&s.voice)) && sane &&
+        return s.start > 0 && s.stop >= 0 && !None(s.sound) && PlainBool(reinterpret_cast<const BYTE*>(&s.loop)) && s.voice <= kGroan && sane &&
                !(s.who & ~(kByPlayer | kByThing)) &&
                PlainBool(&s.made) && (s.loop || !s.made) && s.thing >= 0;
     };

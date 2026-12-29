@@ -205,7 +205,7 @@ inline void TellDirect(DirectLoop& l, BYTE* sam, BYTE* owner, LONG64 now) {
     char name[64];
     CopyName(name, Rd<const char*>(its, 0xB0));
     TrackLoop(l.inst);
-    KeepNote(n, its, l.inst, VoiceLike(name));
+    KeepNote(n, its, l.inst, VoiceKind(name));
     if (n->state == 2) l.note = n, l.note_start = n->sent.start, l.told_at = now, ++d.told, d.missile_told += l.missile;
     else l.refused = true, ++d.unnamed;
     l.since = 0;

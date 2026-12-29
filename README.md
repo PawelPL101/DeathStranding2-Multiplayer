@@ -58,6 +58,7 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 - **The host leaves, kicks you, or the connection is lost:** your progress is saved, a message says why, and you return to the title screen. After a lost connection it waits 30 seconds first. In the last test nothing was saved when the connection ended
 - **Joining:** a warning over the whole screen, and your controls are locked until you are in
 - **Short scenes, like the garage:** the other player and the truck stay visible
+- **Fight sounds without a fight:** the other player's groans and heavy breathing were loud up to 60 m away and sounded like a fight. Now they are soft and end at 20 m; words, shouts and other sounds are as before. Measured in two hidden games on one PC
 - **Seeing each other from far away**
 - **No floating body** while the other player is in the Seam
 - "Land DHV Magellan" shows up only close to the ship
