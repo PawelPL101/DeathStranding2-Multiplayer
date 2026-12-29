@@ -75,7 +75,7 @@ static void PageRehearsal(BYTE* img) {
     const uint16_t ap = PrFreePort(), bp = PrFreePort(), cp = PrFreePort();
     const int opens = g_msr_opens, wrote = g_msr_real_writes, took_over = g_msr_takes_over;
     PgOpen({ap, bp, cp}), PgStep();
-    const bool empty = MsrSays(0, {"Host", "Back", "=Open Games", "-Looking for games..."});
+    const bool empty = MsrSays(0, {"=Your Game", "Host Game", "Back", "=Open Games", "-Looking for games..."});
     MsrTab(1), MsrFrame();
     const bool online = MsrSays(1, {"-Online"}) && !strcmp(MsrText(MsrFind(g_msr_config, 0x39927D90, 0), 0x41E2ECB0), "LAN") && !strcmp(MsrText(MsrFind(g_msr_config, 0x39927D90, 1), 0x41E2ECB0), "Online");
     g_msr_nothing = 0, MsrMove(0), MsrDo(0x160E830);
@@ -91,15 +91,15 @@ static void PageRehearsal(BYTE* img) {
     _snprintf_s(at_old, _TRUNCATE, "127.0.0.1:%d", cp), _snprintf_s(at_ben, _TRUNCATE, "127.0.0.1:%d", bp), _snprintf_s(at_anna, _TRUNCATE, "127.0.0.1:%d", ap);
     const auto telling = [&](PrPc* p, const char* name) { AcquireSRWLockExclusive(&p->wire.lock), memset(g_lan_names.mine, 0, kNameRoom), strcpy_s(g_lan_names.mine, name), ReleaseSRWLockExclusive(&p->wire.lock); };
     bool found = up(&anna, ap, kModBuild, 0x9101);
-    found = found && look([&] { return PgPlace(at_anna) == 3; });
-    const bool nameless = MsrSays(0, {"Host", "Back", "=Open Games", at_anna}) && !strcmp(MsrText(MsrLine(0, 3), 0x57EA77E2), "");
+    found = found && look([&] { return PgPlace(at_anna) == 4; });
+    const bool nameless = MsrSays(0, {"=Your Game", "Host Game", "Back", "=Open Games", at_anna}) && !strcmp(MsrText(MsrLine(0, 4), 0x57EA77E2), "");
     telling(&anna, "Anna");
-    found = found && look([&] { return PgPlace("Anna") == 3; }) && up(&old, cp, kModBuild + 1, 0x9103) && look([&] { return PgPlace(at_old) == 4; });
+    found = found && look([&] { return PgPlace("Anna") == 4; }) && up(&old, cp, kModBuild + 1, 0x9103) && look([&] { return PgPlace(at_old) == 5; });
     telling(&anna, "Ben");
-    found = found && up(&ben, bp, kModBuild, 0x9102) && look([&] { return PgPlace("Ben") == 5; });
+    found = found && up(&ben, bp, kModBuild, 0x9102) && look([&] { return PgPlace("Ben") == 6; });
     char grey_old[40];
     _snprintf_s(grey_old, _TRUNCATE, "-%s", at_old);
-    const bool listed = MsrSays(0, {"Host", "Back", "=Open Games", "Anna", grey_old, "Ben"}) && !strcmp(MsrText(MsrLine(0, 3), 0x57EA77E2), at_anna) && !strcmp(MsrText(MsrLine(0, 5), 0x57EA77E2), at_ben) && !strcmp(MsrText(MsrLine(0, 4), 0x57EA77E2), "Other mod version");
+    const bool listed = MsrSays(0, {"=Your Game", "Host Game", "Back", "=Open Games", "Anna", grey_old, "Ben"}) && !strcmp(MsrText(MsrLine(0, 4), 0x57EA77E2), at_anna) && !strcmp(MsrText(MsrLine(0, 6), 0x57EA77E2), at_ben) && !strcmp(MsrText(MsrLine(0, 5), 0x57EA77E2), "Other mod version");
     if (!found || !listed) for (int i = 0; MsrLine(0, i); ++i) printf("      (line %d: %s | %s)\n", i, MsrText(MsrLine(0, i), 0x00E1229D), MsrText(MsrLine(0, i), 0x57EA77E2));
     Check(found && nameless && listed, "lan page: every open game is a line: its address until the host has told a name, then the name with the address beside it; another version of the mod is grey and says so");
     const bool no_old = !PgPress(at_old) && g_lan_page.wish == Wish::None;
@@ -116,7 +116,7 @@ static void PageRehearsal(BYTE* img) {
     Check(before_tick && ticks && !strcmp(MnSays(g_mp.text), "Multiplayer: Join"), "lan page: the title's button says it at the title's own next step, and the title's step runs as before");
 
     PgOpen({ap, bp}), PgStep();
-    const bool leaves = PgPlace("Disconnect") == 0 && PgPlace("Back") == 1 && PgPlace("Host") < 0;
+    const bool leaves = PgPlace("Disconnect") == 1 && PgPlace("Back") == 2 && PgPlace("Host Game") < 0;
     telling(&anna, "Anna"), look([&] { return PgPlace("Anna") >= 0; });
     const bool full_gone = PgPlace("Ben") < 0 && PgPlace(at_ben) < 0;
     PgPress("Anna");
@@ -137,7 +137,7 @@ static void PageRehearsal(BYTE* img) {
     ClosePairWire(&anna.wire), ClosePairWire(&ben.wire), ClosePairWire(&old.wire);
 
     g_names.steam = [] { return "Me<3"; }, g_lan_names = {};
-    PgOpen({}), PgStep(), PgPress("Host"), LanPageStep(), LineStep(false, nullptr, true), LanPageStep(), PgTitleTick();
+    PgOpen({}), PgStep(), PgPress("Host Game"), LanPageStep(), LineStep(false, nullptr, true), LanPageStep(), PgTitleTick();
     const bool hosts = g_pair.open && g_pair.wire.pair.role == PairRole::Host && !strcmp(MnSays(g_mp.text), "Multiplayer: Host") && !strcmp(g_lan_names.mine, "Me3");
     PgOpen({});
     BYTE q[kNameBytes];
@@ -146,7 +146,7 @@ static void PageRehearsal(BYTE* img) {
     from.sin_family = AF_INET, from.sin_port = NetOrder(1234), memcpy(&from.sin_addr, &a, 4);
     FindPacket(q, kIHost, g_echo.size, kModBuild, g_net.play->me.mark, g_lan_page.find.mark), TakeGame(&g_lan_page.find, q, kHelloBytes, from, ToMicro(Now()));
     PgStep();
-    Check(hosts && g_lan_page.find.count == 1 && MsrSays(0, {"Disconnect", "Back", "=Open Games", "-Looking for games..."}), "lan page: Host opens the line and has a name to tell; his own game is not in his list");
+    Check(hosts && g_lan_page.find.count == 1 && MsrSays(0, {"=Your Game", "Disconnect", "Back", "=Open Games", "-Looking for games..."}), "lan page: Host opens the line and has a name to tell; his own game is not in his list");
     PgPress("Disconnect"), LanPageStep(), LineStep(false, nullptr, true);
     bool secret = true;
     for (LONG e = said; e < g_events_written; ++e) secret = secret && !strstr(g_events[e % kEvents], "127.") && !strstr(g_events[e % kEvents], "Anna") && !strstr(g_events[e % kEvents], "Ben") && !strstr(g_events[e % kEvents], "Me3");
@@ -423,7 +423,7 @@ static void PageRehearsal(BYTE* img) {
     static Tables his_tb, short_tb;
     SetTables(&his_tb, Played());
     short_tb.tables = 31, SetKickTableAt(&short_tb, near_k.his, &near_k);
-    Check(his_tb.tables == 61 && his_tb.table[43].first == reinterpret_cast<BYTE*>(g_kicks.his) && OpenTables(&his_tb) && short_tb.tables == 31, "kick: its list has number 43");
+    Check(his_tb.tables == kListsBuilt && his_tb.table[43].first == reinterpret_cast<BYTE*>(g_kicks.his) && OpenTables(&his_tb) && short_tb.tables == 31, "kick: its list has number 43");
 
     g_kicks = {}, g_players.ask = 0, wire_line.state = LineState::Open, g_pair.wire.pair.role = PairRole::Join, g_pair.wire.left = 0, named(g_names.his[0], "Lou"), g_lan.wants = PairRole::Join, g_lan.picked = true;
     pause_opens(), PlayersStep(true), press_load(), MsrFrame();

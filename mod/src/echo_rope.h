@@ -12,7 +12,7 @@ constexpr int kRopeQuiet = 8;
 constexpr uint32_t kRopePartOf = 0x12ECC60;
 constexpr uint32_t kRopeSearch = 0x12ED1B8;
 constexpr double kRopeBlink = 0.1, kRopeBlinkOn = 0.5;
-constexpr double kRopeSame = 1.5;
+constexpr double kRopeSame = 1.5, kRopeAnew = 0.25;
 
 struct RopeFlip { LONG64 at; uint32_t flags, unused; };
 struct RopeHeld {
@@ -54,6 +54,8 @@ struct Rope {
     float bend[kRopeBends][3] = {};
     int told = 0, taken = 0, let_go = 0, no_anchor = 0, not_ready = 0, too_far = 0, my_sam = 0, gone = 0, unsafe = 0, by_place = 0, lines = 0;
     volatile LONG skipped = 0;
+    int shifts = 0;
+    double most_shift = 0;
 };
 inline Rope g_rope;
 
@@ -314,11 +316,18 @@ inline bool RopeAgain(Rope& r, BYTE* m) {
     if (!b || b != r.building || (p && (p[0x710] & 1))) return r.again = 0, false;
     return --r.again, RopeBack(r, b, p), true;
 }
+inline bool RopeSameHold(Rope& r, const RopeHeld& h) {
+    if (h.since == r.key) return true;
+    const double by = fabs(static_cast<double>(h.since - r.key)) / static_cast<double>(g_echo.freq);
+    if (!(by < kRopeAnew)) return false;
+    ++r.shifts, r.most_shift = by > r.most_shift ? by : r.most_shift, r.key = r.tried_for = h.since;
+    return true;
+}
 inline void ShowRope(Rope& r, const RopeIn& in, BYTE* m) {
     const RopeHeld& h = r.his[0];
     if (RopeAgain(r, m)) return;
     const char* const why = !in.world || !m ? "this PC leaves the world" : in.leaving ? "this player leaves the game" : !in.two || !in.open ? "the line is closed" : !in.shown ? "he is not shown" :
-                            h.state != 2 || (r.phase && h.since != r.key) ? "he let go" : !in.hands ? "his hands are not known" : nullptr;
+                            h.state != 2 || (r.phase && !RopeSameHold(r, h)) ? "he let go" : !in.hands ? "his hands are not known" : nullptr;
     if (why) return RopeLetGo(r, m, why);
     if (!r.phase) {
         if (h.since > in.shown_at || (r.tried_for == h.since && in.now - r.tried < g_echo.freq / 2)) return;
@@ -462,9 +471,9 @@ inline void LogRope() {
     const Rope& r = g_rope;
     if (!g_log_now || !g_two_pcs) return;
     g_log_now("the rope of an anchor: %s | mine told %d times, holds %d now | his: %s; taken %d, let go %d, by its place %d; no such anchor %d, not ready %d, my Sam on it %d, too far %d, anchor gone %d | no arms asked %ld times | "
-              "refused %ld, not told %d | not offered to my Sam while he hangs on it %ld, my hold blinked %d",
+              "refused %ld, not told %d | not offered to my Sam while he hangs on it %ld, my hold blinked %d | the start of his hold shifted %d times by %.2f ms at the most",
               !r.on ? "OFF (the game's code differs)" : r.dead ? "OFF AFTER A FAULT" : "on", r.told, r.holds, r.phase == 2 ? "runs through his hands" : r.phase ? "just taken" : "nobody", r.taken, r.let_go, r.by_place, r.no_anchor,
-              r.not_ready, r.my_sam, r.too_far, r.gone, r.skipped, r.refused, r.unsafe, r.not_offered, r.blinks);
+              r.not_ready, r.my_sam, r.too_far, r.gone, r.skipped, r.refused, r.unsafe, r.not_offered, r.blinks, r.shifts, r.most_shift * 1000);
 }
 
 }

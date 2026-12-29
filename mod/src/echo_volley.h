@@ -79,9 +79,23 @@ struct Volleys {
 };
 inline Volleys g_volleys;
 
+constexpr int kMuzzleKeeps = 32;
+constexpr double kMuzzleNear = 0.6;
+struct Muzzle {
+    volatile LONG written = 0, made = 0, found = 0;
+    struct Seen { LONG64 when; BYTE* recipe; alignas(16) BYTE at[0x40]; uint32_t from; } seen[kMuzzleKeeps] = {};
+    struct Fired { LONG64 when; uint64_t who; BYTE* recipe; double at[3]; } fired[kMuzzleKeeps] = {};
+    uint32_t said[24] = {};
+    volatile LONG names = 0;
+    SRWLOCK lock = SRWLOCK_INIT;
+};
+inline Muzzle g_muzzle;
+
+inline uint64_t CrewGunner(const BYTE* v);
 inline uint64_t VolleyWho(const BYTE* e) {
     for (int i = 0; e && i < 8; ++i, e = Rd<const BYTE*>(e, 0x80))
         if (const uint64_t id = Rd<uint64_t>(e, 0x320); id >> 56 == kEnemyKind) return id;
+        else if (id >> 56 == 14) return CrewGunner(e);
     return 0;
 }
 inline int VolleyRank(const char* name) {
@@ -113,6 +127,46 @@ inline BYTE* VolleyLineOf(BYTE* bullet) {
         return nullptr;
     }
 }
+inline bool AtMuzzle(const BYTE* at, const double* from) {
+    double d2 = 0;
+    for (int i = 0; i < 3; ++i) d2 += (Rd<double>(at, i * 8ull) - from[i]) * (Rd<double>(at, i * 8ull) - from[i]);
+    return d2 < kMuzzleNear * kMuzzleNear;
+}
+inline void MuzzleFlash(uint64_t who, BYTE* recipe, const BYTE* at, uint32_t from) {
+    Muzzle& m = g_muzzle;
+    InterlockedIncrement(&m.found);
+    const uint32_t kind = _byteswap_ulong(Rd<uint32_t>(recipe, 0x10));
+    int i = 0;
+    while (i < m.names && i < 24 && m.said[i] != kind) ++i;
+    if (i == m.names && i < 24) m.said[i] = kind, InterlockedIncrement(&m.names), Event("enemies' shots: at the muzzle of one the game makes %08X (from %X)", kind, from);
+    NoteVolley(g_volleys, kVolleyFlash, who, recipe, at, nullptr, 0, nullptr);
+}
+inline void MuzzleSeen(BYTE* recipe, const BYTE* at, uint32_t from) {
+    if (!VolleyWatched() || !recipe) return;
+    Muzzle& m = g_muzzle;
+    const LONG64 now = Clock(), apart = static_cast<LONG64>(kVolleyApart * static_cast<double>(g_echo.freq));
+    uint64_t who = 0;
+    AcquireSRWLockExclusive(&m.lock);
+    Muzzle::Seen& s = m.seen[static_cast<uint32_t>(m.made++) % kMuzzleKeeps];
+    s.when = now, s.recipe = recipe, s.from = from, memcpy(s.at, at, 0x40);
+    for (const Muzzle::Fired& f : m.fired)
+        if (f.who && now - f.when < apart && f.recipe != recipe && AtMuzzle(at, f.at)) who = f.who;
+    ReleaseSRWLockExclusive(&m.lock);
+    if (who) MuzzleFlash(who, recipe, at, from);
+}
+inline void MuzzleFired(uint64_t who, BYTE* recipe, const BYTE* at) {
+    Muzzle& m = g_muzzle;
+    const LONG64 now = Clock(), apart = static_cast<LONG64>(kVolleyApart * static_cast<double>(g_echo.freq));
+    Muzzle::Seen got[4];
+    int n = 0;
+    AcquireSRWLockExclusive(&m.lock);
+    Muzzle::Fired& f = m.fired[static_cast<uint32_t>(m.written++) % kMuzzleKeeps];
+    f.when = now, f.who = who, f.recipe = recipe, memcpy(f.at, at, 24);
+    for (const Muzzle::Seen& s : m.seen)
+        if (s.recipe && n < 4 && now - s.when < apart && s.recipe != recipe && AtMuzzle(s.at, f.at)) got[n++] = s;
+    ReleaseSRWLockExclusive(&m.lock);
+    for (int i = 0; i < n; ++i) MuzzleFlash(who, got[i].recipe, got[i].at, got[i].from);
+}
 inline void VolleyLineMade(BYTE* bullet, const BYTE* had) {
     if (!VolleyWatched() || !bullet) return;
     __try {
@@ -121,7 +175,7 @@ inline void VolleyLineMade(BYTE* bullet, const BYTE* had) {
         const BYTE* const by = Rd<const BYTE*>(bullet, 8);
         const uint64_t who = by ? VolleyWho(by - 0x20) : 0;
         BYTE* const recipe = Rd<BYTE*>(line, 0x298);
-        if (who && recipe) NoteVolley(g_volleys, kVolleyLine, who, recipe, line + 0x20, line, 0, nullptr);
+        if (who && recipe) NoteVolley(g_volleys, kVolleyLine, who, recipe, line + 0x20, line, 0, nullptr), MuzzleFired(who, recipe, line + 0x20);
     } __except (FeatureFault(GetExceptionInformation(), &g_volleys.dead, "enemies' shots")) {
     }
 }

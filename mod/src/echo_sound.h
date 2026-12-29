@@ -22,6 +22,8 @@ constexpr float kOwnFull = 0.75f;
 constexpr float kSmallThing = 12;
 constexpr uint32_t kThreeD = 0x11;
 constexpr float kVoiceFar = 150;
+constexpr float kGroanFar = 20;
+constexpr BYTE kSpeech = 1, kGroan = 2;
 constexpr float kVoiceEdge = 2;
 constexpr float kVoiceApart = 10;
 constexpr float kEdge = 5;
@@ -34,7 +36,8 @@ constexpr double kOnceRoom = 20, kOnceRate = 60;
 struct SoundSent {
     LONG64 start, stop;
     Id sound;
-    bool loop, voice;
+    bool loop;
+    BYTE voice;
     BYTE who;
     BYTE made;
     int thing;
@@ -97,6 +100,8 @@ struct Voices {
     volatile LONG rec_dead = 0, state_dead = 0;
     LONG64 last = 0;
     float far_reach[kNotes] = {};
+    Id groan[256] = {};
+    volatile LONG groans = 0;
 };
 constexpr int kDirectId = 0x40000000;
 inline bool PlaysDirect(const SoundSent& s);
@@ -125,7 +130,7 @@ inline void Identity(BYTE* joint, float x, float y, float z) {
     memset(joint, 0, 16);
     memcpy(joint + 16, m, 64);
 }
-inline void KeepNamed(SoundNote* n, const Id& sound, void* loop, bool voice) {
+inline void KeepNamed(SoundNote* n, const Id& sound, void* loop, BYTE voice) {
     SoundSent& s = n->sent;
     s.sound = sound;
     if (None(s.sound)) return void(InterlockedExchange(&n->state, 0));
@@ -136,7 +141,8 @@ inline void KeepNamed(SoundNote* n, const Id& sound, void* loop, bool voice) {
     n->state = 2;
     InterlockedIncrement(&g_voices.kept);
 }
-inline void KeepNote(SoundNote* n, BYTE* sound, void* loop, bool voice) { KeepNamed(n, Name(sound), loop, voice); }
+inline BYTE VoiceKind(const char* name) { return !VoiceLike(name) ? 0 : GroanLike(name) ? kGroan : kSpeech; }
+inline void KeepNote(SoundNote* n, BYTE* sound, void* loop, BYTE voice) { KeepNamed(n, Name(sound), loop, voice); }
 inline void KeepSound(BYTE* wrapper, BYTE* sound, BYTE* owner, int whose, void* loop) {
     if (g_voices.rec_dead) return;
     if (loop) EndSound(loop);
@@ -159,10 +165,10 @@ inline void KeepSound(BYTE* wrapper, BYTE* sound, BYTE* owner, int whose, void* 
     memcpy(n->sent.shape, wrapper + 0x20, 0x14);
     n->sent.who = static_cast<BYTE>(Rd<uint32_t>(wrapper, 0x40) & (kByPlayer | kByThing));
     n->sent.made = 0, n->sent.thing = thing;
-    KeepNote(n, sound, loop, VoiceLike(name));
+    KeepNote(n, sound, loop, VoiceKind(name));
     if (loop && !Tracked(loop)) EndSound(loop);
 }
-inline void KeepVoice(BYTE* sound) {
+inline void KeepVoice(BYTE* sound, bool groan) {
     if (!sound || g_voices.rec_dead) return;
     const BYTE* vt = Rd<BYTE*>(sound, 0);
     if (vt < g_echo.base + 0x3000000 || vt > g_echo.base + 0x3800000) return;
@@ -172,7 +178,7 @@ inline void KeepVoice(BYTE* sound) {
     memset(n->sent.shape, 0, sizeof(n->sent.shape));
     n->sent.who = 0;
     n->sent.made = 0, n->sent.thing = 0;
-    KeepNote(n, sound, nullptr, true);
+    KeepNote(n, sound, nullptr, groan ? kGroan : kSpeech);
 }
 inline void EndSound(void* inst) {
     for (int i = 0; i < kNotes; ++i)
@@ -284,13 +290,25 @@ inline float SoundAway(const BYTE* sam, const BYTE* joint) {
 }
 inline float SoundAway(const BYTE* sam, const SoundSent& s) { return SoundAway(sam, s.joint); }
 inline uint32_t HisFlags(BYTE who) { return kThreeD | (who & (kByPlayer | kByThing)); }
+inline bool KnownGroan(const Id& sound) {
+    const LONG n = g_voices.groans, all = ARRAYSIZE(g_voices.groan);
+    for (LONG i = 0; i < n && i < all; ++i)
+        if (g_voices.groan[i] == sound) return true;
+    return false;
+}
+inline void KnowGroan(const Id& sound) {
+    if (None(sound) || KnownGroan(sound)) return;
+    g_voices.groan[g_voices.groans % ARRAYSIZE(g_voices.groan)] = sound;
+    MemoryBarrier();
+    InterlockedIncrement(&g_voices.groans);
+}
 inline float Reach(const BYTE* sound) {
     const float most = sound ? Rd<float>(sound, 0xC0) : 0;
     const char* const name = sound ? Rd<const char*>(sound, 0xB0) : nullptr;
     if (name && !strncmp(name, "sd_sfx_item_pick_up", 19)) return most >= 1 && most < kSmallThing ? most : kSmallThing;
     char known[64];
     CopyName(known, name);
-    const float all = SaidByNumber(known) ? kVoiceFar : kHearing;
+    const float all = GroanLike(known) || (sound && KnownGroan(IdOf(sound))) ? kGroanFar : SaidByNumber(known) ? kVoiceFar : kHearing;
     return most >= 1 && most < all ? most : all;
 }
 inline float ReachAt(const BYTE* sound, float* full = nullptr) {
@@ -534,6 +552,7 @@ inline void PlaySounds(BYTE* sam) {
                 ++v.refused;
                 continue;
             }
+            if (s.voice == kGroan) KnowGroan(s.sound);
             const float own = SoundAway(sam, s);
             if (own >= 0 ? own >= ReachAt(sound) : v.away >= Reach(sound)) {
                 ++v.far_off;
@@ -572,6 +591,7 @@ inline void PlaySounds(BYTE* sam) {
                 n.played = true, ++v.refused;
                 continue;
             }
+            if (sound && s.voice == kGroan) KnowGroan(s.sound);
             if (sound) n.reach = Reach(sound), far_reach = ReachAt(sound);
             if (sound && !(away < (own >= 0 ? far_reach : n.reach))) continue;
             n.id = !sound ? -1 : PlaysDirect(s) ? StartDirect(s, sound) : s.made ? -1 :

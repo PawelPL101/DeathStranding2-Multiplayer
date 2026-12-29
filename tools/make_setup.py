@@ -39,6 +39,18 @@ NO_SUCH_CALLS = ('CreateProcess', 'ShellExecute', 'WinExec', 'OpenProcess', 'Wri
                  'DeviceIoControl', 'MiniDumpWriteDump', 'SystemParametersInfo', 'SHFileOperation', 'ExitWindows', 'InitiateSystemShutdown')
 M64 = (1 << 64) - 1
 SHIPS_AS = 'setup.exe'
+CREDITS_AS = 'credits.txt'
+CREDITS = '''Death Stranding 2: Multiplayer
+Source code: https://github.com/PawelPL101/DeathStranding2-Multiplayer
+
+Includes code from Stranded Together 2 by TrollTaylor, https://github.com/TrollTaylor/stranded-together-2
+Copyright (C) 2026 TrollTaylor and contributors, GPL-3.0, changed.
+
+Includes code from Wilder Together by VectorMan896, https://github.com/VectorMan896/wilder-together
+Copyright (C) 2026 VectorMan896 and contributors, GPL-3.0, changed.
+
+GPL-3.0: https://www.gnu.org/licenses/gpl-3.0.html
+'''.replace('\n', '\r\n')
 PROGRAM_MARK = b'DS2COOP-SETUP-PROGRAM-1'
 
 
@@ -79,8 +91,9 @@ def make_zip(exe, made_zip):
         os.remove(made_zip)
     with zipfile.ZipFile(made_zip, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(exe, SHIPS_AS)
+        z.writestr(CREDITS_AS, CREDITS)
     with zipfile.ZipFile(made_zip) as z:
-        if z.namelist() != [SHIPS_AS] or z.read(SHIPS_AS) != data:
+        if z.namelist() != [SHIPS_AS, CREDITS_AS] or z.read(SHIPS_AS) != data:
             sys.exit('The zip does not hold the file as it was built.')
     return open(made_zip, 'rb').read()
 

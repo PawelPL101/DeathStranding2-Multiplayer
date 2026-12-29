@@ -36,7 +36,7 @@ struct People {
 inline People g_people;
 
 struct PeopleIn {
-    bool world, tells, plays;
+    bool world, tells, plays, decides;
     uint32_t area;
     LONG64 now;
     double me[3], him[3];
@@ -119,6 +119,18 @@ inline bool PorterAt(int place, uint64_t id, BYTE* body) {
     n = {id, set && Rd<uint32_t>(set, 0x40) == kPorterType};
     return n.porter;
 }
+inline bool HasThere(const People& p, uint32_t name, const Id& spot, uint16_t area) {
+    if (!name) return false;
+    for (const Person& h : p.his)
+        if (h.state == 2 && h.name == name && h.spot == spot && h.area == area) return true;
+    return false;
+}
+inline bool AskedFor(const People& p, const Person* e, const BYTE* body, const PeopleIn& in) {
+    if (!in.decides) return false;
+    if (e) return HasThere(p, e->name, e->spot, static_cast<uint16_t>(in.area));
+    const BYTE* const low = static_cast<const BYTE*>(Call<void*>(kFindComponent, static_cast<void*>(const_cast<BYTE*>(body) + 0xA0), static_cast<const void*>(g_echo.base + kTypeNpcLow)));
+    return low && HasThere(p, Rd<uint32_t>(low, 0x5C), SpotId(Rd<const BYTE*>(low, 0x60)), static_cast<uint16_t>(in.area));
+}
 inline void LookAtPeople(People& p, const BYTE* m, const PeopleIn& in) {
     p.now = p.far_off = p.no_body = p.no_part = p.no_room = p.no_name = p.no_spot = p.porters = p.bandits = p.others = 0;
     for (Person& e : p.mine) e.here = false;
@@ -137,7 +149,7 @@ inline void LookAtPeople(People& p, const BYTE* m, const PeopleIn& in) {
         }
         const double far_edge = e ? kPeopleGone : kPeopleNear;
         const bool near_one = PersonFar2(at, in.me) < far_edge * far_edge || (in.knows_him && PersonFar2(at, in.told_at) < far_edge * far_edge);
-        if (!near_one && !PorterAt(i, id, body)) { ++p.far_off; continue; }
+        if (!near_one && !PorterAt(i, id, body) && !AskedFor(p, e, body, in)) { ++p.far_off; continue; }
         if (!e) {
             BYTE* const low = static_cast<BYTE*>(Call<void*>(kFindComponent, static_cast<void*>(body + 0xA0), static_cast<const void*>(g_echo.base + kTypeNpcLow)));
             if (!low) { ++p.no_part; continue; }
@@ -210,7 +222,7 @@ inline void PeopleStep(bool world) {
     const BYTE* const co = Global(kAreaCoordinator);
     PeopleIn in = {};
     in.world = line.world && g_echo.sam_entity && !(g_echo.s.bits0 & kLeaveBits) && co && Rd<BYTE>(co, 0xA8), in.now = Clock();
-    in.tells = g_two_pcs || g_apart, in.plays = (g_two_pcs ? line.open : g_apart) && g_body.entity && !g_body.leaving;
+    in.decides = g_two_pcs && !line.guest, in.tells = g_two_pcs || g_apart, in.plays = (g_two_pcs ? line.open : g_apart) && g_body.entity && !g_body.leaving;
     if (in.world) in.area = Rd<uint16_t>(co, 0x50), memcpy(in.me, static_cast<const BYTE*>(g_echo.sam_entity) + 0xE8, 24), memcpy(in.him, g_body.spot, 24);
     const LONG64 heard = g_echo.ring_count;
     if (in.world && g_two_pcs && line.open && heard > 0 && line.his & kWordHere && (line.his & 0xFFFF) == (line.mine & 0xFFFF)) in.knows_him = true, memcpy(in.told_at, g_echo.ring[(heard - 1) % kRing].transform, 24);

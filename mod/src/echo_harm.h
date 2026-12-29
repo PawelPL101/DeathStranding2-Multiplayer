@@ -3,8 +3,6 @@
 namespace ds2coop {
 
 constexpr uint32_t kHarmRun = 0x18AEE30;
-constexpr uint32_t kHarmAdd = 0x18B5C30;
-constexpr uint32_t kHarmNew = 0xBAFA10;
 constexpr uint32_t kAttackOf = 0x1FBE9C0;
 constexpr uint32_t kBanditHarm = 0x33553C0;
 constexpr uint32_t kMustUpdate = 0x1315F0;
@@ -58,6 +56,8 @@ struct HarmState {
     uint64_t his_id = 0;
     float me[3] = {};
     volatile LONG seen = 0, copys = 0, others = 0, kinds = 0, was_dead = 0, lasting = 0, full = 0;
+    struct Last { uint32_t attack; float life, mind; bool crosses; } last[8] = {};
+    uint32_t lasts = 0;
     int sent = 0, gathered = 0, no_name = 0, twice = 0, not_near = 0, not_across = 0, no_damage = 0, no_room = 0;
     volatile LONG other_kind[4] = {};
     volatile LONG refused = 0, given = 0, downed = 0, given_dead = 0;
@@ -88,16 +88,17 @@ inline bool ZeroOrOne(const float* v) {
     return Within(v[0], 2) && Within(v[1], 2) && Within(v[2], 2) && (d < 1e-4f || (d > 0.8f && d < 1.2f));
 }
 inline bool Bola(uint32_t attack) { return attack >= 0x8B && attack <= 0x8F; }
+inline bool Shove(uint32_t attack) { return attack == 0x23D; }
 inline uint32_t AcrossAs(uint32_t attack) {
     switch (attack) {
-    case 0: case 0x5F: case 0x23B: case 0x23C: case 0x23D: case 0x240: case 0x260: case 0x261: case 0x262: case 0x284: case 0x285: case 0x2E0: case 0x2FB: return 0;
+    case 0: case 0x5F: case 0x23B: case 0x23C: case 0x240: case 0x260: case 0x261: case 0x262: case 0x284: case 0x285: case 0x2E0: case 0x2FB: return 0;
     case 0x23F: case 0x283: case 0x289: case 0x28D: return kPunch;
     default: return attack < kAttacks ? attack : 0;
     }
 }
 inline bool GoodHarm(const Harm& e) {
     bool good = e.name && !None(e.spot) && e.kind && (e.kind & 0xFF) < 0x40 && (e.kind >> 8) <= 6 && e.attack && AcrossAs(e.attack) == e.attack && e.hits && e.hits <= 255 && e.all <= 3;
-    good = good && e.life >= 0 && e.life <= kHarmMost && e.mind >= 0 && e.mind <= kHarmMost && (e.life > 0 || e.mind > 0 || e.all || Bola(e.attack));
+    good = good && e.life >= 0 && e.life <= kHarmMost && e.mind >= 0 && e.mind <= kHarmMost && (e.life > 0 || e.mind > 0 || e.all || Bola(e.attack) || Shove(e.attack));
     for (float v : e.force) good = good && Within(v, kHarmMost);
     for (float v : e.place) good = good && Within(v, 5);
     for (float v : e.from) good = good && Within(v, kHarmMost);
@@ -329,8 +330,9 @@ inline void SendHarm(HarmState& h, HarmSum& s, LONG64 now) {
 }
 inline void GatherHarm(HarmState& h, const Person* people, Harm e) {
     const uint32_t as = AcrossAs(e.attack);
+    h.last[h.lasts++ % 8] = {e.attack, e.life, e.mind, as != 0};
     if (!as) return void(++h.not_across);
-    if (!(e.life > 0) && !(e.mind > 0) && !e.all && !Bola(as)) return void(++h.no_damage);
+    if (!(e.life > 0) && !(e.mind > 0) && !e.all && !Bola(as) && !Shove(as)) return void(++h.no_damage);
     const Person* const p = PersonOfId(people, e.id);
     if (!p) return void(++h.not_near);
     if (!p->name || None(p->spot)) return void(++h.no_name);
@@ -544,6 +546,13 @@ inline void LogHarm() {
               "no room %ld and %d | not mine %ld (his copy's %ld) | on animals, machines or BTs %ld (%lX %lX %lX %lX)",
               h.on ? "" : " (OFF)", h.dead ? " (OFF AFTER A FAULT)" : "", h.running ? "" : " (not now)", h.seen, h.sent, h.gathered, h.was_dead, h.lasting, h.not_across, h.no_damage, h.not_near, h.no_name,
               h.twice, h.full, h.no_room, h.others, h.copys, h.kinds, h.other_kind[0], h.other_kind[1], h.other_kind[2], h.other_kind[3]);
+    char line[8 * 40] = "";
+    for (uint32_t i = h.lasts > 8 ? h.lasts - 8 : 0, at = 0; i < h.lasts; ++i) {
+        const auto& l = h.last[i % 8];
+        const int n = snprintf(line + at, sizeof(line) - at, " %X:%.0f/%.0f%s", l.attack, l.life, l.mind, l.crosses ? "" : " kept");
+        if (n < 0 || (at += static_cast<uint32_t>(n)) >= sizeof(line) - 1) break;
+    }
+    if (h.lasts) g_log_now("harm, my newest hits (attack:life/mind):%s", line);
     g_log_now("harm, his hits: got %d, given %ld, went down by them %ld | not given: not now %d, not found %d, other spot %d, name twice %d, other kind %d, no such attack %d, too much %d (attack %X), too far %d, "
               "already dead %ld, asleep here and left to his owner %d, waited too long %d, no room %d, lost %d, refused %ld | highest against the table %.2f (attack %X)",
               h.got, h.given, h.downed, h.not_now, h.missing, h.other_spot, h.his_twice, h.wrong_kind, h.unknown, h.too_much, h.last_much, h.too_far, h.given_dead, h.to_owner, h.late, h.crowded, h.lost, h.refused,

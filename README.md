@@ -12,9 +12,9 @@ A fan-made co-op mod for **Death Stranding 2: On the Beach** on PC. It is unfini
 
 This is the source code only. **There is no download to play yet.**
 
-*As of December 27, 2026, build 60*
+*As of December 29, 2026, build 67*
 
-Build 60 is the newest code. **It is not fully tested:** nobody has played it yet, and its automatic tests were not run to the end. So this page keeps apart what was seen in the real game and what is only written.
+Build 67 is the newest code. **It is not fully tested:** it was tried in two hidden games on one PC, but nobody has played it with two PCs yet, and some of its automatic tests are out of date and fail. So this page keeps apart what was seen in the real game and what is only written.
 
 ## Works, seen in the real game with two PCs
 
@@ -47,16 +47,22 @@ Build 60 is the newest code. **It is not fully tested:** nobody has played it ye
 
 These are fixes for bugs from the last sessions. Until somebody has played them, count them as broken.
 
-- **Enemies:** each enemy belongs to one player's game, and the other game follows it. In the last test, enemies did not work at all
+- **Enemies (MULEs and other people):** each enemy belongs to one player's game, and the other game follows it: where they stand, how they move, whom they fight, their shots and spears, and what their Odradek does. Knocked out or tied up by one player means the same for both. A kill is a kill only for the one who did it; for the other player that enemy is knocked out. It works in two hidden games on one PC. BTs and bosses are not shared yet
+- **MULE trucks:** both players see the same truck with the same crew in it, and either player can steal it. It works in two hidden games on one PC. The truck's own mounted gun, and a second player getting into a stolen one, have not been tested
+- **Cargo:** what one player puts down or throws, the other sees and can take. It works in two hidden games on one PC
+- **Scan:** the other player gets a blue outline when you scan them with the Odradek. It works in the hidden games, tried in one direction only
+- **DHV Magellan's garage and private room:** the gate, the vehicle lift, the round door and the lights move for both. It works in the hidden games
 - **Multiplayer menu:** pressing an open game, or Host Game, asks which save to use and loads it, so there is no Continue to press. It works in two hidden games on one PC. Joining without any save has not been tried
+- **Facility lift:** when one player takes the lift to the private room, the other sees the floor open, the ring light up and the lift go down and come back. Whoever stands on it rides along, and whoever walks into the open shaft falls in and is brought back up. It works in two hidden games on one PC
 - **Private room:** a player who joins with a save from a private room sees day or night outside the window as the host has it. It works in the hidden games
 - **Porter Grade:** star, grade and numbers on the sign of the other player's buildings. It works in the hidden games; the map and Steam have not been looked at
-- **Ropes:** only one player can use a rope at a time, and both see it in the same place
+- **Ropes:** only one player can use a rope at a time, and both see it in the same place. It works in two hidden games on one PC, in both directions; Steam has not been looked at
 - **Ladders:** the ladder stays in the other player's hands while they place it or climb it
-- **Passenger seat:** getting into the other player's truck, written anew. It works in two hidden games on one PC; jumping off while it drives (he rolls over the ground and the truck goes on) worked there too. Getting off just as the truck starts does not yet
+- **Passenger seat:** getting into the other player's truck, written anew. It works in two hidden games on one PC; jumping off while it drives (he rolls over the ground and the truck goes on) and getting off just as the truck starts worked there too
 - **The host leaves, kicks you, or the connection is lost:** your progress is saved, a message says why, and you return to the title screen. After a lost connection it waits 30 seconds first. In the last test nothing was saved when the connection ended
 - **Joining:** a warning over the whole screen, and your controls are locked until you are in
 - **Short scenes, like the garage:** the other player and the truck stay visible
+- **Fight sounds without a fight:** the other player's groans and heavy breathing were loud up to 60 m away and sounded like a fight. Now they are soft and end at 20 m; words, shouts and other sounds are as before. Measured in two hidden games on one PC
 - **Seeing each other from far away**
 - **No floating body** while the other player is in the Seam
 - "Land DHV Magellan" shows up only close to the ship
@@ -85,11 +91,10 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 - Safe houses and some other buildings of the other player don't show up
 - The building animation doesn't play when they build something with a PCC
 - Some roads have a different level for each player
-- Cargo of the other player doesn't show up
+- Cargo of the other player didn't show up when it was last played (see Cargo above)
 
 **DHV Magellan and rooms**
 
-- The doors and the vehicle lift don't move for the other player
 - A private room can show night when it is day
 - The player who joins is not moved to the closest facility if their story hasn't unlocked fast travel yet
 
@@ -141,7 +146,10 @@ I'm PawelPL101, and I made this mod together with Claude, an AI.
 
 **From others:**
 
-- The test environment in `livetest` and `mod/hidden`. Includes code from Stranded Together 2 by TrollTaylor, https://github.com/TrollTaylor/stranded-together-2. Copyright (C) 2026 TrollTaylor and contributors, GPL-3.0, changed. The mod that you play does not contain it.
+- The test environment in `livetest` and `mod/hidden`. Includes code from Stranded Together 2 by TrollTaylor, https://github.com/TrollTaylor/stranded-together-2. Copyright (C) 2026 TrollTaylor and contributors, GPL-3.0, changed.
+- Whom an enemy goes for when two players fight him (`mod/src/echo_puppets.h`). Includes code from Stranded Together 2 by TrollTaylor, as above, changed.
+- The blue outline of the other player after a scan (`mod/src/echo_scanned.h`). Includes code from Wilder Together by VectorMan896, https://github.com/VectorMan896/wilder-together. Copyright (C) 2026 VectorMan896 and contributors, GPL-3.0, changed.
+- When a knocked out enemy wakes on the other PC was learned from the notes of Stranded Together 2.
 - The truck code is our own, but which of the game's functions it needs was learned from the notes of Stranded Together 2.
 - The save picker is our own code too. Where the game keeps its list of saves and which function loads one was learned from the same notes.
 - [MinHook](https://github.com/TsudaKageyu/minhook) by Tsuda Kageyu, in `mod/hidden` only.

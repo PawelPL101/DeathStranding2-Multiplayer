@@ -92,7 +92,7 @@ def one(change=None, **more):
 pc, said, out, before, files, exe, zipped = one()
 note = b'build=1.0.0-rc1\r\nbuilt=Jan  9 2027 12:00:00\r\nkind=release\r\n'
 check(not said and files == ['DS2-Coop-Setup.zip', 'setup.exe'] and pc.dll in exe and note in exe, 'with everything in order the file and its zip are in dist/public, with the version for everybody in it')
-check(zipped is not None and zipfile.ZipFile(io.BytesIO(zipped)).namelist() == ['setup.exe'] and zipfile.ZipFile(io.BytesIO(zipped)).read('setup.exe') == exe, 'the zip holds exactly that one file')
+check(zipped is not None and zipfile.ZipFile(io.BytesIO(zipped)).namelist() == ['setup.exe', 'credits.txt'] and zipfile.ZipFile(io.BytesIO(zipped)).read('setup.exe') == exe, 'the zip holds exactly that file and the credits')
 check(all(p == note and b'SETUP_RELEASE 1' in v and b'"1.0.0.1"' in v for _, p, v in pc.calls) and len(pc.calls) == 2, 'its payload names no host, no salt and no PC, and its version number is the one of its name')
 check(before, 'what the test build left in installer/build and in dist is byte for byte as before')
 check(OWN not in out and '192.168' not in out and len(re.findall(r'sha256: [0-9A-F]{64}', out)) == 2, 'what it prints holds no address; it prints the two check sums')

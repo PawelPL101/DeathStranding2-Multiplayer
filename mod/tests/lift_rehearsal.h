@@ -421,6 +421,14 @@ static void ArriveRehearsal(BYTE* img) {
         Check(dies && travels && goes_in && unknown_room, "short scenes: not when he dies, travels or loads; on his way into a room he is seen until he is in it");
         const bool gone = seen_for(kSceneBit, kNo, 1) == 1 && !StaysHere(st, kSceneBit, kNo, nullptr, now) && !seen_for(kSceneBit, kNo, 1);
         Check(gone, "short scenes: no Sam in the world, nothing to be seen");
+        seen_for(0, kNo, 1);
+        const bool enters = seen_for(kRoomBit | kSceneBit, 1, 3) == 1;
+        at[2] += 1;
+        const bool sinks = seen_for(kRoomBit | kSceneBit, 1, 1) == 1;
+        at[2] += 4;
+        const bool pops = !seen_for(kRoomBit | kSceneBit, 1, 1);
+        at[2] -= 5;
+        Check(enters && sinks && pops && !seen_for(0, kNo, 1), "short scenes: the ride down is over and the game puts him back up for a moment: he is not seen popping up");
     }
 
     void *const states_was = Rd<void*>(img, kStates), *const co_was = Rd<void*>(img, kAreaCoordinator), *const gm_was = Rd<void*>(img, kGameModule), *const gs_was = Rd<void*>(img, kGameState), *const list_was = Rd<void*>(img, kPlayerList);
