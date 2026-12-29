@@ -10,32 +10,51 @@ constexpr int kButtonRoom = 8, kButtonSlots = 0x16B, kBoardAction = 0x174, kLand
 constexpr size_t kButtonFirst = 0x28, kButtonBytes = 0xB8;
 constexpr BYTE kOwnText = 0xF9, kNoKeys = 9;
 constexpr char kLandText[] = "Land DHV Magellan";
+constexpr BYTE kLandScans[] = {0x18, 0x16, 0x26, 0x25, 0x24, 0x31, 0x19, 0x15, 0x23, 0x30, 0x22, 0x17, 0x2F, 0x14, 0x32, 0x2D, 0x2C, 0x2E, 0x0B, 0x0A, 0x09, 0x08, 0x07, 0x06};
+constexpr int kLandScanCount = static_cast<int>(sizeof(kLandScans));
 
 struct ButtonSound { int id = kNoSound, a = 0, b = 0; uint64_t c = 0; };
 struct LandButton {
     Detour list, text, key;
     bool on = false;
     volatile LONG dead = 0;
-    volatile LONG taken = 1;
-    volatile LONG shows = 0, ring = 0, presses = 0;
+    volatile LONG64 board_at = 0;
+    volatile LONG bare = 0, looked = 0;
+    volatile LONG scan = 0, ring = 0, presses = 0;
     volatile LONG64 told = 0;
     LONG pressed = 0;
     bool up = false;
     int at = -1;
     BYTE spare[kButtonBytes] = {};
     BYTE* words = nullptr;
+    BYTE* letters[kLandScanCount] = {};
     int state = 0;
     BYTE marked = 0;
     ButtonSound comes, done;
-    int shown = 0, gave_way = 0, played = 0;
+    int shown = 0, gave_way = 0, full = 0, played = 0;
 };
 inline LandButton g_land_button;
 
-inline bool LandButtonReady() { return g_land_button.on && !g_land_button.dead && !g_land_button.taken; }
-inline void LandButtonTell(bool shows, float ring, int presses, LONG64 now) {
+inline bool LandButtonReady() {
+    const LandButton& b = g_land_button;
+    return b.on && !b.dead && b.board_at && Clock() - b.board_at < g_echo.freq / 2;
+}
+inline UINT LandMapKey(UINT code, UINT how) {
+    using MapFn = UINT(WINAPI*)(UINT, UINT);
+    static const HMODULE u = GetModuleHandleW(L"user32.dll");
+    static const MapFn map = u ? reinterpret_cast<MapFn>(GetProcAddress(u, "MapVirtualKeyW")) : nullptr;
+    return map ? map(code, how) : 0;
+}
+inline int LandScanAt(int scan) {
+    int k = 0;
+    while (k < kLandScanCount && kLandScans[k] != scan) ++k;
+    return k < kLandScanCount ? k : -1;
+}
+inline bool LandKeyBare(int k) { return k >= 0 && (g_land_button.bare & 1l << k); }
+inline void LandButtonTell(int scan, float ring, int presses, LONG64 now) {
     LandButton& b = g_land_button;
     InterlockedExchange(&b.ring, static_cast<LONG>(ring * 1000.0f)), InterlockedExchange(&b.presses, presses);
-    InterlockedExchange64(&b.told, now), InterlockedExchange(&b.shows, shows);
+    InterlockedExchange64(&b.told, now), InterlockedExchange(&b.scan, scan);
 }
 
 inline BYTE* ButtonAt(BYTE* screen, int i) { return screen + kButtonFirst + static_cast<size_t>(i) * kButtonBytes; }
@@ -78,28 +97,47 @@ inline void PlayButtonSound(LandButton& b, const ButtonSound& s) {
     memcpy(order, &kind, 8), memcpy(order + 0x10, &both, 2), memcpy(order + 0x18, &s.id, 4), memcpy(order + 0x1C, &s.a, 4), memcpy(order + 0x20, &s.b, 4), memcpy(order + 0x28, &s.c, 8);
     Call<void>(kButtonSound, sounds, static_cast<BYTE*>(order), s.id), ++b.played;
 }
+inline void* LandKeyPicture(int scan, BYTE look) {
+    BYTE* const all = Global(kKeyPictures);
+    BYTE* const pictures = all ? Rd<BYTE*>(all, 0x88) : nullptr;
+    if (!pictures || !scan) return nullptr;
+    alignas(8) BYTE key[0x18] = {};
+    const int keyboard = 2;
+    memcpy(key + 4, &keyboard, 4), memcpy(key + 0x14, &scan, 4);
+    const BYTE* const found = Call<const BYTE*>(kKeyPicture, pictures, static_cast<const BYTE*>(key), look, 0);
+    if (!found) return nullptr;
+    void* const wanted = Rd<void*>(found, look * size_t{0x20} + 0x30);
+    return wanted ? wanted : Rd<void*>(found, 0x30);
+}
 }
 #include "seat_button.h"
 namespace ds2coop {
 
 inline void PutLandButtonIn(LandButton& b, BYTE* buttons, BYTE* screen, LONG64 now) {
     const BYTE* const player = Rd<const BYTE*>(buttons, 0x25068);
-    const SeatButton& seat = g_seat_button;
     const bool was_up = b.up;
     b.up = false;
-    const LONG presses = b.presses;
-    const bool hidden = Rd<int>(screen, 0x5E8) || !player || !player[0x739D];
-    const int n = hidden ? 0 : ButtonsNow(screen);
-    for (int i = 0; i < n; ++i)
-        if (ButtonAt(screen, i)[0x8C] && Rd<int>(ButtonAt(screen, i), 4) == kBoardAction) LearnFromBoard(b, buttons, ButtonAt(screen, i));
-    const bool taken = hidden || n || (!seat.dead && seat.says != kSaysNothing && now - seat.told <= g_echo.freq / 2);
-    InterlockedExchange(&b.taken, taken);
-    if (taken || !b.shows || now - b.told > g_echo.freq / 2) return void((b.gave_way += taken && was_up, b.pressed = presses));
-    const BYTE* const keys = Rd<const BYTE*>(player, 0x5B40);
-    const BYTE context = keys ? keys[5] : kNoKeys;
-    if (context == kNoKeys) return;
-    BYTE* const e = ButtonAt(screen, 0);
-    memcpy(b.spare, e, sizeof(b.spare));
+    if (Rd<int>(screen, 0x5E8) || !player || !player[0x739D]) return;
+    const int n = ButtonsNow(screen);
+    int board = 0;
+    while (board < n && !(ButtonAt(screen, board)[0x8C] && Rd<int>(ButtonAt(screen, board), 4) == kBoardAction)) ++board;
+    const LONG scan = b.scan, presses = b.presses;
+    if (board == n) return void((b.gave_way += was_up, b.pressed = presses));
+    LearnFromBoard(b, buttons, ButtonAt(screen, board));
+    if (!b.looked) {
+        LONG bare = 0;
+        for (int k = 0; k < kLandScanCount; ++k) if (!LandKeyPicture(kLandScans[k], 0)) bare |= 1l << k;
+        InterlockedExchange(&b.bare, bare), InterlockedExchange(&b.looked, 1);
+        Event("landing: the game has no picture of these of my keys: %06lX", bare);
+    }
+    InterlockedExchange64(&b.board_at, now);
+    if (!scan || (scan > 0 && LandScanAt(scan) < 0) || now - b.told > g_echo.freq / 2) return void(b.pressed = presses);
+    if (n == kButtonRoom) return void((++b.full, b.pressed = presses));
+    const BYTE context = ButtonAt(screen, board)[0xC];
+    const int at = board;
+    BYTE* const e = ButtonAt(screen, at);
+    memcpy(b.spare, ButtonAt(screen, n), sizeof(b.spare));
+    memmove(ButtonAt(screen, at + 1), e, static_cast<size_t>(n - at) * kButtonBytes), memcpy(e, b.spare, sizeof(b.spare));
     const int none = 0, no_slot = -1, slot = kLandSlot, action = kBoardAction;
     const uint64_t nothing = 0;
     const float ring = static_cast<float>(b.ring) / 1000.0f;
@@ -109,10 +147,10 @@ inline void PutLandButtonIn(LandButton& b, BYTE* buttons, BYTE* screen, LONG64 n
     memcpy(e + 0xB0, &nothing, 8), memcpy(e + 0x88, &ring, 4), memset(e + 0x8D, 0, 3), e[0x93] = 0;
     e[0x8D] = b.marked;
     if (presses != b.pressed) b.pressed = presses, e[b.marked ? 0x8F : 0x8E] = 1, PlayButtonSound(b, b.done);
-    e[0x8C] = 1, b.at = 0, b.up = true;
+    e[0x8C] = 1, b.at = at, b.up = true;
     if (was_up) return;
     PlayButtonSound(b, b.comes);
-    if (!b.shown++) Event("landing: the button is in the game's list for the first time");
+    if (!b.shown++) Event("landing: the button is in the game's list for the first time: number %d of %d, under the game's own for the ship, key %02lX", at + 1, n + 1, scan);
 }
 
 inline void ButtonListHook(BYTE* buttons) {
@@ -134,18 +172,32 @@ inline BYTE** ButtonTextHook(BYTE* drawn, BYTE** out, int i) {
     Guarded(&b.dead, "the button for the landing", [&] {
         BYTE* const screen = i >= 0 && i < kButtonRoom ? Rd<BYTE*>(drawn, 8) : nullptr;
         if (!screen || !IsLandButton(ButtonAt(screen, i))) return;
-        if (!b.words) {
+        const int k = LandScanAt(b.scan);
+        const bool letter = LandKeyBare(k);
+        BYTE*& said = letter ? b.letters[k] : b.words;
+        if (!said) {
+            char line[48] = {};
+            const UINT name = letter ? LandMapKey(LandMapKey(kLandScans[k], MAPVK_VSC_TO_VK), MAPVK_VK_TO_CHAR) & 0x7F : 0;
+            name > 0x20 ? sprintf_s(line, "[%c] %s", static_cast<char>(name), kLandText) : strcpy_s(line, kLandText);
             BYTE* words = g_echo.base + kNoText;
-            Call<void>(kSetText, &words, kLandText, static_cast<int>(strlen(kLandText)));
-            b.words = words;
+            Call<void>(kSetText, &words, static_cast<const char*>(line), static_cast<int>(strlen(line)));
+            said = words;
         }
-        Call<void>(kButtonTextTakes, text, &b.words);
+        Call<void>(kButtonTextTakes, text, &said);
     });
     return text;
 }
 inline void ButtonKeyHook(BYTE* icon, BYTE context, int slot, BYTE look) {
-    if (slot == kSeatSlot || slot == kLandSlot) slot = kGetOnSlot;
-    reinterpret_cast<void (*)(BYTE*, BYTE, int, BYTE)>(g_land_button.key.call_original)(icon, context, slot, look);
+    LandButton& b = g_land_button;
+    if (slot == kSeatSlot) slot = kGetOnSlot;
+    const LONG scan = b.scan;
+    if (slot == kLandSlot && scan < 0) slot = -scan;
+    if (slot != kLandSlot) return reinterpret_cast<void (*)(BYTE*, BYTE, int, BYTE)>(b.key.call_original)(icon, context, slot, look);
+    Guarded(&b.dead, "the button for the landing", [&] {
+        BYTE* const place = Rd<BYTE*>(icon, 0x20);
+        void* const picture = LandKeyPicture(scan, look);
+        if (place && picture && Call<void*>(kPictureNow, place) != picture) Call<void>(kPictureTakes, place, picture);
+    });
 }
 
 inline void PrepareLandButton(NearPage& page) {
@@ -201,8 +253,8 @@ inline void LogLandButton() {
     const LandButton& b = g_land_button;
     if (!g_log_now || !g_two_pcs) return;
     g_log_now("second seat's button: %s; shown %d times, steps without room for it %d", !b.on ? "OFF (the game's code differs)" : g_seat_button.dead ? "OFF AFTER A FAULT" : "on", g_seat_button.shown, g_seat_button.full);
-    g_log_now("landing button: %s; shown %d times, gave way to a button of the game %d, the key is %s now, sounds played %d (comes %08X, pressed %08X), look %d %d",
-              !b.on ? "OFF (the game's code differs)" : b.dead ? "OFF AFTER A FAULT" : "on", b.shown, b.gave_way, b.taken ? "the game's" : "free", b.played, b.comes.id, b.done.id, b.state, b.marked);
+    g_log_now("landing button: %s; shown %d times, went with the game's own %d, no room for it %d, Board is %s now, key %02lX (no picture of %06lX), sounds played %d (comes %08X, pressed %08X), look %d %d",
+              !b.on ? "OFF (the game's code differs)" : b.dead ? "OFF AFTER A FAULT" : "on", b.shown, b.gave_way, b.full, LandButtonReady() ? "there" : "not there", b.scan, b.bare, b.played, b.comes.id, b.done.id, b.state, b.marked);
 }
 
 }

@@ -1261,7 +1261,7 @@ inline void PlayItems(LONG64 main_time, LONG64 other_time, float w, const BYTE* 
         PlayFace(owner, k, value, count, rest);
     }
 }
-inline void ItemsClean(bool world) {
+inline void ItemsClean(bool world, bool shown) {
     for (Piece& q : g_items.piece) {
         if (!q.used) continue;
         const LONG64 last = g_items.frames ? g_items.ring[(g_items.frames - 1) % kFrames].qpc : Clock();
@@ -1272,10 +1272,11 @@ inline void ItemsClean(bool world) {
         else LetGo(q.held, &q.helds), q.failed = false;
     }
     CleanGraves();
-    if (g_apart) CleanMyItems(world);
+    if (g_apart) CleanMyItems(shown);
     if (!world) ForgetItems(), ForgetFollowed();
     if (!world) ForgetFlights(), ForgetUnheld();
     if (!world && !g_body.entity && !g_body.weak.target) ForgetLights(), ForgetEffects();
 }
+inline void ItemsClean(bool world) { ItemsClean(world, world); }
 
 }

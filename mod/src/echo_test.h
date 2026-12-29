@@ -12,7 +12,7 @@
 namespace ds2coop {
 
 #ifndef DS2COOP_RELEASE
-#define DS2COOP_ECHO_BUILD "echo-test-62"
+#define DS2COOP_ECHO_BUILD "echo-test-67"
 #endif
 constexpr char kEchoBuild[] = DS2COOP_ECHO_BUILD;
 constexpr char kBuiltAt[] = __DATE__ " " __TIME__;
@@ -276,6 +276,9 @@ void LogHurt();
 void LogVolleys();
 void PrepareNoticed(NearPage& page);
 void OpenNoticed();
+void PrepareScanned(NearPage& page);
+void OpenScanned();
+void LogScanned();
 void LogNoticed();
 void PrepareShipLook(NearPage& page);
 void OpenShipLook();
@@ -292,6 +295,9 @@ void LogShipCourse();
 void PrepareRope(NearPage& page);
 void OpenRope();
 void LogRope();
+void PrepareDoors(NearPage& page);
+void OpenDoors();
+void LogDoors();
 void RopeGoes(const char* why);
 void PrepareRides(NearPage& page);
 void OpenRides();
@@ -440,7 +446,15 @@ inline volatile LONG64 g_fault_rva = 0;
 inline volatile LONG g_off_noted = 0, g_off_code = 0;
 inline volatile LONG64 g_off_rva = 0;
 inline thread_local bool t_in_search = false;
+inline thread_local volatile LONG* t_held[8] = {};
+inline thread_local int t_helds = 0;
+inline volatile LONG g_locks_freed = 0;
+inline void FreeHeld() {
+    for (; t_helds > 0; --t_helds)
+        if (t_helds <= 8 && t_held[t_helds - 1]) InterlockedExchange(t_held[t_helds - 1], 0), InterlockedIncrement(&g_locks_freed);
+}
 inline int NoteFault(const EXCEPTION_POINTERS* x) {
+    if (!t_in_search) FreeHeld();
     g_fault_code = static_cast<LONG>(x->ExceptionRecord->ExceptionCode);
     g_fault_rva = static_cast<BYTE*>(x->ExceptionRecord->ExceptionAddress) - g_echo.base;
     return t_in_search ? EXCEPTION_CONTINUE_SEARCH : EXCEPTION_EXECUTE_HANDLER;
@@ -458,6 +472,7 @@ inline void OurFault() {
     InterlockedIncrement(&g_echo.s.faults);
 }
 inline bool PieceAnimated(BYTE* model);
+inline bool GateAnimated(BYTE* model);
 inline void LeadAnimated(void* model);
 float SeatHurries(float dt);
 inline void Animated(void* model, float dt) {
@@ -467,7 +482,7 @@ inline void Animated(void* model, float dt) {
         if (model == g_echo.sam_model) SeatSits(model);
         if (model == g_echo.sam_model) Record(model, dt);
         else if (model == g_body_model) BodyAnimated(model);
-        else if (!PieceAnimated(static_cast<BYTE*>(model))) LeadAnimated(model);
+        else if (!PieceAnimated(static_cast<BYTE*>(model)) && !GateAnimated(static_cast<BYTE*>(model))) LeadAnimated(model);
     } __except (NoteFault(GetExceptionInformation())) {
         OurFault();
     }
@@ -682,6 +697,7 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
     PrepareHands();
     PrepareEnemyLook();
     PrepareHurt(e.page);
+    PrepareScanned(e.page);
     PrepareNoticed(e.page);
     PrepareIntro(e.page);
     PrepareLeave(e.page);
@@ -693,6 +709,7 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
     PrepareLand(e.page);
     PrepareShipCourse(e.page);
     PrepareRope(e.page);
+    PrepareDoors(e.page);
     PrepareShipPlace(e.page);
     PrepareRides(e.page);
     PrepareRideLife(e.page);
@@ -737,6 +754,7 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
         OpenWear();
         OpenOwners();
         OpenNoticed();
+        OpenScanned();
         OpenGuard();
         OpenMaterials();
         OpenCargoGate();
@@ -760,6 +778,7 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
         OpenPresent();
         OpenLead();
         OpenRope();
+        OpenDoors();
         OpenRides();
         OpenRideLife();
         OpenRideLead();
@@ -916,6 +935,7 @@ inline void EchoLogLoop(LogFn log) {
         LogVolleys();
         LogHappens();
         LogNoticed();
+        LogScanned();
         LogNames();
         LogLanPage();
         LogPlayers();
@@ -928,6 +948,7 @@ inline void EchoLogLoop(LogFn log) {
         LogLand();
         LogShipCourse();
         LogRope();
+        LogDoors();
         LogRides();
         LogRideLife();
         LogRideDirt();
@@ -946,6 +967,7 @@ inline void EchoLogLoop(LogFn log) {
         char nofile[48] = {}, absent[24] = {};
         if (pl.placeless) _snprintf_s(nofile, _TRUNCATE, " (first %08X, type %X)", Short(pl.first_placeless), pl.first_type);
         if (fl.absent) _snprintf_s(absent, _TRUNCATE, ", first %08X", Short(fl.first_absent));
+        log("files: directory of what is loaded: %u things of %ld files%s, found at once %ld, not there yet %ld, begun anew %ld", g_dir.used, g_dir.entered, g_dir.none ? " (NO ROOM)" : "", g_dir.found, g_dir.missed, g_dir.rounds);
         log("files: places %s, in a file %ld, in no file %ld%s, passes %ld (slowest %.0f ms, most %.0f us in a frame, frames cut by time %ld) | who needs whom: %s (%u links) | "
             "held for him: own root %ld, through a file that needs it %ld (not loaded here %ld, deepest %d, search cut %ld), none %ld, too big %ld, biggest %.1f MB | "
             "asked %ld, arrived %ld (slowest %.0f ms), given up %ld, waited %ld, no room %ld, most at once %d, let go %ld | file and number give back: the same %ld, another %ld, nothing %ld%s, held file failed %ld",

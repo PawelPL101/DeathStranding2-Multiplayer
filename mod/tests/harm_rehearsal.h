@@ -428,16 +428,19 @@ static void HarmRehearsal(BYTE* img) {
     Check(near_to(HfMind(guest, e[1]), gas - 5) && host.harm.lasting == 30, "harm: gas that goes on by itself is told once; his game goes on with it");
 
     lines = host.harm.sent;
-    for (int n : {0x23B, 0x23C, 0x23D, 0x240, 0x260, 0x284, 0x285, 0x2E0, 0x2FB, 0x5F, 0x337}) HfHit(host, a[0], n, 1, 1, kHfSam, host.gun);
+    for (int n : {0x23B, 0x23C, 0x240, 0x260, 0x284, 0x285, 0x2E0, 0x2FB, 0x5F, 0x337}) HfHit(host, a[0], n, 1, 1, kHfSam, host.gun);
     HfHit(host, a[0], 0x10, 0, 0, kHfSam, host.gun);
     run(60);
-    Check(host.harm.sent == lines && host.harm.not_across == 11 && host.harm.no_damage == 1, "harm: aiming, a torch, a push, and what does no damage are not told");
+    Check(host.harm.sent == lines && host.harm.not_across == 10 && host.harm.no_damage == 1, "harm: aiming, a torch, and what does no damage are not told");
+    HfHit(host, a[0], 0x23D, 0, 0, kHfSam, host.gun);
+    run(60);
+    Check(host.harm.sent == lines + 1 && host.harm.not_across == 10 && host.harm.no_damage == 1, "harm: running into him does no damage and is told all the same");
     HfHit(host, a[0], 0x23F, 0, 20, kHfSam, host.gun);
     run(60);
     const bool punch = Rd<uint16_t>(g_hf_last, 0xA8) == kPunch;
     HfHit(host, a[0], 0x8D, 0, 0, kHfSam, host.gun);
     run(60);
-    Check(punch && host.harm.sent == lines + 2 && Rd<uint16_t>(g_hf_last, 0xA8) == 0x8D && near_to(HfMind(guest, a[1]), 980), "harm: a move for two arrives as a punch that does the same; a bola ties him up there too");
+    Check(punch && host.harm.sent == lines + 3 && Rd<uint16_t>(g_hf_last, 0xA8) == 0x8D && near_to(HfMind(guest, a[1]), 980), "harm: a move for two arrives as a punch that does the same; a bola ties him up there too");
 
     const auto joint = [&](int j, int room) {
         Harm t = {};

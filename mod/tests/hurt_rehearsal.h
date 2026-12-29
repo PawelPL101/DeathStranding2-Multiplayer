@@ -427,16 +427,21 @@ static void HurtRehearsal(BYTE* img) {
             const bool owner = role == PairRole::Host;
             fresh(role);
             const HurtIn a = HurtInNow(true);
-            bad += a.tells != owner || a.plays == owner;
+            bad += !a.tells || !a.plays;
             const auto off = [&](auto change, bool other = false) { fresh(role), change(); const HurtIn b = HurtInNow(!other); bad += b.tells || b.plays; };
             for (int bit : {2, 3, 6, 7, 13, 14, 24, 30, 31}) off([&] { g_echo.s.bits0 = 1ll << bit; });
             off([&] { g_leave.phase = static_cast<LeavePhase>(static_cast<int>(LeavePhase::Idle) + 1); }), off([&] { g_two_pcs = false; }), off([&] { line.state = LineState::Closed; }), off([&] { g_echo.sam_entity = nullptr; });
             off([&] { g_echo.sam_model = nullptr; }), off([&] { co[0xA8] = 0; }), off([&] { g_his_stands = true; }), off([] {}, true), off([&] { g_pair.open = false; });
-            if (owner) off([&] { g_body.entity = nullptr; }), off([&] { g_body.leaving = true; }), off([&] { g_pair.gone = Gone::NoWorld; });
+            if (owner) off([&] { g_pair.gone = Gone::NoWorld; });
+            for (int i = 0; i < 2; ++i) {
+                fresh(role), i ? void(g_body.leaving = true) : void(g_body.entity = nullptr);
+                bad += HurtInNow(true).tells;
+            }
             fresh(role), g_guest_elsewhere = 1;
-            if (!owner) bad += HurtInNow(true).plays;
+            const HurtIn far_off = HurtInNow(true);
+            bad += far_off.plays || far_off.tells;
         }
-        Check(!bad, "hurt: only the owner of the enemies tells and only the other one is hit; nothing alone, in a pause, scene, room, travel, on the title, while leaving, or with nobody there");
+        Check(!bad, "hurt: both tell what their own enemies do and both are hit by the other's; nothing alone, in a pause, scene, room, travel, on the title, while leaving, or with nobody there");
         g_echo.s = s_was, g_two_pcs = two_was, g_pair.open = open_was, g_pair.seen = seen_was, g_pair.wire.pair.role = role_was, g_pair.gone = gone_was, g_leave.phase = phase_was, g_body.leaving = body_all, g_his_stands = stands_was;
         g_echo.sam_model = model_was, g_net.play = const_cast<Line*>(line_was), g_net.dead = net_dead, g_guest_elsewhere = elsewhere, SetGlobal(kAreaCoordinator, co_was);
     }

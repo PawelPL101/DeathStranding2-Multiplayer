@@ -105,6 +105,7 @@ inline void SetNoticedTable(Tables* all, const TableSet& in);
 inline void SetNameTable(Tables* all, const TableSet& in);
 inline void SetKickTable(Tables* all, const TableSet& in);
 inline void SetSpotTable(Tables* all, const TableSet& in);
+inline void SetDoorTable(Tables* all, const TableSet& in);
 inline void SetHarmTable(Tables* all, const TableSet& in);
 inline void SetPuppetTable(Tables* all, const TableSet& in);
 inline void SetHurtTable(Tables* all, const TableSet& in);
@@ -121,9 +122,10 @@ inline void SetCargoTables(Tables* all, const TableSet& in);
 inline void SetFoundTable(Tables* all, const TableSet& in);
 inline void SetRoadTable(Tables* all, const TableSet& in);
 inline void SetLeadTable(Tables* all, const TableSet& in);
+inline void SetCrewTable(Tables* all, const TableSet& in);
 inline void SetVolleyTable(Tables* all, const TableSet& in);
 inline void SetGradeTable(Tables* all, const TableSet& in);
-constexpr int kListsBuilt = 61;
+constexpr int kListsBuilt = 63;
 constexpr bool NobodysList(int i) { return (i >= 35 && i <= 37) || i == 41 || i == 42 || (i >= 45 && i <= 58); }
 inline bool ListsAreReal(const TableSet& in);
 inline int ListsMissing(const Tables& all) {
@@ -172,7 +174,7 @@ inline void SetTables(Tables* all, const TableSet& in) {
         bool sane = AllFinite(s.joint + 0x10, 16);
         for (int i = 0; sane && i < 12; ++i) sane = fabsf(m[i]) <= 16;
         sane = sane && m[12] * m[12] + m[13] * m[13] + m[14] * m[14] <= kSoundFar * kSoundFar;
-        return s.start > 0 && s.stop >= 0 && !None(s.sound) && PlainBool(reinterpret_cast<const BYTE*>(&s.loop)) && PlainBool(reinterpret_cast<const BYTE*>(&s.voice)) && sane &&
+        return s.start > 0 && s.stop >= 0 && !None(s.sound) && PlainBool(reinterpret_cast<const BYTE*>(&s.loop)) && s.voice <= kGroan && sane &&
                !(s.who & ~(kByPlayer | kByThing)) &&
                PlainBool(&s.made) && (s.loop || !s.made) && s.thing >= 0;
     };
@@ -346,6 +348,8 @@ inline void SetTables(Tables* all, const TableSet& in) {
     SetVolleyTable(all, in);
     SetGradeTable(all, in);
     SetSpotTable(all, in);
+    SetDoorTable(all, in);
+    SetCrewTable(all, in);
     if (ListsAreReal(in)) ListsMissing(*all);
 }
 }
