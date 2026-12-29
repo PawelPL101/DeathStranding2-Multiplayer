@@ -15,6 +15,9 @@ constexpr uint32_t kMapAsks = 0x16C5B8E, kMapLevel = 0x1481614, kMapContract = 0
 constexpr int kGradeTable = 59, kGradeNumbers = 7, kGradeMarks = 4, kGradeAgain = 2, kMarkMost = 1000000;
 constexpr size_t kMarksAt[kGradeMarks] = {0x6C, 0x70, 0x74, 0x80};
 constexpr size_t kProfileNumbers = 0x20, kProfileRoom = 0x100;
+constexpr int kStrangerTable = 62, kStrangers = 128;
+constexpr size_t kProfileTable = 0x138, kProfileRow = 0x50, kProfileLock = 0x168;
+constexpr int kProfilesMost = 4096;
 constexpr int64_t kGradeMost = 1000000000000000;
 
 struct GradeRow {
@@ -23,6 +26,10 @@ struct GradeRow {
     int mark[kGradeMarks];
 };
 static_assert(sizeof(GradeRow) == 80);
+struct StrangerRow {
+    GradeRow grade;
+    char name[kNameRoom];
+};
 struct GradeShown {
     int handle;
     int64_t number[kGradeNumbers];
@@ -33,7 +40,10 @@ struct GradeSeen { uint32_t back; volatile LONG his, not_his; };
 struct Grades {
     GradeRow mine[1] = {}, his[1] = {};
     SRWLOCK lock = SRWLOCK_INIT;
-    GradeShown shown = {};
+    GradeShown shown = {}, stranger[kStrangers] = {};
+    StrangerRow my_strangers[kStrangers] = {}, his_strangers[kStrangers] = {};
+    int known[kStrangers] = {}, strangers = 0, not_known = 0, no_stranger_room = 0;
+    unsigned turn = 0;
     Detour profile, copy, bridge;
     LONG64 asked = 0;
     bool on = false, no_room = false;
@@ -67,6 +77,26 @@ inline void SetGradeTableAt(Tables* all, GradeRow* row, Grades* with) {
     t.ready = [](const Table&, BYTE* e, uint64_t) { As<GradeRow>(e).state = 2; };
     t.end = [](const Table&, BYTE* e) { As<GradeRow>(e) = {}; };
 }
+constexpr Field kStrangerSent[] = {{offsetof(GradeRow, number), sizeof(StrangerRow) - offsetof(GradeRow, number), false}};
+inline void SetStrangerTableAt(Tables* all, StrangerRow* rows, Grades* with) {
+    if (!rows || all->tables < 17 || all->tables > kStrangerTable) return;
+    FillTables(all, kStrangerTable);
+    Table& t = all->table[kStrangerTable];
+    all->tables = kStrangerTable + 1;
+    t.first = reinterpret_cast<BYTE*>(rows), t.stride = sizeof(StrangerRow), t.slots = kStrangers, t.field = kStrangerSent, t.fields = 1, t.with = with;
+    t.live = [](const Table&, const BYTE* e, int, uint64_t* key) { return *key = 1, As<StrangerRow>(e).grade.state == 2; };
+    t.begin = [](const Table&, BYTE* e) { As<StrangerRow>(e).grade.state = 1; };
+    t.good = [](const Table& tb, const BYTE* e) {
+        const bool good = GoodGrade(As<StrangerRow>(e).grade) && GoodName(As<StrangerRow>(e).name);
+        if (!good && tb.with) InterlockedIncrement(&static_cast<Grades*>(tb.with)->refused);
+        return good;
+    };
+    t.ready = [](const Table&, BYTE* e, uint64_t) { As<StrangerRow>(e).grade.state = 2; };
+    t.end = [](const Table&, BYTE* e) { As<StrangerRow>(e) = {}; };
+}
+inline void SetStrangerTable(Tables* all, const TableSet& in) {
+    SetStrangerTableAt(all, in.shells == g_shots.his ? g_grades.his_strangers : g_net.mine.shells && in.shells == g_net.mine.shells ? g_grades.my_strangers : nullptr, &g_grades);
+}
 inline void SetGradeTable(Tables* all, const TableSet& in) {
     SetGradeTableAt(all, in.shells == g_shots.his ? g_grades.his : g_net.mine.shells && in.shells == g_net.mine.shells ? g_grades.mine : nullptr, &g_grades);
 }
@@ -74,8 +104,11 @@ inline void SetGradeTable(Tables* all, const TableSet& in) {
 inline bool GradeOf(Grades& g, int handle, GradeShown* out) {
     if (!handle || !g.on || g.dead) return false;
     AcquireSRWLockShared(&g.lock);
-    const bool his = g.shown.handle == handle;
-    if (his) *out = g.shown;
+    const GradeShown* its = g.shown.handle == handle ? &g.shown : nullptr;
+    for (int i = 0; !its && g.strangers && i < kStrangers; ++i)
+        if (g.stranger[i].handle == handle) its = &g.stranger[i];
+    const bool his = its != nullptr;
+    if (his) *out = *its;
     ReleaseSRWLockShared(&g.lock);
     return his;
 }
@@ -108,6 +141,52 @@ inline bool ReadMyGrade(GradeRow* out) {
     for (int i = 0; i < kGradeMarks; ++i) memcpy(&r.mark[i], own + kMarksAt[i], 4);
     return GoodGrade(r) && (*out = r, true);
 }
+inline bool ReadStranger(int handle, GradeRow* out) {
+    BYTE* const all = Global(kProfiles);
+    if (!all) return false;
+    auto* const lock = reinterpret_cast<SRWLOCK*>(all + kProfileLock);
+    if (!TryAcquireSRWLockShared(lock)) return false;
+    GradeRow r = {2, 0, {}, {}};
+    bool found = false;
+    __try {
+        const BYTE* const row = Rd<const BYTE*>(all, kProfileTable);
+        const int room = Rd<int>(all, kProfileTable + 0xC);
+        for (int i = 0; row && i < room && i < kProfilesMost && !found; ++i) {
+            const BYTE* const e = row + static_cast<size_t>(i) * kProfileRow;
+            if (!Rd<int>(e, 0x48) || Rd<int>(e, 0x40) != handle) continue;
+            const BYTE* const p = e[0] <= 1 ? Rd<const BYTE*>(e, 0x30) : nullptr;
+            if (!p) break;
+            memcpy(r.number, p + kProfileNumbers, sizeof(r.number));
+            for (int k = 0; k < kGradeMarks; ++k) memcpy(&r.mark[k], p + kMarksAt[k], 4);
+            found = true;
+        }
+    } __finally {
+        ReleaseSRWLockShared(lock);
+    }
+    return found && GoodGrade(r) && (*out = r, true);
+}
+inline void TellStrangers(Grades& g, const Owners& w) {
+    bool here[kStrangers] = {};
+    int none = 0;
+    for (const OwnerDone& d : w.done) {
+        if (!d.builder || Ours(w, d.builder)) continue;
+        int at = -1, free = -1;
+        for (int i = 0; i < kStrangers && at < 0; ++i) {
+            if (g.known[i] == d.builder) at = i;
+            else if (!g.known[i] && free < 0) free = i;
+        }
+        if (at < 0 && free < 0) { ++none; continue; }
+        if (at < 0) g.known[at = free] = d.builder;
+        here[at] = true;
+    }
+    g.no_stranger_room = none, g.not_known = 0;
+    for (int i = 0; i < kStrangers; ++i) {
+        if (!here[i]) g.known[i] = 0;
+        StrangerRow r = {};
+        if (here[i] && !(ReadStranger(g.known[i], &r.grade) && NameOfOwner(g.known[i], r.name))) r = {}, ++g.not_known;
+        if (memcmp(&r, &g.my_strangers[i], sizeof(r))) g.my_strangers[i] = r;
+    }
+}
 inline int CopyOwner(const Owners& w, const char* name) {
     BYTE* const t = Global(kAccounts);
     if (!t || !name) return 0;
@@ -136,12 +215,26 @@ struct GradeIn {
     uint64_t his_steam;
 };
 inline void GradeStep(Grades& g, const Owners& w, const GradeIn& in) {
-    if (!in.tells) g.mine[0] = {}, g.asked = 0;
+    if (!in.tells) {
+        if (g.asked) memset(g.my_strangers, 0, sizeof(g.my_strangers)), memset(g.known, 0, sizeof(g.known));
+        g.mine[0] = {}, g.asked = 0;
+    }
     else if (!g.asked || in.now - g.asked > g_echo.freq * kGradeAgain) {
         g.asked = in.now;
         GradeRow r = {};
         ReadMyGrade(&r);
         if (memcmp(&r, &g.mine[0], sizeof(r))) g.mine[0] = r;
+        TellStrangers(g, w);
+    }
+    const int turn = static_cast<int>(g.turn++ % kStrangers);
+    const StrangerRow& h = g.his_strangers[turn];
+    GradeShown its = {};
+    if (in.his_name && h.grade.state == 2) its.handle = CopyOwner(w, h.name);
+    if (its.handle) memcpy(its.number, h.grade.number, sizeof(its.number)), memcpy(its.mark, h.grade.mark, sizeof(its.mark));
+    if (memcmp(&its, &g.stranger[turn], sizeof(its))) {
+        AcquireSRWLockExclusive(&g.lock);
+        g.strangers += (its.handle != 0) - (g.stranger[turn].handle != 0), g.stranger[turn] = its;
+        ReleaseSRWLockExclusive(&g.lock);
     }
     GradeShown s = {};
     if (in.his_name && g.his[0].state == 2) s.handle = CopyOwner(w, in.his_name);
@@ -283,6 +376,12 @@ inline void PrepareGrades(NearPage& page) {
         {0x14816B1, 7, {0xE8, 0x7A, 0xB6, 0x7C, 0xFF, 0x85, 0xC0}},
         {0x14816CA, 4, {0x0F, 0xB6, 0x40, 0x7C}},
         {0xC604EC, 6, {0x8B, 0x41, 0x6C, 0x89, 0x46, 0x6C}},
+        {0xC3EE0A, 7, {0x48, 0x8D, 0xB1, 0x38, 0x01, 0x00, 0x00}},
+        {0xC3EE1F, 4, {0x44, 0x8B, 0x46, 0x0C}},
+        {0xC3EE2F, 18, {0x48, 0x8D, 0x0C, 0x80, 0x48, 0x8B, 0x06, 0x48, 0xC1, 0xE1, 0x04, 0x48, 0x03, 0xC1, 0x83, 0x78, 0x48, 0x00}},
+        {0xC3EEC9, 3, {0x3B, 0x47, 0x40}},
+        {0xC60131, 7, {0x48, 0x8D, 0x9E, 0x68, 0x01, 0x00, 0x00}},
+        {0xC6021D, 13, {0x0F, 0xB6, 0x37, 0x40, 0x80, 0xFE, 0x01, 0x77, 0x13, 0x48, 0x8B, 0x57, 0x30}},
         {0xC6050A, 12, {0x8B, 0x81, 0x80, 0x00, 0x00, 0x00, 0x89, 0x86, 0x80, 0x00, 0x00, 0x00}},
     };
     Grades& g = g_grades;
@@ -304,6 +403,9 @@ inline void LogGrades() {
     g_log_now("porter grade%s%s: mine told %s, his known %s, a building of his here %s, his number on Steam %s | the star was given his numbers %ld times, the words %ld times, the small marks %ld times in the tag and %ld times in the sign | connection level: found in my game's own list %ld times, not in it %ld times, no number on Steam to look for %ld times | refused %ld",
               g.on ? "" : g.no_room ? " (OFF, NO ROOM)" : " (OFF, DIFFERENT CODE)", g.dead ? " (OFF AFTER A FAULT)" : "", g.mine[0].state == 2 ? "yes" : "no", g.his[0].state == 2 ? "yes" : "no", g.shown.handle ? "yes" : "no", *g.shown.steam ? "known" : "not known",
               g.stars, g.texts, g.marks, g.sign_marks, g.linked, g.not_linked, g.no_steam, g.refused);
+    int told = 0, heard = 0;
+    for (int i = 0; i < kStrangers; ++i) told += g.my_strangers[i].grade.state == 2, heard += g.his_strangers[i].grade.state == 2;
+    g_log_now("porter grade of others who built here: I told him %d (my game does not know %d, no room %d), he told me %d, of which a building stands here %d", told, g.not_known, g.no_stranger_room, heard, g.strangers);
     int by[4] = {};
     for (int i = 0; i < kBuilds; ++i) ++by[g_owners.copy[i].builder & 3];
     const GradeSeen* const e = g.seen;

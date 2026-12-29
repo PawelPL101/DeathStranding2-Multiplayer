@@ -126,7 +126,7 @@ static void MeetRehearsal(BYTE* img) {
         if (!g_net.mine.shells) g_net.mine = Played(), g_net.mine.shells = shells;
         SetTables(&out, g_net.mine), SetTables(&in, Played());
         g_net.mine = kept_set;
-        const bool ends = out.tables == kSpotTable + 1 && in.tables == kSpotTable + 1 && out.table[kSpotTable].first == reinterpret_cast<BYTE*>(g_spots.mine) && in.table[kSpotTable].first == reinterpret_cast<BYTE*>(g_spots.his);
+        const bool ends = out.tables == kStrangerTable + 1 && in.tables == kStrangerTable + 1 && out.table[kSpotTable].first == reinterpret_cast<BYTE*>(g_spots.mine) && in.table[kSpotTable].first == reinterpret_cast<BYTE*>(g_spots.his);
         Beside odd = {};
         odd.region = 200, odd.at[0] = 5, memcpy(odd.turn, straight, 36);
         const Table& t = out.table[kSpotTable];

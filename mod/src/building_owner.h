@@ -30,7 +30,7 @@ struct BuildOwner {
     char name[kNameRoom];
 };
 struct OwnerCopy { uint32_t number; LONG64 asked; int hand, use, place; bool named, again; BYTE lacks, builder; };
-struct OwnerDone { uint32_t number, run; int hand, use, all, place; };
+struct OwnerDone { uint32_t number, run; int hand, use, all, place, entry, shown, builder; };
 struct OwnerWait { uint32_t number; int hand, use; BYTE type; };
 struct LikesNow { int hand, use, total; BYTE type; bool there; };
 struct Owners {
@@ -45,9 +45,12 @@ struct Owners {
     volatile LONG dead = 0, hook_dead = 0, refused = 0, not_told = 0, accounts_kept = 0, likes_kept = 0, not_kept = 0;
     unsigned turn = 0;
     uint32_t runs = 0;
-    int named = 0, nameless = 0, no_account = 0, again = 0, no_entry = 0, third = 0, gave_hand = 0, gave_use = 0, got_hand = 0, got_use = 0, shown = 0, no_line = 0, lines = 0;
+    int named = 0, nameless = 0, no_account = 0, again = 0, no_entry = 0, third = 0, got_third = 0, gave_hand = 0, gave_use = 0, got_hand = 0, got_use = 0, shown = 0, no_line = 0, lines = 0;
 };
 inline Owners g_owners;
+}
+#include "shared_likes.h"
+namespace ds2coop {
 
 inline bool GoodOwner(const BuildOwner& e, bool copy) {
     const auto much = [](int v) { return v >= 0 && v <= kMostLikes; };
@@ -237,29 +240,43 @@ inline void OwnerIn(const Build& e, BYTE* d, const BuildIn& in) {
         c.named = true, c.again = false, ++w.named;
     });
 }
+inline void LikesOfOthers(const Owners& w, OwnerDone& d, int entry, int all) {
+    if (d.entry == entry && d.shown == all) return;
+    if (d.shown && d.entry != entry) ds2likes::Tell(Global(kLikes), &w, d.entry, 0);
+    d.entry = entry, d.shown = entry ? all : 0;
+    ds2likes::Tell(Global(kLikes), &w, entry, all);
+}
 inline void OwnerOfMine(Owners& w, const Build& b, int i, BYTE* m) {
     BuildOwner& e = w.mine[i];
-    if (b.state != 2) return void(e.state = 0);
+    if (b.state != 2) return void((e.state = 0, w.done[i].builder = 0, LikesOfOthers(w, w.done[i], 0, 0)));
     const BYTE* const o = Call<BYTE*>(kBuildFind, m, static_cast<int>(b.number));
     if (!o) return;
     const bool own = o[0x30] == 1;
     OwnerDone& d = w.done[i];
-    if (d.number != b.number) d = {}, d.number = b.number;
-    const LikesNow l = ReadLikes(w, Rd<int>(o, 0x244), &d.place, false);
+    if (d.number != b.number) LikesOfOthers(w, d, 0, 0), d = {}, d.number = b.number;
+    const int entry = Rd<int>(o, 0x244);
+    const LikesNow l = ReadLikes(w, entry, &d.place, false);
+    d.builder = o[0x30] == 2 ? Rd<int>(o, 0x1E4) : 0;
     const BuildOwner& ask = w.his[kBuilds + i];
-    if (own && l.there && ask.state == 2 && ask.number == b.number) {
+    if (l.there && ask.state == 2 && ask.number == b.number) {
         if (d.run != ask.run) d.run = ask.run, d.hand = d.use = 0;
         const int hand = ask.hand - d.hand, use = ask.use - d.use;
         if (hand >= 0 && use >= 0 && (hand || use)) {
-            OwnerWait& s = w.wait[i];
-            if (s.number != b.number) s = {}, s.number = b.number;
-            s.type = l.type, s.hand = LikesCut(int64_t{s.hand} + hand), s.use = LikesCut(int64_t{s.use} + use);
-            d.hand = ask.hand, d.use = ask.use, d.all = LikesCut(int64_t{d.all} + hand + use), w.got_hand += hand, w.got_use += use;
+            if (own) {
+                OwnerWait& s = w.wait[i];
+                if (s.number != b.number) s = {}, s.number = b.number;
+                s.type = l.type, s.hand = LikesCut(int64_t{s.hand} + hand), s.use = LikesCut(int64_t{s.use} + use);
+                w.got_hand += hand, w.got_use += use;
+            } else {
+                w.got_third += hand + use;
+            }
+            d.hand = ask.hand, d.use = ask.use, d.all = LikesCut(int64_t{d.all} + hand + use);
         }
     }
+    if (l.there) LikesOfOthers(w, d, entry, d.all);
     BuildOwner n = {};
     n.state = 2, n.number = b.number, n.run = d.run, n.hand = d.hand, n.use = d.use, n.whose = own ? 1 : o[0x30] == 2 && NameOfOwner(Rd<int>(o, 0x1E4), n.name) ? 2 : 0;
-    n.likes = l.there ? LikesCut(int64_t{l.total} + l.hand + l.use + d.all) : e.number == b.number ? e.likes : 0;
+    n.likes = l.there ? LikesCut(int64_t{l.total} + l.hand + l.use + ds2likes::Told(Global(kLikes), nullptr, entry)) : e.number == b.number ? e.likes : 0;
     if (memcmp(&n.number, &e.number, sizeof(n) - offsetof(BuildOwner, number)) || e.state != 2) e = n;
 }
 inline void OwnerLook(Owners& w, OwnerCopy& c, const Build& e, const BYTE* m, const BYTE* o, const BuildIn& in) {
@@ -308,8 +325,9 @@ inline void OwnerOfHis(Owners& w, Builds& b, int i, BYTE* m, const BuildIn& in) 
     const BuildOwner& s = w.his[i];
     c.hand = LikesCut(int64_t{c.hand} + l.hand), c.use = LikesCut(int64_t{c.use} + l.use);
     if (!l.there || s.state != 2 || s.number != e.number) return;
-    if (s.whose == 1) w.gave_hand += c.hand - a.hand, w.gave_use += c.use - a.use, a.hand = c.hand, a.use = c.use;
-    else w.third += l.hand + l.use;
+    if (s.whose == 1) w.gave_hand += c.hand - a.hand, w.gave_use += c.use - a.use;
+    else w.third += c.hand - a.hand + c.use - a.use;
+    a.hand = c.hand, a.use = c.use;
     const bool heard = s.run == a.run;
     const int want = LikesCut(int64_t{s.likes} + c.hand + c.use - (heard ? int64_t{s.hand} + s.use : 0));
     if (want != l.total) Call<void>(kLikesTotal, nullptr, entry, want);
@@ -330,6 +348,8 @@ inline void OwnerStep(bool world) {
     GradeStep(OwnersReady());
     if (g_echo.on_title) {
         for (volatile int& o : g_owners.ours) o = 0;
+        ds2likes::Forget(&g_owners);
+        for (OwnerDone& d : g_owners.done) d.all = d.entry = d.shown = d.builder = 0;
         g_popup.given = 0;
         return;
     }
@@ -451,13 +471,13 @@ inline void PrepareOwners(NearPage& page) {
     w.on = w.usage.Prepare(page, g_echo.base + kUsage, reinterpret_cast<const void*>(&UsageHook), 15) && w.accounts.Prepare(page, g_echo.base + kAccountsOut, reinterpret_cast<const void*>(&AccountsOutHook), 7) &&
            w.likes.Prepare(page, g_echo.base + kLikesOut, reinterpret_cast<const void*>(&LikesOutHook), 6);
     if (!w.on) page.used = used, w.usage = {}, w.accounts = {}, w.likes = {};
-    else PrepareGrades(page);
+    else PrepareGrades(page), PrepareLikesShown(page);
 }
 inline void OpenOwners() {
     Owners& w = g_owners;
     if (!w.on) return;
-    if (w.usage.Enable() && w.accounts.Enable() && w.likes.Enable()) return OpenGrades();
-    w.likes.Disable(), w.accounts.Disable(), w.usage.Disable(), w.on = g_grades.on = false;
+    if (w.usage.Enable() && w.accounts.Enable() && w.likes.Enable()) return OpenLikesShown(), OpenGrades();
+    w.likes.Disable(), w.accounts.Disable(), w.usage.Disable(), w.on = g_grades.on = g_likes_shown.on = false;
 }
 inline void LogOwnerKinds() {
     const Owners& w = g_owners;
@@ -487,8 +507,9 @@ inline void LogOwners() {
               w.on ? "" : " (OFF, DIFFERENT CODE)", w.dead || w.hook_dead ? " (OFF AFTER A FAULT)" : "", told[1], told[2], told[0], heard[1], heard[2], heard[0], entries, w.named, w.again, w.nameless, w.no_account, w.no_entry);
     LogOwnerKinds();
     LogPopup();
-    g_log_now("likes: I gave him %d by button, %d by use, on buildings of others %d (told nobody) | he gave me %d by button, %d by use: lines shown %d, waiting %d, no such line %d | kept from the game's service: records of use %ld | last save: accounts left out %ld, likes left out %ld, could not %ld | refused %ld",
-              w.gave_hand, w.gave_use, w.third, w.got_hand, w.got_use, w.shown, waiting, w.no_line, w.not_told, w.accounts_kept, w.likes_kept, w.not_kept, w.refused);
+    LogLikesShown();
+    g_log_now("likes: I gave him %d by button, %d by use, on buildings of others %d (shown to him, told nobody else) | he gave me %d by button, %d by use, buildings of others here %d: lines shown %d, waiting %d, no such line %d | kept from the game's service: records of use %ld | last save: accounts left out %ld, likes left out %ld, could not %ld | refused %ld",
+              w.gave_hand, w.gave_use, w.third, w.got_hand, w.got_use, w.got_third, w.shown, waiting, w.no_line, w.not_told, w.accounts_kept, w.likes_kept, w.not_kept, w.refused);
     LogGrades();
 }
 
