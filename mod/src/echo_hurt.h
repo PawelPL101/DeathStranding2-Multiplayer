@@ -59,7 +59,7 @@ struct Hurts {
     int bullets = 0, seens = 0;
     uint32_t number = 0;
     bool on = false;
-    int told[static_cast<int>(HurtWay::Count)] = {}, walled = 0, again = 0, ours = 0, no_ray = 0, not_now = 0, full = 0, rode = 0, given = 0, refused = 0, no[static_cast<int>(HurtNo::Count)] = {};
+    int told[static_cast<int>(HurtWay::Count)] = {}, walled = 0, again = 0, ours = 0, no_ray = 0, not_now = 0, full = 0, rode = 0, given = 0, by_him = 0, by_nobody = 0, refused = 0, no[static_cast<int>(HurtNo::Count)] = {};
     double him[3] = {};
 };
 inline Hurts g_hurt;
@@ -317,8 +317,9 @@ inline void TellHurts(Hurts& h, const HurtIn& in) {
     InterlockedExchange(&h.watch, in.tells);
 }
 inline bool SamIsDown(int state) { return state == 25 || state == 27 || (state >= 34 && state <= 37); }
-inline bool GiveHurt(const Hurt& e, const BYTE* param, const HurtIn& in) {
-    BYTE* const ctx = Call<BYTE*>(kMakeAttack, static_cast<void*>(nullptr), static_cast<uint32_t>(e.attack));
+inline bool GiveHurt(const Hurt& e, const BYTE* param, const HurtIn& in, uint64_t by) {
+    void* const from = by >> 56 == kEnemyKind ? Call<void*>(kEntityOfId, nullptr, &by) : nullptr;
+    BYTE* const ctx = Call<BYTE*>(kMakeAttack, from, static_cast<uint32_t>(e.attack));
     if (!ctx || Rd<const BYTE*>(ctx, 0x138) != param) return false;
     BYTE* const info = ctx + 0x120;
     double centre[3];
@@ -343,7 +344,8 @@ inline HurtNo PlayHurt(Hurts& h, const Hurt& e, const HurtIn& in) {
     if (!(HurtFar2(at, in.me) <= kHurtReach * kHurtReach)) return HurtNo::Far;
     const BYTE* const param = AttackById(e.attack);
     if (!param) return HurtNo::Unknown;
-    return GiveHurt(e, param, in) ? HurtNo::None : HurtNo::NotMade;
+    const bool led = who && how == CalledSo::Nobody;
+    return GiveHurt(e, param, in, led ? who->id : 0) ? ++(led ? h.by_him : h.by_nobody), HurtNo::None : HurtNo::NotMade;
 }
 inline void PlayHurts(Hurts& h, const HurtIn& in) {
     const int n = h.waiting;
@@ -407,8 +409,8 @@ inline void LogHurt() {
               "hit him already %d, he rode %d, not now %d, ours %d, odd %lld, no way to look %d, list full %d, queue full %ld",
               h.on ? "" : " (OFF: the game's code differs)", h.dead ? " (OFF AFTER A FAULT)" : "", h.told[1], h.told[2], h.told[3], h.told[4], h.told[5], h.enemy, h.by_player, h.by_other,
               h.touched[1] + h.touched[2] + h.touched[3] + h.touched[4] + h.touched[5], h.walled, h.again, h.rode, h.not_now, h.ours, h.odd, h.no_ray, h.full, h.lost);
-    g_log_now("hurt by the other PC's enemies: given to my Sam %d | not given: my game has that enemy itself %d, down already %d, not now %d, too old %d, far from there %d, another area %d, told twice %d, not in my table %d, not made %d, too many %d, "
-              "made no sense %d", h.given, no(HurtNo::HasHim), no(HurtNo::Down), no(HurtNo::NotNow), no(HurtNo::Old), no(HurtNo::Far), no(HurtNo::Elsewhere), no(HurtNo::Twice), no(HurtNo::Unknown), no(HurtNo::NotMade), no(HurtNo::Full), h.refused);
+    g_log_now("hurt by the other PC's enemies: given to my Sam %d (from him %d, from nobody %d) | not given: my game has that enemy itself %d, down already %d, not now %d, too old %d, far from there %d, another area %d, told twice %d, not in my table %d, not made %d, too many %d, "
+              "made no sense %d", h.given, h.by_him, h.by_nobody, no(HurtNo::HasHim), no(HurtNo::Down), no(HurtNo::NotNow), no(HurtNo::Old), no(HurtNo::Far), no(HurtNo::Elsewhere), no(HurtNo::Twice), no(HurtNo::Unknown), no(HurtNo::NotMade), no(HurtNo::Full), h.refused);
 }
 
 }

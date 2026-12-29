@@ -2,7 +2,7 @@
 
 namespace ds2coop {
 
-constexpr int kVolleyTable = 44, kVolleys = 128, kVolleyQueue = 256, kVolleyOpen = 64, kVolleyLoose = 64, kVolleyDue = 96, kVolleyLines = 48, kVolleyNames = 24;
+constexpr int kVolleyTable = 44, kVolleys = 128, kVolleyQueue = 256, kVolleyOpen = 64, kVolleyLoose = 64, kVolleyDue = 192, kVolleyLines = 96, kVolleyNames = 24;
 constexpr double kVolleyGather = 0.05, kVolleyApart = 0.08;
 constexpr double kVolleyTold = 0.6, kVolleyFlies = 1.5;
 constexpr double kVolleyFar = 300, kVolleyMuzzle = 1.5;

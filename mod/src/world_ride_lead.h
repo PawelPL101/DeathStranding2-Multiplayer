@@ -279,6 +279,7 @@ inline void LeadPace(RideLead& l, const double* at, const float* turn, LONG64 no
     ReleaseSRWLockExclusive(&l.lock);
 }
 inline BYTE* CrewOfHisSam(const RidesIn& in, int* copy);
+inline int CrewNumber(const BYTE* v);
 inline void RideLeadStep(const RidesIn& in) {
     RideLead& l = g_lead_ride;
     if (!RideLeadOn()) return;
@@ -308,7 +309,7 @@ inline void RideLeadStep(const RidesIn& in) {
     double at[3];
     memcpy(at, in.copy_at[copy], 24);
     if (!l.v) {
-        l.v = v, SetWeak(&l.weak, v), l.mine = mine, l.number = r ? r->number : -1, l.then = 0, l.put = 0, l.given = 0, l.worst = 0, ++l.began;
+        l.v = v, SetWeak(&l.weak, v), l.mine = mine, l.number = r ? r->number : CrewNumber(v), l.then = 0, l.put = 0, l.given = 0, l.worst = 0, ++l.began;
         l.hidden = (Rd<uint32_t>(v, 0x4E8) & 0x20) != 0, memset(l.speed, 0, sizeof(l.speed));
     }
     l.piece = r ? r->piece : in.copy[copy];

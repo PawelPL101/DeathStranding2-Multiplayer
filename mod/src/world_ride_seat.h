@@ -253,6 +253,7 @@ inline void SeatStep(bool world, BYTE* sam, bool) {
         s.mine.drives = 0;
         for (const RideMine& m : g_my_rides.ride)
             if (riding && m.v == riding && m.row.number && m.row.how == kRideDriven) s.mine.drives = m.row.number;
+        if (!s.mine.drives && riding && !(Rd<uint64_t>(riding, 0x4B0) >> 56)) s.mine.drives = CrewNumber(riding);
         AcquireSRWLockShared(&s.lock);
         s.mine.says = s.mine.drives ? s.own : kHandsOff;
         ReleaseSRWLockShared(&s.lock);
