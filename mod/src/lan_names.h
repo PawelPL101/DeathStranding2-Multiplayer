@@ -31,7 +31,7 @@ inline bool GoodNamePacket(const BYTE* packet, int bytes, BYTE kind, uint64_t ga
 inline void PairTellsName(PairWire* w, const BYTE* packet, int n, const sockaddr_in& from, int64_t now) {
     LanNames& s = g_lan_names;
     const Line& l = *w->line;
-    if (w->pair.role != PairRole::Host || w->pair.partner || l.state == LineState::Open || !GoodNamePacket(packet, n, kWhoseGame, l.me.game, l.me.mod) || Rd<uint64_t>(packet, 37) != l.me.mark) return void(++w->strangers);
+    if (w->pair.role != PairRole::Host || w->pair.partner || (l.state == LineState::Open && !SeatFree()) || !GoodNamePacket(packet, n, kWhoseGame, l.me.game, l.me.mod) || Rd<uint64_t>(packet, 37) != l.me.mark) return void(++w->strangers);
     if (!s.mine[0] || (s.answered && now - s.answered < kAnswerEvery)) return;
     GameAbout about = s.about;
     if (now - w->last_step > 3 * kSecond / 4) about.region = 0;
@@ -43,7 +43,7 @@ inline void PairTellsName(PairWire* w, const BYTE* packet, int n, const sockaddr
 inline void LanAboutStep(LanNames& s) {
     if (!g_two_pcs || !g_pair.open || g_pair.wire.pair.role != PairRole::Host) return;
     AcquireSRWLockExclusive(&g_pair.wire.lock);
-    s.about = {RegionOf(g_pair.word), static_cast<BYTE>(g_pair.wire.line && g_pair.wire.line->state == LineState::Open ? 2 : 1), kPlayersMost};
+    s.about = {RegionOf(g_pair.word), PlayersNow(g_pair.wire.line && g_pair.wire.line->state == LineState::Open), kPlayersMost};
     ReleaseSRWLockExclusive(&g_pair.wire.lock);
 }
 inline void LanNameStep(LONG64 now) {

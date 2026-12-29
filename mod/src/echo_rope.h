@@ -389,7 +389,7 @@ inline void RopeHandsHook(BYTE* s) {
 
 inline bool RopeHidden(const BYTE* building, uint32_t back) { return building && back == kRopeSearch && building == g_rope.taken_by_him; }
 inline BYTE* RopePartOfHook(BYTE* building) {
-    if (RopeHidden(building, static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base))) return InterlockedIncrement(&g_rope.not_offered), nullptr;
+    if (RopeHidden(building, static_cast<uint32_t>(CameFrom(g_rope.part_of, _ReturnAddress()) - g_echo.base))) return InterlockedIncrement(&g_rope.not_offered), nullptr;
     return reinterpret_cast<BYTE* (*)(BYTE*)>(g_rope.part_of.call_original)(building);
 }
 

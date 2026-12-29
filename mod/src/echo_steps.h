@@ -130,7 +130,8 @@ inline BYTE ContactPlaced(const void* from) {
     return at == kSamStepPlaced ? kStep : at == kSamHitPlaced ? kSplash : at == kSamWadePlaced ? kWade : kNone;
 }
 inline void PlaceImpactHook(const float* pos, const float* normal, const float* dir, void* ground, int body, void* data) {
-    const BYTE kind = g_echo.off ? static_cast<BYTE>(kNone) : ContactPlaced(_ReturnAddress());
+    const BYTE* const came = CameFrom(g_echo.place_impact, _ReturnAddress());
+    const BYTE kind = g_echo.off ? static_cast<BYTE>(kNone) : ContactPlaced(came);
     if (kind != kNone) {
         memcpy(t_step.pos, pos, 12);
         memcpy(t_step.normal, normal, 12);
@@ -319,7 +320,8 @@ inline bool RingIsMine(const void* back, const double* from) {
     return t_mine || RingOfMyBullet(back, from) || RingOfMyThrown(back, from);
 }
 inline void RippleHook(BYTE* system, const double* from, const double* to, const float* way, float radius, float strength) {
-    if (!g_steps.rec_dead && RingIsMine(_ReturnAddress(), from))
+    const BYTE* const came = CameFrom(g_steps.moves, _ReturnAddress());
+    if (!g_steps.rec_dead && RingIsMine(came, from))
         Guarded(&g_steps.rec_dead, "my contacts for him", [&] {
             AddStep(kRipples, nullptr, [&](Step* s) {
                 memset(s->raw, 0, sizeof(s->raw));
@@ -380,7 +382,7 @@ inline void RouteContact(uint32_t from, const BYTE* data, void* made) {
     if (from) NoteContact(from, static_cast<BYTE*>(made), data);
 }
 inline void* StartImpactHook(void* manager, const BYTE* data) {
-    const uint64_t back = static_cast<uint64_t>(static_cast<const BYTE*>(_ReturnAddress()) - g_echo.base);
+    const uint64_t back = static_cast<uint64_t>(CameFrom(g_echo.start_impact, _ReturnAddress()) - g_echo.base);
     const uint32_t from = back < 0x10000000 ? static_cast<uint32_t>(back) : 0;
     const BYTE placed = g_echo.off ? static_cast<BYTE>(kNone) : t_placed;
     if ((placed == kStep && from == kSamStepStarted) || (placed == kSplash && from == kSamHitStarted)) RecordStep(data, placed, nullptr);
@@ -398,7 +400,8 @@ inline void* StartImpactHook(void* manager, const BYTE* data) {
     return made;
 }
 inline void FeedImpactHook(void* instance, const BYTE* data) {
-    if (!g_echo.off && t_placed == kWade && _ReturnAddress() == g_echo.base + kSamWadeFed) RecordStep(data, kWade, instance);
+    const BYTE* const came = CameFrom(g_echo.feed_impact, _ReturnAddress());
+    if (!g_echo.off && t_placed == kWade && came == g_echo.base + kSamWadeFed) RecordStep(data, kWade, instance);
     else if (!g_echo.off && !g_steps.rec_dead && (t_mine || OwnContact(instance))) Guarded(&g_steps.rec_dead, "my contacts for him", [&] { RecordWhole(data, kLasting, instance); });
     reinterpret_cast<void (*)(void*, const BYTE*)>(g_echo.feed_impact.call_original)(instance, data);
 }

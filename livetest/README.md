@@ -1,6 +1,6 @@
 # Testing in the real game, without playing it
 
-This starts one or two hidden, muted copies of Death Stranding 2 on one PC, with the mod in them, joined to each other. A script plays them: it presses buttons, reads places out of the game and takes screenshots. A bug can be seen, fixed and seen gone without two people at two PCs.
+This starts one to four hidden, muted copies of Death Stranding 2 on one PC, with the mod in them, joined to each other. A script plays them: it presses buttons, reads places out of the game and takes screenshots. A bug can be seen, fixed and seen gone without two people at two PCs.
 
 It is a changed version of the test environment of [Stranded Together 2](https://github.com/TrollTaylor/stranded-together-2). See [NOTICE.md](NOTICE.md).
 
@@ -20,7 +20,7 @@ Copyright (C) 2026 TrollTaylor and contributors, GPL-3.0. Changed for Death Stra
 
 - Windows, Visual Studio 2022 with the C++ tools, Python 3 with `pillow`, Git Bash
 - The Steam version of the game, 1.10.89.0, and Steam running and signed in
-- For two games: 32 GB of memory is safe (each takes about 7 GB) and a graphics card that has room for both
+- For two games: 32 GB of memory is safe (each takes about 7 GB) and a graphics card that has room for both. Three and four games ran at 30 fps with 64 GB and 24 GB on the card
 
 ## Once
 
@@ -42,6 +42,8 @@ From Git Bash, in `livetest`:
 | `./build/st2-testenv.exe list` / `prune --keep 5` | the runs so far / deletes the old ones |
 
 The games are called `host` and `g1` (the joiner). Everything about a run is in `testenv-runs/<id>/`: `host` and `g1` each have the mod's log (`ds2coop/ds2coop.log`) and `crash`, and `shots` has the pictures.
+
+For three or four players: `./build/st2-testenv.exe run three` (or `four`). The other joiners are called `g2` and `g3`. `ask("g2", "links")` says whom a game is connected to and whom it shows. Unpause every game before you move anybody.
 
 If you changed something in `mod/hidden` or `testenv/src`, build with `all` again.
 

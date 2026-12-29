@@ -163,7 +163,7 @@ inline void LogPictures() {
 inline GameAbout GameNow(const SkyIn& line, bool host, bool there) {
     if (!host && !there) return {};
     const uint32_t word = host ? line.mine : line.micro - line.his_at <= kWordFor ? line.his : 0;
-    return {RegionOf(word), static_cast<BYTE>(there ? 2 : 1), kPlayersMost};
+    return {RegionOf(word), PlayersNow(there), kPlayersMost};
 }
 
 }

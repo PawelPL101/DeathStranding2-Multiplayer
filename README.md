@@ -60,6 +60,7 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 - **Seeing each other from far away**
 - **No floating body** while the other player is in the Seam
 - "Land DHV Magellan" shows up only close to the ship
+- **3 and 4 players:** up to three friends can join one host over LAN. Everybody sees everybody, and only the host's world counts. It works in four hidden games on one PC
 - "Dismantled" messages no longer fill the screen
 - The intro can be skipped with Space, and the menu behind it keeps quiet
 - Likes from the other player open the game's own pop-up
@@ -101,14 +102,14 @@ And more. This list is not complete.
 ## Not done
 
 - Playing over the internet with Steam
-- 3 and 4 players
+- 3 and 4 players over Steam
 - Story missions, BTs and boss fights together
 
 ## What it is made for
 
 - Windows
 - The Steam version of the game, version 1.10.89.0
-- Both players need the same build of the mod
+- All players need the same build of the mod
 - While you play together, the game does not save by itself. Use **Disconnect** in the pause menu: it saves, then it leaves. If the game crashes, everything since the last save is lost
 
 ## Building it yourself

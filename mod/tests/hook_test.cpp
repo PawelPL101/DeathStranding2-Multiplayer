@@ -195,6 +195,7 @@ static uint64_t FakeHandler(void*, void*, void*, void*) { return ++g_guard_throu
 #include "cargo_mended_rehearsal.h"
 #include "same_rehearsal.h"
 #include "rope_rehearsal.h"
+#include "more_rehearsal.h"
 #include "release_rehearsal.h"
 #include "short_rehearsal.h"
 #include "rides_rehearsal.h"
@@ -1067,6 +1068,7 @@ int wmain(int argc, wchar_t** argv) {
         if (Wanted("Session")) DiceAgain(), SessionRehearsal(img);
         if (Wanted("ShipTogether")) DiceAgain(), ShipTogetherRehearsal(img);
         if (Wanted("Rope")) DiceAgain(), RopeRehearsal(img);
+        if (Wanted("More")) DiceAgain(), MoreRehearsal();
         if (Wanted("Rides")) DiceAgain(), RidesRehearsal(img);
         if (Wanted("RideSwap")) DiceAgain(), RideSwapRehearsal(img);
         if (Wanted("RideLife")) DiceAgain(), RideLifeRehearsal(img);

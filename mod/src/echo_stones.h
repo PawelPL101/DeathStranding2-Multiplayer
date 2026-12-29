@@ -130,7 +130,7 @@ inline void LooseTaken(StoneFilter* f, const BYTE* inst, uint32_t id) {
     if (!owner || IsRide(owner) || IsMyThrown(owner)) return;
     const BYTE* up = owner;
     for (int i = 0; up && i < 8; ++i, up = Rd<const BYTE*>(up, 0x80))
-        if (up == g_echo.sam_entity || up == g_body.entity || up == g_items.my_ride) return;
+        if (up == g_echo.sam_entity || up == g_body.entity || ds2more::BodyOfAnother(up) || up == g_items.my_ride) return;
     for (int i = 0; i < f->looses; ++i)
         if (f->loose[i].id == id) return;
     if (f->looses >= kMostStones) return void(++f->more);

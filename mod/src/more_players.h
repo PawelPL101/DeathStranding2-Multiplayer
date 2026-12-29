@@ -1,0 +1,227 @@
+#pragma once
+#include <windows.h>
+#include <stdint.h>
+#include <string.h>
+
+namespace ds2more {
+
+constexpr int kSeats = 3;
+constexpr int kPlayers = kSeats + 1;
+
+struct Layer {
+    BYTE* target;
+    void** original;
+    void* own;
+    const BYTE* entry;
+    uint64_t was, is;
+    volatile bool* covered;
+    int chain;
+};
+constexpr int kLayers = 1024;
+struct Layers {
+    SRWLOCK lock = SRWLOCK_INIT;
+    Layer layer[kLayers] = {};
+    int count = 0, chains = 0;
+};
+inline Layers g_layers;
+constexpr int kChains = 512;
+inline thread_local const void* t_from[kChains] = {};
+
+inline bool LayerThere(const BYTE* target, const BYTE* entry) {
+    Layers& l = g_layers;
+    bool there = false;
+    AcquireSRWLockShared(&l.lock);
+    for (int i = 0; i < l.count; ++i) there = there || (l.layer[i].target == target && l.layer[i].entry == entry);
+    ReleaseSRWLockShared(&l.lock);
+    return there;
+}
+template <class Write>
+inline bool LayerOn(BYTE* target, void** original, const BYTE* entry, uint64_t was, uint64_t is, volatile bool* covered, int* chain, Write write) {
+    Layers& l = g_layers;
+    AcquireSRWLockExclusive(&l.lock);
+    Layer* below = nullptr;
+    for (int i = 0; i < l.count; ++i)
+        if (l.layer[i].target == target) below = &l.layer[i];
+    void* const own = *original;
+    bool on = l.count < kLayers && (below || l.chains < kChains);
+    if (on) {
+        *covered = false, *chain = below ? below->chain : l.chains;
+        if (below) *original = const_cast<BYTE*>(below->entry), *below->covered = true;
+        MemoryBarrier();
+        on = write(is);
+        if (on) {
+            l.chains += !below;
+            l.layer[l.count++] = {target, original, own, entry, was, is, covered, *chain};
+        } else {
+            *original = own;
+            if (below) *below->covered = false;
+        }
+    }
+    ReleaseSRWLockExclusive(&l.lock);
+    return on;
+}
+template <class Write>
+inline bool LayerOff(BYTE* target, const BYTE* entry, Write write) {
+    Layers& l = g_layers;
+    AcquireSRWLockExclusive(&l.lock);
+    int at = -1, below = -1, above = -1;
+    for (int i = 0; i < l.count; ++i) {
+        if (l.layer[i].target != target) continue;
+        if (l.layer[i].entry == entry) at = i;
+        else if (at < 0) below = i;
+        else if (above < 0) above = i;
+    }
+    bool off = at >= 0;
+    if (off) {
+        if (above >= 0) *l.layer[above].original = *l.layer[at].original;
+        else off = write(below >= 0 ? l.layer[below].is : l.layer[at].was);
+        if (off && above < 0 && below >= 0) *l.layer[below].covered = false;
+    }
+    if (off) memmove(l.layer + at, l.layer + at + 1, sizeof(Layer) * static_cast<size_t>(l.count - at - 1)), --l.count;
+    ReleaseSRWLockExclusive(&l.lock);
+    return off;
+}
+
+enum class Part { None, Host, Friend };
+struct Order {
+    Part part = Part::None;
+    bool calls = false;
+    uint32_t partner = 0, local = 0;
+    uint16_t port = 0, his_port = 0;
+    bool home_only = true;
+    int player = 0;
+};
+struct State {
+    volatile LONG open = 0, shown = 0;
+    volatile uint32_t address = 0;
+    void* volatile body = nullptr;
+    double at[3] = {}, me[3] = {};
+    double apart = 0;
+    char gone[80] = {};
+};
+struct Rides {
+    int numbers = 0;
+    int (*number)(const void* v) = nullptr;
+    void* (*mine)(int number) = nullptr;
+    int (*stands)(const void* v) = nullptr;
+    void* (*stand)(int number) = nullptr;
+    bool (*led)(const void* v) = nullptr;
+    bool (*free)(const void* v) = nullptr;
+    bool (*lent)(const void* v) = nullptr;
+    bool (*along)(const void* v) = nullptr;
+    bool (*sits)(const void* v) = nullptr;
+};
+struct Seat {
+    void (*tick)(void* state) = nullptr;
+    void (*leaves)() = nullptr;
+    const char* (*holds)() = nullptr;
+    const char* (*clears)(bool late) = nullptr;
+    void (*shows)() = nullptr;
+    long (*leaks)() = nullptr;
+    bool (*cargo)(uint64_t id) = nullptr;
+    bool (*ride)(const void* v) = nullptr;
+    Rides rides;
+    bool (*built)(int number) = nullptr;
+    volatile LONG player = 0;
+    SRWLOCK lock = SRWLOCK_INIT;
+    Order order;
+    volatile LONG serial = 0;
+    State state;
+};
+struct Table {
+    Seat seat[kSeats + 1];
+    int me = 0;
+    volatile LONG leaving = 0;
+    void (*log)(const char*, ...) = nullptr;
+};
+inline Table g_table;
+
+inline bool SameOrder(const Order& a, const Order& b) {
+    return a.part == b.part && a.calls == b.calls && a.partner == b.partner && a.local == b.local && a.port == b.port && a.his_port == b.his_port && a.home_only == b.home_only && a.player == b.player;
+}
+inline void Tell(int seat, const Order& order) {
+    Seat& s = g_table.seat[seat];
+    if (SameOrder(s.order, order)) return;
+    AcquireSRWLockExclusive(&s.lock);
+    s.order = order;
+    ReleaseSRWLockExclusive(&s.lock);
+    InterlockedIncrement(&s.serial);
+}
+inline bool CargoOfAnother(int seat, uint64_t id) {
+    for (int i = 1; i <= kSeats; ++i)
+        if (i != seat && g_table.seat[i].cargo && g_table.seat[i].cargo(id)) return true;
+    return false;
+}
+inline bool RideOfAnother(int seat, const void* v) {
+    for (int i = 1; i <= kSeats; ++i)
+        if (i != seat && g_table.seat[i].ride && g_table.seat[i].ride(v)) return true;
+    return false;
+}
+inline bool BuiltForAnother(int seat, int number) {
+    for (int i = 1; i <= kSeats; ++i)
+        if (i != seat && g_table.seat[i].built && g_table.seat[i].built(number)) return true;
+    return false;
+}
+inline bool RideAsk(bool (*Rides::*what)(const void*), int seat, const void* v) {
+    for (int i = 1; i <= kSeats; ++i)
+        if (const auto ask = g_table.seat[i].rides.*what; i != seat && ask && ask(v)) return true;
+    return false;
+}
+inline int NumberRide(int seat, const void* v, int last) {
+    for (int i = 1; i <= kSeats; ++i) {
+        const Rides& r = g_table.seat[i].rides;
+        if (const int n = i != seat && r.number ? r.number(v) : 0) return n;
+        if (i != seat && r.numbers > last) last = r.numbers;
+    }
+    return g_table.seat[seat].rides.numbers = last + 1;
+}
+constexpr int kRideOwner = 24;
+inline int NameRide(int seat, const void* v) {
+    for (int i = 1; i <= kSeats; ++i) {
+        const Rides& r = g_table.seat[i].rides;
+        if (const int n = i != seat && r.stands ? r.stands(v) : 0) return g_table.seat[i].player && n < 1 << kRideOwner ? static_cast<int>(g_table.seat[i].player) << kRideOwner | n : 0;
+    }
+    if (!g_table.me) return 0;
+    for (int i = 1; i <= kSeats; ++i)
+        if (const int n = g_table.seat[i].rides.number ? g_table.seat[i].rides.number(v) : 0) return n < 1 << kRideOwner ? g_table.me << kRideOwner | n : 0;
+    return 0;
+}
+inline void* NamedRide(int name) {
+    const int owner = name >> kRideOwner, number = name & ((1 << kRideOwner) - 1);
+    if (owner < 1 || owner > kPlayers || !number) return nullptr;
+    for (int i = 1; i <= kSeats; ++i) {
+        const Seat& s = g_table.seat[i];
+        const auto ask = owner == g_table.me ? s.rides.mine : s.player == owner ? s.rides.stand : nullptr;
+        if (void* const v = ask ? ask(number) : nullptr) return v;
+    }
+    return nullptr;
+}
+inline const char* OthersHold(int seat) {
+    for (int i = 1; i <= kSeats; ++i)
+        if (const char* const why = i != seat && g_table.seat[i].holds ? g_table.seat[i].holds() : nullptr) return why;
+    return nullptr;
+}
+inline const char* OthersClear(int seat, bool late) {
+    const char* first = nullptr;
+    for (int i = 1; i <= kSeats; ++i)
+        if (const char* const why = i != seat && g_table.seat[i].clears ? g_table.seat[i].clears(late) : nullptr; why && !first) first = why;
+    return first;
+}
+inline void OthersShow(int seat) {
+    for (int i = 1; i <= kSeats; ++i)
+        if (i != seat && g_table.seat[i].shows) g_table.seat[i].shows();
+}
+inline long OthersLeak(int seat) {
+    long n = 0;
+    for (int i = 1; i <= kSeats; ++i)
+        if (i != seat && g_table.seat[i].leaks) n += g_table.seat[i].leaks();
+    return n;
+}
+inline bool BodyOfAnother(const void* entity) {
+    if (!entity) return false;
+    for (int i = 1; i <= kSeats; ++i)
+        if (g_table.seat[i].state.body == entity) return true;
+    return false;
+}
+
+}

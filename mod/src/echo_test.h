@@ -11,6 +11,11 @@
 
 namespace ds2coop {
 
+#ifndef DS2COOP_SEAT
+#define DS2COOP_SEAT 1
+#endif
+constexpr int kSeat = DS2COOP_SEAT;
+inline bool g_friend_link = false;
 #ifndef DS2COOP_RELEASE
 #define DS2COOP_ECHO_BUILD "echo-test-62"
 #endif
@@ -617,9 +622,7 @@ inline void LeaveCleanly() {
         Event("FAULT %08lX at DS2.exe+%llX while what was made for him at my buildings was given back after the first fault", code, rva);
     }
 }
-inline void TickHook(void* state) {
-    reinterpret_cast<void (*)(void*)>(g_echo.base + kTickOriginal)(state);
-    IntroStep();
+inline void SeatTicks(void* state) {
     if (g_echo.off) return LeaveCleanly();
     if (g_echo.s.in_animate) InterlockedIncrement(&g_echo.s.overlaps);
     __try {
@@ -628,10 +631,18 @@ inline void TickHook(void* state) {
         OurFault();
     }
 }
+inline void TickHook(void* state) {
+    reinterpret_cast<void (*)(void*)>(g_echo.base + kTickOriginal)(state);
+    IntroStep();
+    SeatTicks(state);
+    for (int i = 2; i <= ds2more::kSeats; ++i)
+        if (const auto tick = ds2more::g_table.seat[i].tick) tick(state);
+}
 
 inline bool SameBytes(uint32_t rva, const BYTE* want, size_t n) { return memcmp(g_echo.base + rva, want, n) == 0; }
 
-inline bool InstallEcho(BYTE* base, size_t image_size) {
+inline void MoreOpens();
+inline bool PrepareEcho(BYTE* base, size_t image_size) {
     Echo& e = g_echo;
     e.base = base, e.size = image_size;
     LARGE_INTEGER f;
@@ -669,7 +680,7 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
     CheckLoader();
     CheckFiles();
     CheckSnow();
-    if (Rd<BYTE*>(base, kTickSlot) != base + kTickOriginal) return e.error = "tick slot looks different", false;
+    if (kSeat == 1 && Rd<BYTE*>(base, kTickSlot) != base + kTickOriginal) return e.error = "tick slot looks different", false;
     if (!e.page.Allocate(base, image_size)) return e.error = "no memory near the game code", false;
     PrepareBuilds();
     PrepareWear(e.page);
@@ -683,10 +694,7 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
     PrepareEnemyLook();
     PrepareHurt(e.page);
     PrepareNoticed(e.page);
-    PrepareIntro(e.page);
-    PrepareLeave(e.page);
-    PrepareScreen(image_size);
-    PreparePictures();
+    if (kSeat == 1) PrepareIntro(e.page), PrepareLeave(e.page), PrepareScreen(image_size), PreparePictures();
     PrepareLift(e.page);
     PrepareArrive();
     PrepareShipLook(e.page);
@@ -727,9 +735,15 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
         return e.error = "could not prepare the hooks", false;
     e.tick_before = Rd<uint64_t>(base, kTickSlot);
     if (g_want_apart) StartLine();
-    if (e.save_queue.Enable() && e.unsave_mask.Enable() && e.gear_guard.Enable() && e.inventory_guard.Enable() && e.gear_update_guard.Enable() && e.camera_guard.Enable() && e.animate.Enable() && e.place_impact.Enable() &&
+    e.error = "prepared";
+    return true;
+}
+inline bool OpenEcho(BYTE* base) {
+    Echo& e = g_echo;
+    MoreOpens();
+    if ((kSeat > 1 || (e.save_queue.Enable() && e.unsave_mask.Enable())) && e.gear_guard.Enable() && e.inventory_guard.Enable() && e.gear_update_guard.Enable() && e.camera_guard.Enable() && e.animate.Enable() && e.place_impact.Enable() &&
         e.start_impact.Enable() && e.feed_impact.Enable() && OpenEars() && OpenFx() && OpenHits() && OpenPoints() && OpenSteps() && OpenSolid() && OpenPlaces() && OpenHolo() && OpenStructs() && OpenSnow() &&
-        Write8(base + kTickSlot, reinterpret_cast<uint64_t>(&TickHook))) {
+        (kSeat > 1 || Write8(base + kTickSlot, reinterpret_cast<uint64_t>(&TickHook)))) {
         OpenSky();
         OpenMap();
         OpenHurt();
@@ -744,13 +758,11 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
         OpenLost();
         OpenFound();
         OpenSame();
-        OpenTitleLook();
+        if (kSeat == 1) OpenTitleLook();
 #ifndef DS2COOP_HIDDEN
-        OpenIntro(g_want_apart);
+        if (kSeat == 1) OpenIntro(g_want_apart);
 #endif
-        if (g_want_apart) OpenMultiplayer(), OpenLeave();
-        if (g_want_apart) OpenScreen();
-        if (g_want_apart) OpenLanPage();
+        if (kSeat == 1 && g_want_apart) OpenMultiplayer(), OpenLeave(), OpenScreen(), OpenLanPage();
         OpenHarm();
         OpenShipLook();
         OpenShipPlace();
@@ -764,9 +776,6 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
         OpenRideLife();
         OpenRideLead();
         OpenSeats(), OpenRideNear();
-#ifdef DS2COOP_HIDDEN
-        HiddenFrames();
-#endif
         e.error = "none";
         return e.installed = true;
     }
@@ -792,9 +801,11 @@ inline bool InstallEcho(BYTE* base, size_t image_size) {
     e.save_queue.Disable();
     return e.error = "could not write a hook", false;
 }
+inline bool InstallEcho(BYTE* base, size_t image_size) { return PrepareEcho(base, image_size) && OpenEcho(base); }
 
 }
 #include "echo_body.h"
+#include "more_saves.h"
 #include "log_level.h"
 namespace ds2coop {
 

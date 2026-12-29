@@ -550,6 +550,7 @@ inline bool SeatHolds();
 #include "world_ride_seat.h"
 #include "world_ride_near.h"
 #include "ride_watch.h"
+#include "more_seat.h"
 namespace ds2coop {
 
 inline bool Pressed(int key) {
@@ -750,6 +751,17 @@ inline void VersionsTick(bool world, bool words, bool (*show)(const char*)) {
     const bool here = world && g_names.on && g_echo.sam_model && g_echo.sam_entity && !(g_echo.s.bits0 & kLeaveBits);
     Guarded(&g_versions.dead, "the line about another version", [&] { VersionsStep(g_versions, here, OtherVersionNow(g_versions, ToMicro(Now())), words, show); });
 }
+inline void SeatWorld(bool world, BYTE* sam, bool seen) {
+    const bool host = !g_friend_link;
+    if (host) SkyStep(world);
+    BuildStep(world), WearStep(world), OwnerStep(world), GuardStep(world);
+    CargoGateStep(), LedgerStep(world), GroundStep(world, sam), FoundStep(world);
+    if (host) PeopleStep(world), HarmStep(world), PuppetsStep(world), PresentStep(world), LeadStep(world), HappenStep(world), HurtStep(world), VolleyStep(world), NoticedStep(world);
+    NamesStep(world);
+    if (host) ShipLookStep(world), ShipPlaceStep(world, sam), LandStep(world), CourseStep(world);
+    RidesStep(world), SeatStep(world, sam, seen), RideWatchStep(world, sam), RopeStep(world, sam, seen), GateStep(world, sam);
+    if (host) SpotStep(world), LiftStep(world), RoadsStep(world), SameStep(world);
+}
 inline void BodyTick(bool world, BYTE* sam) {
     SkyTickBegins();
 #ifndef DS2COOP_RELEASE
@@ -758,7 +770,7 @@ inline void BodyTick(bool world, BYTE* sam) {
     constexpr bool f5 = false, f6 = false, f7 = false, f9 = false;
 #endif
     g_items.fresh = false;
-    ArriveTick(world ? sam : nullptr);
+    if (kSeat == 1) ArriveTick(world ? sam : nullptr);
     if (world && sam && g_echo.sam_model && g_items.on && *g_my_poses && (!(g_echo.s.bits0 & kLeaveBits) || g_arriving) && !KeepsHisGear()) {
         BYTE *equip = static_cast<BYTE*>(FindComponent(sam, kTypeEquipment)), *worn = equip ? Rd<BYTE*>(equip, 0xF8) : nullptr;
         RecordItems(sam, worn ? worn - 0x20 : nullptr, g_my_ring[(*g_my_poses - 1) % kRing].qpc);
@@ -766,9 +778,9 @@ inline void BodyTick(bool world, BYTE* sam) {
     }
     Guarded(&g_voices.rec_dead, "my sounds for him", [&] { RideSounds(world && sam && g_echo.sam_model && (!(g_echo.s.bits0 & kLeaveBits) || g_arriving) ? sam : nullptr); });
     NoticeGone();
-    PictureStep();
-    LanPageStep();
-    if (g_apart) Guarded(&g_net.dead, "the line", [&] { LineStep(world && g_echo.sam_model, sam, g_echo.on_title); });
+    if (kSeat == 1) PictureStep(), LanPageStep();
+    if (g_apart) Guarded(&g_net.dead, "the line", [&] { kSeat == 1 ? LineStep(world && g_echo.sam_model, sam, g_echo.on_title) : SeatLine(world && g_echo.sam_model, sam); });
+    if (kSeat == 1) Guarded(&g_more.dead, "more players", [] { MoreStep(); });
     SortSounds();
     BodyStep(world, sam, f5, f6, f7, f9);
     const bool here = !g_two_pcs || !PairAway();
@@ -781,6 +793,7 @@ inline void BodyTick(bool world, BYTE* sam) {
     g_figures.he_rides = seen && StateShown() == kRides;
     PlacesStep(seen, g_body.spot, g_body.entity);
     Guarded(&g_stones.dead, "stones at his feet", [&] { StonesStep(world ? sam : nullptr, seen); });
+    if (kSeat > 1) return SeatWorld(world, sam, seen);
     SkyStep(world);
     BuildStep(world);
     WearStep(world);

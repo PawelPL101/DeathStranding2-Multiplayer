@@ -44,7 +44,7 @@ inline bool SomethingOfHis() {
 inline const char* WhyNotAlone() {
     if (SaveSession()) return "Host or Join was chosen";
     if (g_gate.shared) return "something of another player has been in this world";
-    if (SomethingOfHis()) return "something of another player is in this world";
+    if (SomethingOfHis() || ds2more::OthersHold(kSeat)) return "something of another player is in this world";
     if (g_gate.kept) return "the game keeps a place of the other Sam";
     if (g_left_behind) return "something of another Sam was left behind in the game";
     return nullptr;
@@ -59,15 +59,15 @@ inline const char* WhatHolds() {
 inline const char* WhyNotTogether() {
     const SaveGate& s = g_gate;
     if (g_echo.off || s.dead) return "the mod has switched itself off";
-    if (!SaveSession()) return "nobody was chosen to play with";
-    if (!s.met) return "the other PC has not been there yet";
+    if (kSeat == 1 && !SaveSession()) return "nobody was chosen to play with";
+    if (kSeat == 1 && !s.met) return "the other PC has not been there yet";
     if (s.stopped) return "an earlier save had something of his in it";
     if (s.kept) return "the game keeps a place of the other Sam";
     if (!GuardReady() || g_guard.no_room || g_guard.still_marked) return "his buildings could not be kept out of it";
     if (!MaterialsReady()) return "the raw materials of his buildings could not be kept out of it";
     if (!g_owners.on || g_owners.dead || g_owners.hook_dead) return "his name could not be kept out of it";
     if (WorldPartsBroke()) return "a part that changes the world has broken";
-    if (!s.copied) return "the saves have not been copied yet";
+    if (kSeat == 1 && !s.copied) return "the saves have not been copied yet";
     if (g_save_hold) return "a part of the mod asks to wait";
     if (g_leave.phase != LeavePhase::Idle) return "Disconnect is saving";
     if (g_pair.seen == LineState::Open && Clock() - s.opened < g_echo.freq * kJoinCalm) return "the line has just opened";
@@ -78,7 +78,8 @@ inline const char* WhyNotTogether() {
     if (CargoStandIns() || g_cargo_gate.parks) return "cargo of his is here, or he has some of mine";
     if (!s.looked) return "not looked yet";
     if (s.coming) return "a building of his is still on its way";
-    return WhatHolds();
+    if (const char* const what = WhatHolds()) return what;
+    return kSeat == 1 ? ds2more::OthersHold(kSeat) : nullptr;
 }
 inline bool TypeTogether(int type) { return type == 4 || type == 8 || type == 0x10; }
 inline SaveWay WayOf(int type) {
@@ -178,10 +179,10 @@ inline void SaveWatch(SaveGate& s) {
     const BYTE* const h = Global(kSaveHolder);
     const double took = static_cast<double>(Now() - s.since) / static_cast<double>(g_echo.freq);
     const bool together = s.runs == SaveWay::Together;
-    if (together && !s.spoiled && g_guard.calls != s.calls && (g_guard.leaks || g_materials.leaks)) {
+    if (together && !s.spoiled && g_guard.calls != s.calls && (g_guard.leaks || g_materials.leaks || ds2more::OthersLeak(kSeat))) {
         for (int i = 0; SaveIsMade() && i < 300; ++i) Sleep(1);
         if (!SaveIsMade()) {
-            const bool late = !g_guard.dead && !g_materials.leaks && g_guard.leaks == g_guard.late && s.late < kLateMost - 1;
+            const bool late = !g_guard.dead && !g_materials.leaks && g_guard.leaks == g_guard.late && !ds2more::OthersLeak(kSeat) && s.late < kLateMost - 1;
             const bool out = DropSave();
             s.spoiled = true, s.stopped = !late || !out, s.thrown += out, ++s.late;
             if (!s.stopped) Event("save: a building of his came in while the game wrote: the game threw the save away. The next one may pass");

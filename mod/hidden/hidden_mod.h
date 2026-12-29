@@ -68,6 +68,15 @@ inline bool HiddenCommand(const char* line, char* json, int room) {
     HiddenText t{json, room};
     float metres = 60;
     if (!strncmp(line, "present ", 8)) return InterlockedExchange(&g_present.dead, line[8] == '0'), t.Put("{\"ok\":true,\"dead\":%ld,\"on\":%d,\"sent\":%d}", g_present.dead, g_present.on ? 1 : 0, g_present.sent_out), true;
+    if (!strncmp(line, "links", 5)) {
+        t.Put("{\"ok\":true,\"me\":%ld,\"links\":[", g_roster.me);
+        for (int i = 1; i <= ds2more::kSeats; ++i) {
+            const ds2more::Seat& s = ds2more::g_table.seat[i];
+            t.Put("%s{\"seat\":%d,\"part\":%d,\"player\":%d,\"open\":%ld,\"shown\":%ld,\"apart\":%.2f,\"at\":[%.2f,%.2f,%.2f],\"gone\":\"%s\"}", i > 1 ? "," : "", i, static_cast<int>(s.order.part), s.order.player,
+                  s.state.open, s.state.shown, s.state.apart, s.state.at[0], s.state.at[1], s.state.at[2], s.state.gone);
+        }
+        return t.Put("]}"), true;
+    }
     if (!strncmp(line, "people", 6)) return sscanf_s(line + 6, "%f", &metres), HiddenPeople(t, metres), true;
     if (!strncmp(line, "rides", 5)) {
         sscanf_s(line + 5, "%f", &metres);

@@ -16,6 +16,11 @@
 #endif
 #endif
 
+bool Link2Prepares(BYTE* base, size_t size);
+bool Link2Opens(BYTE* base);
+bool Link3Prepares(BYTE* base, size_t size);
+bool Link3Opens(BYTE* base);
+
 namespace {
 
 constexpr char kMarker[] = "DS2COOP-PROXY-MARKER-1";
@@ -168,6 +173,7 @@ void Run() {
 #ifndef DS2COOP_RELEASE
         Log("TEST BUILD: echo Sam.");
 #endif
+        ds2more::g_table.log = &Log;
         ds2coop::EchoLogLoop(&Log);
 #else
         Log("Mod active. Phase 1: nothing hooked, nothing written to game memory. Worker thread ends now.");
@@ -178,6 +184,18 @@ void Run() {
         g_log = INVALID_HANDLE_VALUE;
     }
 }
+
+#ifdef DS2COOP_ECHO_TEST
+void InstallAll(BYTE* base, size_t size) {
+    const bool two = Link2Prepares(base, size), three = Link3Prepares(base, size);
+    if (!ds2coop::InstallEcho(base, size)) return;
+    if (two) Link2Opens(base);
+    if (three) Link3Opens(base);
+#ifdef DS2COOP_HIDDEN
+    ds2coop::HiddenFrames();
+#endif
+}
+#endif
 
 DWORD WINAPI Worker(LPVOID) {
     __try {
@@ -191,7 +209,11 @@ DWORD WINAPI Worker(LPVOID) {
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, [[maybe_unused]] LPVOID ends) {
 #ifdef DS2COOP_ECHO_TEST
-    if (reason == DLL_PROCESS_DETACH && ends) ds2coop::PairLeavesAtTheEnd();
+    if (reason == DLL_PROCESS_DETACH && ends) {
+        ds2coop::PairLeavesAtTheEnd();
+        for (const ds2more::Seat& s : ds2more::g_table.seat)
+            if (s.leaves) s.leaves();
+    }
 #endif
     if (reason == DLL_PROCESS_ATTACH) {
         g_self = module;
@@ -202,7 +224,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, [[maybe_unused]] LPVOID ends
         if (HostIsDs2()) {
 #ifdef DS2COOP_ECHO_TEST
             const ExeInfo e = ReadExeInfo();
-            if (MatchKnown(e)) ds2coop::g_want_apart = true, ds2coop::g_want_places = true, ds2coop::InstallEcho(reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr)), e.image_size);
+            if (MatchKnown(e)) ds2coop::g_want_apart = true, ds2coop::g_want_places = true, InstallAll(reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr)), e.image_size);
 #endif
             HANDLE t = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
             if (t) CloseHandle(t);
