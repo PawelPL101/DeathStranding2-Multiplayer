@@ -31,6 +31,9 @@ struct Owned {
     uint64_t id;
     bool given;
     LONG64 changed, wanted;
+    LONG64 asks;
+    double far_off;
+    bool seen;
 };
 struct Followed {
     uint64_t id;
@@ -205,6 +208,22 @@ inline int PuppetThere(const Puppets& p, const People& people, int mine) {
     }
     return found == 1 && of_me == 1 && people.his[there].kind == here.kind && p.his[there].state == 2 && p.his[there].name == here.name ? there : -1;
 }
+inline const Owned* OwnedOf(const Puppets& p, uint64_t id, bool given) {
+    for (const Owned& o : p.owned)
+        if (id && !p.dead && o.id == id) return o.given == given ? &o : nullptr;
+    return nullptr;
+}
+inline bool TurnsToAnother(uint64_t id, double him, bool seen, uint32_t alarm, bool* turns) {
+    for (int i = 1; i <= ds2more::kSeats; ++i) {
+        const auto wants = i != kSeat ? ds2more::g_table.seat[i].wants : nullptr;
+        double other = 0;
+        bool other_seen = false;
+        if (!wants || !wants(id, &other, &other_seen)) continue;
+        if (TurnsTo(him, seen, other, other_seen, alarm)) return *turns = true;
+        if (alarm < kWary && other + kOwnNearer < him) return true;
+    }
+    return false;
+}
 inline void DecideOwners(Puppets& p, const People& people, const PuppetIn& in) {
     const LONG64 f = g_echo.freq;
     p.given = p.waited = p.busy_here = p.busy_there = p.not_agreed = 0;
@@ -238,6 +257,9 @@ inline void DecideOwners(Puppets& p, const People& people, const PuppetIn& in) {
         }
         const int crew = sleeps ? -1 : CrewGives(i, there, body, o.given, his.marks);
         if (crew >= 0) give = crew != 0, turns = crew != static_cast<int>(o.given);
+        else if (o.given && give && TurnsToAnother(who.id, him, BeforeHisEyes(body, in.him, him), alarm, &turns)) give = false;
+        o.asks = 0;
+        if (!o.given && ds2more::PersonOfAnother(kSeat, who.id)) o.asks = give ? in.now : 0, o.far_off = him, o.seen = BeforeHisEyes(body, in.him, him), give = turns = false;
         if (give == o.given) { o.wanted = 0; }
         else {
             if (!o.wanted) o.wanted = in.now;

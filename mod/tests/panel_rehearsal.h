@@ -101,23 +101,23 @@ static void PanelInGame(Line& line) {
     const auto shows = [&](int place) { PlayersStep(true), MsrTab(1), MsrFrame(), MsrTab(0), MsrFrame(), MsrMove(place), MsrFrame(); };
     const int64_t out = line.bytes_out;
     shows(0);
-    const bool mine = PnPanel("Sam", "Host: Sam\nPlayers: 2 / 2\nMexico");
+    const bool mine = PnPanel("Sam", "Host: Sam\nPlayers: 2 / 4\nMexico");
     shows(1);
-    const bool his = PnPanel("Lou", "Host: Sam\nPlayers: 2 / 2\nMexico");
+    const bool his = PnPanel("Lou", "Host: Sam\nPlayers: 2 / 4\nMexico");
     at(200), shows(0);
-    const bool moved = PnPanel("Sam", "Host: Sam\nPlayers: 2 / 2\nAustralia");
+    const bool moved = PnPanel("Sam", "Host: Sam\nPlayers: 2 / 4\nAustralia");
     if (!mine || !his || !moved) printf("      (%s)\n", PnAbout());
     at(600), shows(0);
-    const bool other = PnPanel("Sam", "Host: Sam\nPlayers: 2 / 2");
+    const bool other = PnPanel("Sam", "Host: Sam\nPlayers: 2 / 4");
     at(100), PlayersStep(false), MsrFrame();
-    const bool no_world = PnPanel("Sam", "Host: Sam\nPlayers: 2 / 2");
+    const bool no_world = PnPanel("Sam", "Host: Sam\nPlayers: 2 / 4");
     Check(mine && his && moved && other && no_world && line.bytes_out == out, "panel: in the pause menu every player's line shows whose game it is, how many play and the region; nothing is sent for it");
     line.state = LineState::Calling, shows(0);
-    const bool alone = PnPanel("Sam", "Host: Sam\nPlayers: 1 / 2\nMexico");
+    const bool alone = PnPanel("Sam", "Host: Sam\nPlayers: 1 / 4\nMexico");
     line.state = LineState::Open;
     const PlayerName me = g_names.mine[0];
     g_names.mine[0] = {}, shows(0);
-    const bool nameless = PnPanel("Lou", "Players: 2 / 2\nMexico");
+    const bool nameless = PnPanel("Lou", "Players: 2 / 4\nMexico");
     g_names.mine[0] = me, PlayersStep(true), MsrTab(1), MsrFrame(), MsrTab(0), MsrFrame();
     PgPress("Lou"), MsrFrame();
     const bool ask = MsrSays(0, {"=Lou", "Back", "Kick"}) && PnPanel("Back", "");
@@ -126,12 +126,12 @@ static void PanelInGame(Line& line) {
     PgPress("Back"), MsrFrame();
     Check(alone && nameless && ask && ask_too, "panel: a host alone is one player; without a name there is no line for it; Back and Kick have nothing beside them");
     g_pair.wire.pair.role = PairRole::Join, line.his_word = 200u | kWordHere, line.his_word_at = ToMicro(Now()), shows(0);
-    const bool guest = PnPanel("Sam", "Host: Lou\nPlayers: 2 / 2\nAustralia");
+    const bool guest = PnPanel("Sam", "Host: Lou\nPlayers: 2 / 4\nAustralia");
     line.his_word_at = ToMicro(Now()) - 3 * kSecond, shows(0);
-    const bool stale = PnPanel("Sam", "Host: Lou\nPlayers: 2 / 2");
+    const bool stale = PnPanel("Sam", "Host: Lou\nPlayers: 2 / 4");
     int unknown = 0;
     for (const uint32_t word : {200u, 200u | kWordHere | kWordMoving, 200u | kWordHere | kWordNoSteps, 0xFFFFu | kWordHere, 700u | kWordHere})
-        line.his_word = word, line.his_word_at = ToMicro(Now()), shows(0), unknown += PnPanel("Sam", "Host: Lou\nPlayers: 2 / 2");
+        line.his_word = word, line.his_word_at = ToMicro(Now()), shows(0), unknown += PnPanel("Sam", "Host: Lou\nPlayers: 2 / 4");
     line.state = LineState::Calling, shows(0);
     const bool gone = PnPanel("Sam", "");
     if (!guest || !stale || unknown != 5 || !gone) printf("      (guest %d stale %d unknown %d gone %d: %s)\n", guest, stale, unknown, gone, PnAbout());
@@ -235,7 +235,7 @@ static void PanelRehearsal(BYTE* img) {
     const auto says = [&](const char* host, GameAbout a, const char* want) { return AboutText(text, host, a), !strcmp(text, want); };
     char longest[kNameRoom];
     memset(longest, 'W', sizeof(longest)), longest[kNameRoom - 1] = 0;
-    const bool words = says("Lou", {100, 1, 2}, "Host: Lou\nPlayers: 1 / 2\nMexico") && says("Lou", {200, 2, 2}, "Host: Lou\nPlayers: 2 / 2\nAustralia") && says("Lou", {}, "Host: Lou") && says("", {200, 1, 4}, "Players: 1 / 4\nAustralia") && says(nullptr, {}, "") && says("Lou", {700, 1, 2}, "Host: Lou\nPlayers: 1 / 2");
+    const bool words = says("Lou", {100, 1, 4}, "Host: Lou\nPlayers: 1 / 4\nMexico") && says("Lou", {200, 2, 4}, "Host: Lou\nPlayers: 2 / 4\nAustralia") && says("Lou", {}, "Host: Lou") && says("", {200, 1, 4}, "Players: 1 / 4\nAustralia") && says(nullptr, {}, "") && says("Lou", {700, 1, 4}, "Host: Lou\nPlayers: 1 / 4");
     AboutText(text, longest, {200, 4, 4});
     Check(words && strstr(text, longest) && strstr(text, "\nPlayers: 4 / 4\nAustralia"), "panel: the text has a line for each thing that is known and none for the rest, also with the longest name");
     PanelNames();
@@ -271,11 +271,11 @@ static void PanelRehearsal(BYTE* img) {
     fill({anna, ben, eve, old, quiet});
     const bool opened = open();
     lit(3);
-    const bool a_game = PnPanel("Anna", "Host: Anna\nPlayers: 1 / 2\nMexico");
+    const bool a_game = PnPanel("Anna", "Host: Anna\nPlayers: 1 / 4\nMexico");
     lit(4);
-    const bool b_game = PnPanel("Ben", "Host: Ben\nPlayers: 1 / 2\nAustralia");
+    const bool b_game = PnPanel("Ben", "Host: Ben\nPlayers: 1 / 4\nAustralia");
     lit(5);
-    const bool e_game = PnPanel("Eve", "Host: Eve\nPlayers: 1 / 2");
+    const bool e_game = PnPanel("Eve", "Host: Eve\nPlayers: 1 / 4");
     if (!a_game || !b_game || !e_game) printf("      (opened %d: %s | %s)\n", opened, MsrText(PnDetail(), 0x1B192E51), PnAbout());
     Check(opened && a_game && b_game && e_game, "panel: a found game shows its name as the heading, and below it host, players and the region when it is known");
     int empty = 0;
@@ -285,13 +285,13 @@ static void PanelRehearsal(BYTE* img) {
 
     const auto gray = [] { MsrNode* const l = MsrLine(0, 3); return l && !strcmp(MsrText(l, 0x00E1229D), "Anna") && MsrYes(l, 0x6AFFC61C) == 0; };
     fill({anna, ben}), MsrTab(1), MsrFrame(), MsrTab(0), MsrFrame(), lit(3);
-    const bool was_said = !gray() && PnPanel("Anna", "Host: Anna\nPlayers: 1 / 2\nMexico");
+    const bool was_said = !gray() && PnPanel("Anna", "Host: Anna\nPlayers: 1 / 4\nMexico");
     fill({ben}), MsrFrame();
     const bool unsaid = gray() && PnPanel("Anna", "") && PnSees() == -1;
     fill({}), MsrFrame();
     const bool still = gray() && PnPanel("Anna", "");
     fill({ben, anna}), MsrFrame();
-    const bool back = !gray() && PnPanel("Anna", "Host: Anna\nPlayers: 1 / 2\nMexico");
+    const bool back = !gray() && PnPanel("Anna", "Host: Anna\nPlayers: 1 / 4\nMexico");
     if (!was_said || !unsaid || !still || !back) printf("      (said %d, unsaid %d, still %d, back %d: %s)\n", was_said, unsaid, still, back, PnAbout());
     Check(was_said && unsaid && still && back, "panel: a game that goes away while the light is on it turns grey and its text goes; when it is back, so is the text");
 
@@ -313,7 +313,7 @@ static void PanelRehearsal(BYTE* img) {
     const bool asked = g_pn_asked == 1 && PnUsers(0) == 1 && !PnUsers(1);
     bool waits = true;
     for (int i = 0; i < 5; ++i) step(), waits = waits && PnSees() == -1 && g_pn_asked == 1;
-    const bool text_there = PnPanel("Anna", "Host: Anna\nPlayers: 1 / 2\nMexico");
+    const bool text_there = PnPanel("Anna", "Host: Anna\nPlayers: 1 / 4\nMexico");
     PnArrives(), step();
     const bool mexico = PnSees() == 0 && PnUsers(0) == 2;
     for (int i = 0; i < 50; ++i) step();
@@ -402,7 +402,7 @@ static void PanelRehearsal(BYTE* img) {
     lit(0);
     void* const ref_was = p.of[0].ref;
     p.of[0].ref = reinterpret_cast<void*>(8), lit(3);
-    const bool as_before = p.dead && !g_msc.dead && g_msc.ours && PnSees() == -1 && PnPanel("Anna", "Host: Anna\nPlayers: 1 / 2\nMexico");
+    const bool as_before = p.dead && !g_msc.dead && g_msc.ours && PnSees() == -1 && PnPanel("Anna", "Host: Anna\nPlayers: 1 / 4\nMexico");
     p.of[0].ref = ref_was;
     for (int i = 0; i < 3; ++i) step();
     const bool given_back = !p.of[0].asked && PnUsers(0) <= 1 && PnSees() == -1 && g_msc.ours;

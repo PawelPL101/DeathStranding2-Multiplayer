@@ -113,9 +113,9 @@ inline void NoteLetGo(BYTE* e) {
     InterlockedIncrement(&g_mounted.full);
 }
 inline uint64_t LetGoHook(BYTE* e, uint64_t a, uint64_t b, uint64_t c) {
+    const uint32_t back = static_cast<uint32_t>(CameFrom(g_mounted.let_go, _ReturnAddress()) - g_echo.base);
     const uint64_t r = reinterpret_cast<uint64_t (*)(BYTE*, uint64_t, uint64_t, uint64_t)>(g_mounted.let_go.call_original)(e, a, b, c);
     if (!e || g_echo.off || g_mounted.parts_dead) return r;
-    const uint32_t back = static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base);
     if (back != kLetGoBreak) {
         const bool cage = back == kLetGoCage[0] || back == kLetGoCage[1];
         InterlockedIncrement(cage ? &g_mounted.by_cage : back == kLetGoMagazine ? &g_mounted.by_magazine : back == kLetGoCase ? &g_mounted.by_case :

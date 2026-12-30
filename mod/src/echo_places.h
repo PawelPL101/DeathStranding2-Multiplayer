@@ -371,7 +371,7 @@ inline bool HeIsHere(BYTE* detector) {
     return Call<uint8_t>(kBoxesMeet, static_cast<BYTE*>(him.box.b), static_cast<BYTE*>(box.b)) != 0;
 }
 inline uint8_t SomebodyHereHook(BYTE* detector, float radius) {
-    const bool moves = _ReturnAddress() == g_echo.base + kAskedByUpdate;
+    const bool moves = CameFrom(g_places.detector, _ReturnAddress()) == g_echo.base + kAskedByUpdate;
     uint8_t here = reinterpret_cast<uint8_t (*)(BYTE*, float)>(g_places.detector.call_original)(detector, radius);
     if (here || !moves || !g_places.there || g_places.building_dead || !detector) return here;
     __try {

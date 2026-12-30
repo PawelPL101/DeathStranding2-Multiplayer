@@ -174,6 +174,7 @@ struct PairWire {
     int64_t misfit_answered;
     volatile LONG byes;
     LONG both_join;
+    int64_t sent_on;
 };
 
 inline u_short NetOrder(uint16_t port) { return static_cast<u_short>((port << 8) | (port >> 8)); }
@@ -204,7 +205,7 @@ inline bool OpenPairWire(PairWire* w, const Pair& pair) {
     InitializeSRWLock(&w->lock);
     w->pair = pair, w->s = INVALID_SOCKET, w->stop = 0, w->peer = {}, w->own_port = true, w->heard = 0, w->error = nullptr, w->thread = nullptr;
     w->unsent = w->dead = w->left = 0, w->strangers = w->outside = w->nobody = 0, w->asked = 0, w->answered = 0, w->misfits = 0, w->misfit_game = false, w->misfit_answered = 0;
-    w->byes = w->both_join = 0;
+    w->byes = w->both_join = 0, w->sent_on = 0;
     if (pair.role == PairRole::Alone || (pair.role == PairRole::Join && !pair.partner)) return w->error = "nobody to play with", false;
     if (const char* why = pair.steam ? LoadSteamSockets(&f, pair.steam) : LoadSockets(&f)) return w->error = why, false;
     w->s = f.make(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -241,6 +242,7 @@ inline void PairOut(void* with, const BYTE* packet, int bytes) {
 }
 inline void PairMeets(PairWire* w) {
     if (!w->pair.partner) w->peer = {};
+    else w->peer.sin_port = NetOrder(w->pair.his_port);
     w->heard = 0;
 }
 inline bool FromHome(const PairWire& w, uint32_t address) {
@@ -263,8 +265,9 @@ inline bool GoodFindPacket(const BYTE* packet, int bytes, BYTE kind) {
     const uint64_t check = Rd<uint64_t>(p, 1);
     return check == CheckOf(p, bytes, kLineMagic, 0) && Rd<uint32_t>(p, 9) == kLineMagic && Rd<uint64_t>(p, 29);
 }
+inline bool SeatFree();
 inline void PairAnswers(PairWire* w, const BYTE* packet, int n, const sockaddr_in& from, int64_t now) {
-    if (w->pair.role != PairRole::Host || w->pair.partner || w->line->state == LineState::Open || !GoodFindPacket(packet, n, kWhoHosts)) return void(++w->strangers);
+    if (w->pair.role != PairRole::Host || w->pair.partner || (w->line->state == LineState::Open && !SeatFree()) || !GoodFindPacket(packet, n, kWhoHosts)) return void(++w->strangers);
     if (const bool game = Rd<uint64_t>(packet, 13) != w->line->me.game; game || Rd<uint64_t>(packet, 21) != w->line->me.mod) ++w->misfits, w->misfit_game = game;
     if (now - w->answered < kAnswerEvery && w->answered) return;
     BYTE p[kHelloBytes];
@@ -272,7 +275,13 @@ inline void PairAnswers(PairWire* w, const BYTE* packet, int n, const sockaddr_i
     w->answered = now, ++w->asked;
     w->f.out(w->s, reinterpret_cast<const char*>(p), sizeof(p), 0, reinterpret_cast<const sockaddr*>(&from), sizeof(from));
 }
-constexpr BYTE kWhoseGame = 0x4C, kMyName = 0x4D;
+constexpr BYTE kWhoseGame = 0x4C, kMyName = 0x4D, kNextSeat = 0x4E, kRoster = 0x4F;
+inline bool SeatFree();
+inline bool PairSendsOn(PairWire* w, const BYTE* packet, int n, const sockaddr_in& from);
+inline bool PairSentOn(PairWire* w, const BYTE* packet, int n);
+inline void PairAsksAgain(PairWire* w, int64_t now);
+inline void RosterIn(const PairWire& w, const BYTE* packet, int n, int64_t now);
+inline void RosterOut(PairWire* w, int64_t now);
 constexpr uint64_t kMarkJoins = 1ull << 63;
 inline void PairTellsName(PairWire* w, const BYTE* packet, int n, const sockaddr_in& from, int64_t now);
 inline void PairTakes(PairWire* w, const BYTE* packet, int n, const sockaddr_in& from, int64_t now) {
@@ -284,6 +293,8 @@ inline void PairTakes(PairWire* w, const BYTE* packet, int n, const sockaddr_in&
     if (w->pair.role == PairRole::Join && n == kHelloBytes && packet[0] == kHello && (Rd<uint64_t>(packet, 29) & kMarkJoins) && Rd<uint64_t>(packet, 29) != l->me.mark) return void(++w->both_join);
     if (w->peer.sin_family && address == known && from.sin_port == w->peer.sin_port) {
         w->heard = now;
+        if (packet[0] == kRoster) return RosterIn(*w, packet, n, now);
+        if (packet[0] == kNextSeat) return void(PairSentOn(w, packet, n));
         const bool open = l->state == LineState::Open;
         TakePacket(l, packet, n, now);
         if (open && l->state == LineState::Closed && packet[0] == kBye) InterlockedIncrement(&w->byes);
@@ -293,6 +304,7 @@ inline void PairTakes(PairWire* w, const BYTE* packet, int n, const sockaddr_in&
     if (packet[0] == kWhoseGame) return PairTellsName(w, packet, n, from, now);
     const bool same_pc = w->peer.sin_family && address == known, quiet = l->state != LineState::Open || now - l->last_in > kSecond;
     const bool half_open = w->peer.sin_family && !same_pc && l->state == LineState::Calling && now - w->heard < kCallerForgot;
+    if (!(same_pc && quiet) && PairSendsOn(w, packet, n, from)) return;
     if (n != kHelloBytes || packet[0] != kHello || half_open || !(same_pc ? quiet : w->pair.role == PairRole::Host && l->state != LineState::Open)) return void(++w->strangers);
     if (!w->pair.partner && !same_pc) {
         const int fit = HelloFit(l, packet, n);
@@ -339,6 +351,7 @@ inline void PairStillHere(PairWire* w) {
         const int64_t now = ToMicro(Now());
         Line* const l = w->line;
         if (!w->pair.partner && w->peer.sin_family && l->state == LineState::Calling && now - w->heard > kCallerForgot) w->peer = {};
+        PairAsksAgain(w, now);
         if (now - w->last_step > 3 * kSecond / 4) l->my_word |= kWordNoSteps;
         if (now - w->last_step > kSecond / 5) KeepLine(l, now);
     } __finally {
@@ -601,6 +614,7 @@ inline void PairStep(bool world, BYTE* sam) {
         l->my_word = g.word = MyWord(world && sam, scene) | EarsWord(now);
         StepLine(l, now, has ? &fresh : nullptr);
         if (w.pair.steam) StepSteamDelay(w.pair.steam, l, now);
+        else RosterOut(&w, now);
         ReadLine(l, now, [](const PackedMoment& m, int64_t when) { ShowMoment(m, when); });
         if (g.seen != LineState::Open && l->state == LineState::Open) g_his_ears = {};
         if (g.seen != LineState::Open && l->state == LineState::Open) g.version_told = false, Event("line: open with the other PC (meeting %d)", a.meetings);

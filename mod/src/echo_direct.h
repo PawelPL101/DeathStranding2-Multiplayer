@@ -113,9 +113,10 @@ inline void NoteSoundAt(uintptr_t back, BYTE* sound, const BYTE* place, BYTE* in
     InterlockedIncrement(&g_direct.elsewhere);
 }
 inline BYTE* SoundAtHook(BYTE* sound, const BYTE* place) {
+    const BYTE* const came = CameFrom(g_direct.make, _ReturnAddress());
     BYTE* const inst = reinterpret_cast<BYTE* (*)(BYTE*, const BYTE*)>(g_direct.make.call_original)(sound, place);
     if (!inst || !sound || !place || g_echo.off || g_ears.deaf || g_direct.dead) return inst;
-    const uintptr_t back = static_cast<uintptr_t>(static_cast<const BYTE*>(_ReturnAddress()) - g_echo.base);
+    const uintptr_t back = static_cast<uintptr_t>(came - g_echo.base);
     __try {
         NoteSoundAt(back, sound, place, inst);
     } __except (FeatureFault(GetExceptionInformation(), &g_direct.dead, "my sounds made at a place")) {

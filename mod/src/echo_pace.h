@@ -61,7 +61,7 @@ inline void PaceGraph(BYTE* inst) {
         }
 }
 inline void RunGraphHook(BYTE* inst, void* how) {
-    if (_ReturnAddress() == g_echo.base + kGraphStep) PaceGraph(inst);
+    if (CameFrom(g_pace.run, _ReturnAddress()) == g_echo.base + kGraphStep) PaceGraph(inst);
     reinterpret_cast<void (*)(BYTE*, void*)>(g_pace.run.call_original)(inst, how);
 }
 constexpr BYTE kRunGraphBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x81, 0xEC, 0xB0, 0x00, 0x00, 0x00, 0xF6, 0x81};

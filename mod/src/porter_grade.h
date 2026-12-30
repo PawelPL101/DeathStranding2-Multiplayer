@@ -260,7 +260,7 @@ inline void GradeStep(bool ready) {
 }
 
 inline BYTE* ProfileOfHook(BYTE* all, const int* account) {
-    const uint32_t back = static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base);
+    const uint32_t back = static_cast<uint32_t>(CameFrom(g_grades.profile, _ReturnAddress()) - g_echo.base);
     Grades& g = g_grades;
     if (back == kGradeTakes) {
         alignas(16) static thread_local BYTE entry[0x50], profile[kProfileRoom];
@@ -284,7 +284,7 @@ inline BYTE* ProfileOfHook(BYTE* all, const int* account) {
     return reinterpret_cast<BYTE* (*)(BYTE*, const int*)>(g.profile.call_original)(all, account);
 }
 inline uint8_t ProfileCopyHook(void* all, const int* account, BYTE* out, uint8_t quiet) {
-    const uint32_t back = static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base);
+    const uint32_t back = static_cast<uint32_t>(CameFrom(g_grades.copy, _ReturnAddress()) - g_echo.base);
     Grades& g = g_grades;
     const bool marks = back == kMarksTake || back == kSignTakes;
     if (back == kWordsTake || marks) {
@@ -324,7 +324,7 @@ inline int BridgeWith(const BYTE* list, const char* steam) {
     return found;
 }
 inline int BridgeFindHook(const BYTE* list, const int* account) {
-    const uint32_t back = static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base);
+    const uint32_t back = static_cast<uint32_t>(CameFrom(g_grades.bridge, _ReturnAddress()) - g_echo.base);
     Grades& g = g_grades;
     const bool level = back == kStarsFind || back == kSignFind || back == kMapLevel;
     if (level || back == kContractFind || back == kMapContract) {

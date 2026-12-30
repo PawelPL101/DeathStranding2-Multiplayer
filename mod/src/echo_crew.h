@@ -73,6 +73,11 @@ inline int CrewNumber(const BYTE* v) {
     const uint32_t name = CrewName(v);
     return name ? static_cast<int>(name >> 1 & 0x3FFFFFFF | 0x40000000) : 0;
 }
+inline BYTE* CrewNumbered(int number) {
+    BYTE* found = nullptr;
+    if (number >> 30 == 1) EachCrewTruck([&](BYTE* v, uint32_t) { if (CrewNumber(v) == number) found = v; });
+    return found;
+}
 inline BYTE* CrewTruckOf(uint32_t name) {
     BYTE* found = nullptr;
     if (name) EachCrewTruck([&](BYTE* v, uint32_t n) { if (n == name) found = v; });
@@ -181,7 +186,9 @@ inline void CrewTell(Crew& c, const LeadIn& in, bool decides, const BYTE* my_rid
         }
         const uint64_t driver = DriverOf(v);
         const CrewRow* const his = CrewRowOf(c.his, name);
-        const bool sam = v == my_ride && PlayerDrives(v), drives = sam || (driver && !PlayerDrives(v) && !OtherOwns(driver));
+        const bool sam = v == my_ride && PlayerDrives(v);
+        if (g_friend_link ? !sam : ds2more::RideAsk(&ds2more::Rides::led, kSeat, v)) return;
+        const bool drives = sam || (driver && !PlayerDrives(v) && !OtherOwns(driver));
         if (sqrt(me < him ? me : him) > kCrewTold || (PlayerDrives(v) && !sam)) return;
         CrewLife* const l = CrewHurt(c, v, name, his);
         if (!l) return;

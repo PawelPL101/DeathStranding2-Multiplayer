@@ -193,7 +193,7 @@ inline void NoteDoor(const BYTE* trigger) {
 }
 inline bool JustWalkedIn(const BYTE* thing) {
     Fx& f = g_fx;
-    if (!thing || thing == g_echo.sam_entity || thing == g_body.entity) return false;
+    if (!thing || thing == g_echo.sam_entity || thing == g_body.entity || ds2more::BodyOfAnother(thing)) return false;
     double at[3];
     memcpy(at, thing + 0xE8, 24);
     bool yes = false;
@@ -321,7 +321,7 @@ inline void ScannerEnterHook(BYTE* trigger, BYTE* entity) {
         }
 }
 inline BYTE* MakeParticlesHook(BYTE* recipe, const BYTE* at) {
-    const uint32_t from = static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base);
+    const uint32_t from = static_cast<uint32_t>(CameFrom(g_fx.make, _ReturnAddress()) - g_echo.base);
     const bool listen = Listening() && !g_fx.dead && at;
     if (listen) __try {
             NoteMaker(from, recipe, at);

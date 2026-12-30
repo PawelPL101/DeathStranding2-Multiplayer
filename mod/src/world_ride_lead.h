@@ -302,6 +302,7 @@ inline void LeadPace(RideLead& l, const double* at, const float* turn, LONG64 no
 }
 inline BYTE* CrewOfHisSam(const RidesIn& in, int* copy);
 inline int CrewNumber(const BYTE* v);
+inline BYTE* CrewNumbered(int number);
 inline void RideLeadStep(const RidesIn& in) {
     RideLead& l = g_lead_ride;
     if (!RideLeadOn()) return;
@@ -318,7 +319,8 @@ inline void RideLeadStep(const RidesIn& in) {
             if (in.copy[k] == a.piece) copy = k;
         if (copy < 0) continue;
         const RideStand& s = g_his_rides.stand[i];
-        if (a.of) {
+        if (a.of >> ds2more::kRideOwner) v = static_cast<BYTE*>(ds2more::NamedRide(a.of));
+        else if (a.of) {
             for (const RideMine& m : g_my_rides.ride)
                 if (m.row.number == a.of && m.lent && RideAlive(m.v, m.weak)) v = m.v, mine = true;
         } else if (s.state == kRideStands && s.number == a.number && RideAlive(s.v, s.weak)) v = s.v;
@@ -414,7 +416,8 @@ inline void FrameHook(void* app) {
     reinterpret_cast<void (*)(void*)>(g_lead_ride.frame.call_original)(app);
     Guarded(&g_lead_ride.after_dead, "he goes with his vehicle", [] { AfterFrame(), CrewAfterFrame(); });
 #ifdef DS2COOP_HIDDEN
-    FrameTrace();
+    static volatile LONG trace_dead = 0;
+    if (kSeat == 1 && !g_echo.on_title) Guarded(&trace_dead, "the frames of a test", [] { FrameTrace(); });
 #endif
 }
 

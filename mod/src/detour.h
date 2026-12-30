@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "more_players.h"
+
 namespace ds2coop {
 
 struct NearPage {
@@ -58,7 +60,10 @@ struct Patch8 {
         memcpy(&original8, now, 8), memcpy(&patched8, then, 8);
         return true;
     }
-    bool Enable() { return written = at && Write8(at, patched8); }
+    bool Enable() {
+        if (at && memcmp(at, &original8, 8)) return true;
+        return written = at && Write8(at, patched8);
+    }
     void Disable() {
         if (written && Write8(at, original8)) written = false;
     }
@@ -68,6 +73,9 @@ struct Detour {
     BYTE* target = nullptr;
     uint64_t original8 = 0, patched8 = 0;
     void* call_original = nullptr;
+    void* own = nullptr;
+    volatile bool covered = false;
+    int chain = -1;
     bool written = false;
 
     bool Prepare(NearPage& page, BYTE* t, const void* hook, size_t stolen) {
@@ -91,10 +99,21 @@ struct Detour {
         call_original = p + 16;
         return true;
     }
-    bool Enable() { return written = Write8(target, patched8); }
+    const BYTE* Entry() const { return static_cast<const BYTE*>(own) - 16; }
+    bool Enable() {
+        if (written && ds2more::LayerThere(target, Entry())) return true;
+        own = call_original;
+        return written = target && ds2more::LayerOn(target, &call_original, Entry(), original8, patched8, &covered, &chain, [&](uint64_t v) { return Write8(target, v); });
+    }
     void Disable() {
-        if (written && Write8(target, original8)) written = false;
+        if (written && ds2more::LayerOff(target, Entry(), [&](uint64_t v) { return Write8(target, v); })) written = false, covered = false, call_original = own;
     }
 };
+inline const BYTE* CameFrom(const Detour& d, const void* back) {
+    if (d.chain < 0) return static_cast<const BYTE*>(back);
+    const void*& from = ds2more::t_from[d.chain];
+    if (!d.covered) from = back;
+    return static_cast<const BYTE*>(from);
+}
 
 }

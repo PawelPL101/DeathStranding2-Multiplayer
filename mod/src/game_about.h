@@ -2,7 +2,7 @@
 
 namespace ds2coop {
 
-constexpr int kPlayersMost = 2;
+constexpr int kPlayersMost = 4;
 constexpr int kPlayersEver = 4;
 constexpr uint16_t kMexico = 100, kAustralia = 200;
 constexpr char kTextHost[] = "Host: %s", kTextPlayers[] = "Players: %d / %d", kTextMexico[] = "Mexico", kTextAustralia[] = "Australia";
@@ -13,6 +13,11 @@ struct GameAbout {
 };
 static_assert(sizeof(GameAbout) == 4, "it goes over the line as it stands");
 
+inline BYTE PlayersNow(bool other) {
+    int n = other ? 2 : 1;
+    for (int i = 2; i <= ds2more::kSeats; ++i) n += ds2more::g_table.seat[i].state.open != 0;
+    return static_cast<BYTE>(n);
+}
 inline const char* RegionName(int region) { return region == kMexico ? kTextMexico : region == kAustralia ? kTextAustralia : nullptr; }
 inline uint16_t RegionOf(uint32_t word) {
     const uint16_t area = static_cast<uint16_t>(word);

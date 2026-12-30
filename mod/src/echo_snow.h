@@ -114,7 +114,7 @@ inline void CloseSnow() {
 }
 inline bool OpenSnow() {
     Snow& w = g_snow;
-    if (w.dead) return true;
+    if (w.dead || kSeat > 1) return true;
     BYTE* const b = g_echo.base;
     w.original[0] = reinterpret_cast<uint64_t>(b + kStampStart), w.original[1] = reinterpret_cast<uint64_t>(b + kPressStart);
     if (!Write8(b + kStampVtable + 0x28, reinterpret_cast<uint64_t>(&StampHook)) || !Write8(b + kPressVtable + 0x28, reinterpret_cast<uint64_t>(&PressHook)))

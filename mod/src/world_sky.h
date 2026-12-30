@@ -590,7 +590,7 @@ inline SkyIn SkyInNow(bool world) {
     SkyIn in = {};
     PairGlue& g = g_pair;
     const PairRole role = g.wire.pair.role;
-    in.two = g_two_pcs, in.guest = g_two_pcs && role == PairRole::Join, in.tells = g_two_pcs ? role == PairRole::Host : g_apart;
+    in.two = g_two_pcs, in.guest = g_two_pcs && (g_friend_link || role == PairRole::Join), in.tells = g_two_pcs ? role == PairRole::Host && !g_friend_link : g_apart;
     in.world = world, in.qpc = Now(), in.micro = ToMicro(in.qpc), in.mine = MyWord(world, (g_echo.s.bits0 & kLeaveBits) != 0);
     if (g_two_pcs && g.open) {
         AcquireSRWLockShared(&g.wire.lock);

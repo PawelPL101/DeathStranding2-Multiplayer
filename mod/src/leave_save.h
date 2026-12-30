@@ -152,11 +152,11 @@ inline void LeaveStep(LeaveSave& s) {
     if (g_echo.on_title) return void((s.phase = LeavePhase::Idle, s.open = s.failed = s.told = false));
     if (s.phase == LeavePhase::Gone) {
         if (waited <= 90) PairGoes();
-        else s.phase = LeavePhase::Idle, HideHisBuilds(g_builds, false), PairStays();
+        else s.phase = LeavePhase::Idle, HideHisBuilds(g_builds, false), ds2more::OthersShow(kSeat), PairStays();
         return;
     }
     if (s.phase == LeavePhase::Tidy) {
-        if (!SaveJobRuns()) HideHisBuilds(g_builds, false), s.phase = LeavePhase::Idle;
+        if (!SaveJobRuns()) HideHisBuilds(g_builds, false), ds2more::OthersShow(kSeat), s.phase = LeavePhase::Idle;
         return;
     }
     if (!s.by_itself && !TitleAsked()) return LeaveEnds(s, "taken back, he stays", false);
@@ -166,6 +166,9 @@ inline void LeaveStep(LeaveSave& s) {
         const int coming = HideHisBuilds(g_builds, true);
         ShipSaveBegins();
         SameLeaves();
+        const char* const others = ds2more::OthersClear(kSeat, waited >= kClearLimit);
+        if (others && waited < kClearLimit) return;
+        if (others) return LeaveEnds(s, others, true);
         if (SeatHolds() && waited < kClearLimit) return;
         if (SeatHolds()) return LeaveEnds(s, "NOT SAVED: my Sam was still in his truck", true);
         if (RidesStandStill() && waited < kClearLimit) return;
@@ -191,6 +194,7 @@ inline void LeaveStep(LeaveSave& s) {
     for (int i = 0; ShipSaveWaited() && SaveJobAt() == 2 && i < 3000; ++i) Sleep(1);
     ShipSaveJudge(SaveJobAt());
     if (ShipSaveBad()) InterlockedIncrement(&g_guard.leaks);
+    if (ds2more::OthersLeak(kSeat)) InterlockedIncrement(&g_guard.leaks);
     for (int i = 0; g_guard.leaks && SaveIsMade() && i < 300; ++i) Sleep(1);
     if (g_guard.leaks && !SaveIsMade()) return LeaveEnds(s, DropSave() ? "NOT SAVED: something of his could not be left out, the game threw the save away" : "something of his could not be left out, and THE SAVE HOLDS IT: it was too late to stop it", true);
     for (int i = 0; CargoLeaks() && SaveIsMade() && i < 300; ++i) Sleep(1);

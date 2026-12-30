@@ -57,10 +57,10 @@ inline void FreshLooks(BYTE* o) {
 inline void FreshHook(BYTE* o, BYTE* d) {
     bool prints = false;
     __try {
-        prints = FreshCopy(o, d);
+        const bool soon = !g_fresh.dead && FreshStill(g_fresh, o, Clock());
+        prints = FreshCopy(o, d) && (soon || kSeat == 1);
         if (prints) {
             o[0x3D1] = d[0x95] = 1, o[0x3E2] = 0;
-            const bool soon = !g_fresh.dead && FreshStill(g_fresh, o, Clock());
             InterlockedIncrement(soon ? &g_fresh.shown : &g_fresh.late);
             if (soon) FreshLooks(o);
         }

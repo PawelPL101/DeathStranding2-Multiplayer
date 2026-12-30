@@ -15,7 +15,7 @@ struct Beside {
 static_assert(offsetof(Beside, turn) == offsetof(Beside, at) + 24, "a place of the game: three doubles, nine floats");
 constexpr int kSpotTable = 60;
 constexpr int kTrail = 96;
-constexpr double kSpotApart = 1.5, kSpotNear = 100, kSpotBest = 3, kSpotKeeps = 12, kSpotJump = 4;
+constexpr double kSpotApart = 1.5, kSpotNear = 100, kSpotBest = 1.5 + 1.5 * kSeat, kSpotKeeps = 12, kSpotJump = 4;
 constexpr double kSpotShip = 65;
 constexpr uint64_t Reason(int n) { return 1ull << n; }
 constexpr uint64_t kNotFirm = Reason(1) | Reason(2) | Reason(3) | Reason(4) | Reason(5) | Reason(7) | Reason(8) | Reason(13) | Reason(19) | Reason(20) | Reason(22) | Reason(25) | Reason(28) | Reason(29) |

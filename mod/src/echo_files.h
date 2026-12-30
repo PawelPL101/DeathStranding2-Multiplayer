@@ -692,7 +692,7 @@ inline void KeepPlaces(bool quiet) {
             if (g_places_path[0]) LoadPlaces();
             return;
         }
-        if (!quiet || !g_known.changed || !g_places_path[0]) return;
+        if (kSeat > 1 || !quiet || !g_known.changed || !g_places_path[0]) return;
         const LONG64 now = Now();
         if (f.written && now - f.written < static_cast<LONG64>(kPlacesEvery * static_cast<double>(g_echo.freq))) return;
         f.written = now ? now : 1;

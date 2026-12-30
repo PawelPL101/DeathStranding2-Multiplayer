@@ -44,6 +44,7 @@ struct Seats {
     RideControls own = {0, 0, 0, 1, 0, 0};
     volatile LONG company = 0;
     BYTE* carrier = nullptr;
+    bool others = false;
     LONG64 seen_at = 0, since = 0;
     float at[3] = {}, turn[9] = {};
     int times = 0, sent_out = 0, carried = 0, given = 0;
@@ -59,7 +60,7 @@ inline HisSeat g_his_seat;
 inline Seats g_seats;
 
 inline bool GoodSeat(const SeatRow& r) {
-    bool good = r.live == 1 && !r.to && r.along >= 0 && r.leads >= 0 && r.drives >= 0;
+    bool good = r.live == 1 && r.to >= 0 && r.along >= 0 && r.leads >= 0 && r.drives >= 0;
     for (const float f : {r.says.accel, r.says.lean, r.says.steer, r.says.scale, r.says.throttle}) good = good && Finite(f) && fabsf(f) <= 10;
     for (const float f : r.at) good = good && Finite(f) && fabsf(f) < 20;
     for (const float f : r.turn) good = good && Finite(f) && fabsf(f) < 1.1f;
@@ -86,12 +87,12 @@ inline void SetSeatTable(Tables* all, const TableSet& in) {
 
 inline double SeatSeconds(LONG64 from, LONG64 to) { return static_cast<double>(to - from) / static_cast<double>(g_echo.freq); }
 inline bool SeatOn() { return g_seats.on && !g_seats.dead && !g_echo.off && g_two_pcs; }
-inline bool RidesAlong(const BYTE* v) { return v && g_seats.truck == v; }
+inline bool RidesAlong(const BYTE* v) { return v && (g_seats.truck == v || ds2more::RideAsk(&ds2more::Rides::along, kSeat, v)); }
 inline bool SeatHolds() { return g_seats.truck != nullptr; }
 inline RideControls RideControlsOfHis() { return g_his_seat.row.live && g_his_seat.row.drives == g_lead_ride.number && g_lead_ride.number ? g_his_seat.row.says : kHandsOff; }
 inline bool RideSeatFree(const BYTE* v) {
     const RideLead& l = g_lead_ride;
-    return SeatOn() && RideIsLed(v) && l.shown && Rd<int>(v, 0x490) == 1 && !SomebodyRides(v) &&
+    return SeatOn() && RideIsLed(v) && l.shown && l.number > 0 && Rd<int>(v, 0x490) == 1 && !SomebodyRides(v) && !ds2more::RideAsk(&ds2more::Rides::sits, kSeat, v) &&
            l.speed[0] * l.speed[0] + l.speed[1] * l.speed[1] + l.speed[2] * l.speed[2] < static_cast<float>(kSeatSlow * kSeatSlow);
 }
 inline bool RideSoundsThere() {
@@ -239,6 +240,7 @@ inline void SeatAlong(Seats& s, const BYTE* sam, bool stays, LONG64 now) {
     else if (!s.alone) s.alone = now;
     else if (SeatSeconds(s.alone, now) > kSeatAlone && !s.out_at && in_for > 2.5 && SeatSeconds(s.ordered, now) > 1) s.ordered = now, ++s.sent_out, Call<void>(kGetOffNow);
 }
+inline BYTE* SeatNamed(int name) { return name >> 30 == 1 ? CrewNumbered(name) : static_cast<BYTE*>(ds2more::NamedRide(name)); }
 inline void SeatStep(bool world, BYTE* sam, bool) {
     Seats& s = g_seats;
     if (!s.on) return;
@@ -248,8 +250,11 @@ inline void SeatStep(bool world, BYTE* sam, bool) {
         if (!line.world || !sam) return SeatTidy();
         const bool calm = g_two_pcs && !(g_echo.s.bits0 & kLeaveBits);
         SeatAlong(s, sam, line.open && g_leave.phase == LeavePhase::Idle, now);
-        s.mine.live = calm, s.mine.leads = g_lead_ride.shown ? g_lead_ride.number : 0, s.mine.along = s.truck && RideIsLed(s.truck) ? g_lead_ride.number : 0;
-        const BYTE* const riding = calm && !s.truck && IsRide(Rd<BYTE*>(sam, 0x80)) ? Rd<const BYTE*>(sam, 0x80) : nullptr;
+        s.mine.live = calm, s.mine.leads = g_lead_ride.shown && g_lead_ride.number > 0 ? g_lead_ride.number : 0, s.mine.along = s.truck && RideIsLed(s.truck) && g_lead_ride.number > 0 ? g_lead_ride.number : 0;
+        const BYTE* const in = calm && !s.truck && IsRide(Rd<BYTE*>(sam, 0x80)) ? Rd<const BYTE*>(sam, 0x80) : nullptr;
+        const BYTE* const riding = RidesAlong(in) ? nullptr : in;
+        s.mine.to = in && !riding ? ds2more::NameRide(kSeat, in) : 0;
+        if (in && !riding && !s.mine.to) s.mine.to = CrewNumber(in);
         s.mine.drives = 0;
         for (const RideMine& m : g_my_rides.ride)
             if (riding && m.v == riding && m.row.number && m.row.how == kRideDriven) s.mine.drives = m.row.number;
@@ -259,10 +264,11 @@ inline void SeatStep(bool world, BYTE* sam, bool) {
         ReleaseSRWLockShared(&s.lock);
         s.mine.says.flags &= 0xFFFF;
         if (s.mine.drives && Rd<float>(riding, kRideLamps + 0x58) > 0.5f) s.mine.says.flags |= kLampsLit;
-        if (!s.mine.along) memset(s.mine.at, 0, sizeof(s.mine.at)), memset(s.mine.turn, 0, sizeof(s.mine.turn));
+        if (!s.mine.along && !s.mine.to) memset(s.mine.at, 0, sizeof(s.mine.at)), memset(s.mine.turn, 0, sizeof(s.mine.turn));
         if (!calm) s.mine = {};
         const SeatRow& r = g_his_seat.row;
-        const bool sits = line.open && s.mine.drives && r.live && r.along == s.mine.drives && (r.turn[0] || r.turn[1] || r.turn[2]);
+        const BYTE* const his = r.live && s.mine.drives && r.along == s.mine.drives ? riding : r.live && r.to ? SeatNamed(r.to) : nullptr;
+        const bool sits = line.open && his && (r.turn[0] || r.turn[1] || r.turn[2]);
         if (!sits) s.carrier = nullptr;
         else {
             const double dt = s.carrier ? SeatSeconds(s.seen_at, now) : 1;
@@ -271,9 +277,9 @@ inline void SeatStep(bool world, BYTE* sam, bool) {
             for (int i = 0; i < 3; ++i) s.at[i] += (r.at[i] - s.at[i]) * k;
             for (int i = 0; i < 9; ++i) s.turn[i] += (r.turn[i] - s.turn[i]) * k;
             SquareUp(s.turn);
-            s.carrier = const_cast<BYTE*>(riding), s.seen_at = now;
+            s.carrier = const_cast<BYTE*>(his), s.others = his != riding, s.seen_at = now;
         }
-        InterlockedExchange(&s.company, sits);
+        InterlockedExchange(&s.company, sits && !s.others);
     });
     if (s.dead) SeatTidy();
 }
@@ -294,12 +300,12 @@ inline bool SeatAfter() {
     Seats& s = g_seats;
     if (!SeatOn()) return false;
     const BYTE* const sam = static_cast<const BYTE*>(g_echo.sam_entity);
-    if (const BYTE* const truck = s.truck; truck && s.mine.along && Rd<const BYTE*>(sam, 0x80) == truck) {
+    if (const BYTE* const truck = s.truck ? s.truck : s.mine.to ? Rd<const BYTE*>(sam, 0x80) : nullptr; truck && (s.mine.along || s.mine.to) && Rd<const BYTE*>(sam, 0x80) == truck) {
         double at[3];
         Relative(truck + 0xE8, sam + 0xE8, at, s.mine.turn);
         for (int i = 0; i < 3; ++i) s.mine.at[i] = static_cast<float>(at[i]);
     }
-    if (!s.carrier || Rd<BYTE*>(sam, 0x80) != s.carrier) return false;
+    if (!s.carrier || (s.others ? SeatNamed(g_his_seat.row.to) : Rd<BYTE*>(sam, 0x80)) != s.carrier) return false;
     alignas(16) BYTE truck[0x40] = {}, to[0x40];
     memcpy(truck, s.carrier + 0xE8, 0x3C), SeatIn(truck, s.at, s.turn, to);
     HeGoes(g_body.spot, to), ++s.carried;

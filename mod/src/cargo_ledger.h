@@ -161,7 +161,7 @@ inline void LookAtPiece(Ledger& l, const BYTE* p, const BYTE* places, int count)
         e.order = (order & 0x1FFFFFFF) && (order >> 32 & 0x3F);
         ++l.sum.fresh;
         const CargoAlias& a = l.alias[place];
-        e.stand_in = a.id == id || GateHolds(id);
+        e.stand_in = a.id == id || GateHolds(id) || ds2more::CargoOfAnother(kSeat, id);
         if (a.id == id) GiveName(l, place, a.name), e.owner = a.owner;
         else if (!e.stand_in) GiveName(l, place, {kCargoMine, ++l.next});
         if (!e.stand_in && (e.order || kind == kOnPlayer || (Rd<uint32_t>(p, 0xE8) >> 8 & 3))) e.owner = kCargoMine;

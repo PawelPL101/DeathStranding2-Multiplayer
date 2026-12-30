@@ -26,7 +26,7 @@ struct CargoOwner {
 inline CargoOwner g_cargo_owner;
 
 inline bool MadeUpNameHook(BYTE* text) {
-    const uint32_t back = static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base);
+    const uint32_t back = static_cast<uint32_t>(CameFrom(g_cargo_owner.name, _ReturnAddress()) - g_echo.base);
     CargoOwner& c = g_cargo_owner;
     const bool made_up = reinterpret_cast<bool (*)(BYTE*)>(c.name.call_original)(text);
     if (!made_up || GradeShows(back, Rd<int>(text - 8, 0))) return false;
@@ -60,7 +60,7 @@ inline uint8_t IsAnothersHook(void* a, const BYTE* look) {
 }
 inline void AsksWhoseHook(BYTE* look, int* account) {
     CargoOwner& c = g_cargo_owner;
-    const uint32_t back = static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base);
+    const uint32_t back = static_cast<uint32_t>(CameFrom(g_cargo_owner.whose, _ReturnAddress()) - g_echo.base);
     reinterpret_cast<void (*)(BYTE*, int*)>(c.whose.call_original)(look, account);
     const int his = c.his;
     if (!his || (back != kWhoseAsked[0] && back != kWhoseAsked[1])) return;
@@ -70,7 +70,7 @@ inline void AsksWhoseHook(BYTE* look, int* account) {
 }
 inline uint8_t OwnerPanelHook(void* panel, void* part, const int* account, const BYTE* look) {
     CargoOwner& c = g_cargo_owner;
-    const uint32_t back = static_cast<uint32_t>(static_cast<BYTE*>(_ReturnAddress()) - g_echo.base);
+    const uint32_t back = static_cast<uint32_t>(CameFrom(g_cargo_owner.panel, _ReturnAddress()) - g_echo.base);
     const int his = c.his;
     if (his && back == kPanelAsked && !*account)
         Guarded(&c.dead, "his name on my cargo", [&] {

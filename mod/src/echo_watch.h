@@ -86,7 +86,7 @@ inline void WatchTerminal(const BYTE* sam, int state) {
         w.lines = w.told = 0;
         for (int i = 0; i < size; ++i) {
             BYTE* e = Rd<BYTE*>(list, static_cast<uint32_t>(i) * 0x20 + 0x10);
-            if (!Plain(e) || e == sam || e == g_body.entity) continue;
+            if (!Plain(e) || e == sam || e == g_body.entity || ds2more::BodyOfAnother(e)) continue;
             __try {
                 WatchThing(e, at);
             } __except (EXCEPTION_EXECUTE_HANDLER) {

@@ -577,11 +577,14 @@ inline int LeadAt(void* const volatile* list, const void* what) {
         if (list[k] == what) return k;
     return -1;
 }
+inline bool BtHeld(const void* mover);
 inline void MoverStepHook(void* mover, void* message) {
+    if (BtHeld(mover)) return;
     if (LeadRuns() && mover && LeadAt(g_lead.mover, mover) >= 0) return void(InterlockedIncrement64(&g_lead.mover_out));
     reinterpret_cast<void (*)(void*, void*)>(g_lead.hook[0].call_original)(mover, message);
 }
 inline void MoverMovesHook(void* mover, void* message) {
+    if (BtHeld(mover)) return;
     if (LeadRuns() && mover && LeadAt(g_lead.mover, mover) >= 0) return;
     reinterpret_cast<void (*)(void*, void*)>(g_lead.hook[1].call_original)(mover, message);
 }

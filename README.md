@@ -12,9 +12,9 @@ A fan-made co-op mod for **Death Stranding 2: On the Beach** on PC. It is unfini
 
 This is the source code only. **There is no download to play yet.**
 
-*As of December 29, 2026, build 68*
+*As of December 29, 2026, build 69*
 
-Build 68 is the newest code. **It is not fully tested:** it was tried in two hidden games on one PC, but nobody has played it with two PCs yet, and some of its automatic tests are out of date and fail. So this page keeps apart what was seen in the real game and what is only written.
+Build 69 is the newest code. **It is not fully tested:** it was tried in two and three hidden games on one PC, but nobody has played it with two PCs yet, and some of its automatic tests are out of date and fail. So this page keeps apart what was seen in the real game and what is only written.
 
 ## Works, seen in the real game with two PCs
 
@@ -47,8 +47,9 @@ Build 68 is the newest code. **It is not fully tested:** it was tried in two hid
 
 These are fixes for bugs from the last sessions. Until somebody has played them, count them as broken.
 
-- **Enemies (MULEs and other people):** each enemy belongs to one player's game, and the other game follows it: where they stand, how they move, whom they fight, their shots and spears, and what their Odradek does. Knocked out or tied up by one player means the same for both. A kill is a kill only for the one who did it; for the other player that enemy is knocked out. It works in two hidden games on one PC. BTs and bosses are not shared yet
+- **Enemies (MULEs and other people):** each enemy belongs to one player's game, and the other game follows it: where they stand, how they move, whom they fight, their shots and spears, and what their Odradek does. Knocked out or tied up by one player means the same for both. A kill is a kill only for the one who did it; for the other player that enemy is knocked out. It works in two hidden games on one PC. Bosses are not shared yet
 - **MULE trucks:** both players see the same truck with the same crew in it, and either player can steal it. It works in two hidden games on one PC. The second player can sit in a stolen one, and its mounted gun aims and fires the same for both
+- **BTs:** the floating ones are in the same place for both players, and hits and kills count for both. It works in two hidden games on one PC, where the hits came from a test command and not from a weapon. Being caught, the tar and the voidout are still each player's own, and the third and fourth player don't share BTs yet
 - **Cargo:** what one player puts down or throws, the other sees and can take. It works in two hidden games on one PC
 - **Scan:** the other player gets a blue outline when you scan them with the Odradek. It works in the hidden games, tried in one direction only
 - **DHV Magellan's garage and private room:** the gate, the vehicle lift, the round door and the lights move for both. It works in the hidden games
@@ -65,9 +66,10 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 - **Short scenes, like the garage:** the other player and the truck stay visible
 - **Fight sounds without a fight:** the other player's groans and heavy breathing were loud up to 60 m away and sounded like a fight. Now they are soft and end at 20 m; words, shouts and other sounds are as before. Measured in two hidden games on one PC
 - **Seeing each other from far away**
-- **Coffin Board:** the other player sees it as a real one: smooth, solid, and parked in the same place. It works in two hidden games on one PC. Both players need the same build
+- **Coffin Board:** the other player sees it as a real one: smooth, solid, and parked in the same place. It works in two hidden games on one PC. It does not show up if your save is already full of boards from online porters. Both players need the same build
 - **No floating body** while the other player is in the Seam
 - "Land DHV Magellan" shows up only close to the ship
+- **3 and 4 players:** up to three friends can join one host over LAN. Everybody sees everybody, and only the host's world counts. It works in four hidden games on one PC: joining, leaving and coming back, the host leaving, two in one vehicle, and a fight with MULEs. All players need the same build
 - "Dismantled" messages no longer fill the screen
 - The intro can be skipped with Space, and the menu behind it keeps quiet
 - Likes from the other player open the game's own pop-up
@@ -109,14 +111,14 @@ And more. This list is not complete.
 ## Not done
 
 - Playing over the internet with Steam
-- 3 and 4 players
-- Story missions, BTs and boss fights together
+- 3 and 4 players over Steam
+- Story missions, catchers and boss fights together
 
 ## What it is made for
 
 - Windows
 - The Steam version of the game, version 1.10.89.0
-- Both players need the same build of the mod
+- All players need the same build of the mod
 - While you play together, the game does not save by itself. Use **Disconnect** in the pause menu: it saves, then it leaves. If the game crashes, everything since the last save is lost
 
 ## Building it yourself

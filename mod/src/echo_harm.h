@@ -299,8 +299,12 @@ inline bool IsDown(const BYTE* part) {
     const Gauge life = LifeOf(part), mind = MindOf(part);
     return (life.there && life.now <= 0) || (mind.there && mind.now <= 0);
 }
+struct BtBlow { bool on; uint64_t id; float before, given; };
+inline BtBlow BtBefore(BYTE* part);
+inline void BtAfter(const BYTE* part, const BtBlow& w);
 inline void HarmRunHook(BYTE* part, float step) {
     int given = 0;
+    const BtBlow bt = part ? BtBefore(part) : BtBlow{};
     bool down = false;
     HarmGiven what;
     if (g_harm.running && !g_harm.dead && part) __try {
@@ -312,6 +316,7 @@ inline void HarmRunHook(BYTE* part, float step) {
         } __except (FeatureFault(GetExceptionInformation(), &g_puppets.dead, "people are kept together")) {
         }
     reinterpret_cast<void (*)(BYTE*, float)>(g_harm_hook.call_original)(part, step);
+    BtAfter(part, bt);
     if (given && !down && !g_harm.dead) __try {
             if (IsDown(part)) InterlockedIncrement(&g_harm.downed);
         } __except (FeatureFault(GetExceptionInformation(), &g_harm.dead, "his hits do harm")) {

@@ -83,6 +83,8 @@ struct RideStand {
     LONG64 off;
     RideWear wear;
     LONG64 astray, right;
+    LONG64 other;
+    int other_serial;
 };
 struct RidesHis {
     RideRow row[kRideRows] = {};
@@ -289,7 +291,7 @@ inline RideMine* RowOfRide(RidesMine& a, BYTE* v, int type, uint32_t area) {
     if (mine) return mine;
     a.pushed_out += room->row.number != 0;
     ForgetMine(*room);
-    room->row.number = ++a.numbers, room->row.serial = 1, room->row.type = type, room->row.area = area;
+    room->row.number = a.numbers = ds2more::NumberRide(kSeat, v, a.numbers), room->row.serial = 1, room->row.type = type, room->row.area = area;
     room->v = v, SetWeak(&room->weak, v);
     return room;
 }
@@ -351,7 +353,7 @@ inline void RidesTell(RidesMine& a, const RidesIn& in) {
     const auto part = [&](double seconds) { return static_cast<LONG64>(seconds * static_cast<double>(g_echo.freq)); };
     BYTE* const v = in.tells ? in.my_ride : nullptr;
     const int type = v ? Rd<int>(v, 0x490) : 0, kind = v ? Rd<int>(v, 0x498) : 0;
-    const bool his = v && kind == kRideKind && in.his_ride;
+    const bool his = v && kind == kRideKind && (in.his_ride || ds2more::RideOfAnother(kSeat, v));
     const bool goes = RideWeKnow(type) && ((kind >= 0 && kind <= 2) || his);
     if (v && v != a.last && RideWeKnow(type) && !goes) ++a.special;
     if (in.tells) a.last = v;
@@ -359,7 +361,7 @@ inline void RidesTell(RidesMine& a, const RidesIn& in) {
         RideMine* const mine = RowOfRide(a, v, type, in.area);
         if (in.my_piece >= 0) mine->row.piece = in.my_piece;
         if (mine->row.how != kRideDriven || !mine->row.whole) ReadRide(v, &mine->row);
-        mine->row.how = kRideDriven, mine->used = in.now, mine->left = 0, mine->row.of = his ? in.his_ride : 0;
+        mine->row.how = kRideDriven, mine->used = in.now, mine->left = 0, mine->row.of = !his ? 0 : in.his_ride ? in.his_ride : ds2more::NameRide(kSeat, v);
         RideTellsDirt(mine, v, in.now);
     }
     if (in.tells && (!a.scanned || in.now - a.scanned >= part(0.5))) a.scanned = in.now, RidesNear(a, in);
@@ -370,7 +372,11 @@ inline void RidesTell(RidesMine& a, const RidesIn& in) {
             continue;
         }
         if (m.wear.stage) RideWears(m.v, m.wear);
-        if (!in.tells || m.v == v || m.lent) continue;
+        if (!in.tells || m.v == v || m.lent || ds2more::RideAsk(&ds2more::Rides::lent, kSeat, m.v)) continue;
+        if (m.row.of >> ds2more::kRideOwner) {
+            ForgetMine(m);
+            continue;
+        }
         double at[3];
         memcpy(at, m.v + 0xE8, 24);
         if (BoardPulled(m.v) || (Rd<uint32_t>(m.v, 0x4E8) & 0x20) || (Rd<uint32_t>(m.v, 0x4F4) & 0x400) || !(Rd<float>(m.v, 0x910) >= 1) || Rd<uint16_t>(m.v, 0x510) == 0xFFFF) {
@@ -500,6 +506,16 @@ inline void RideComes(RidesHis& h, RideStand& s, const RideRow& r, const RidesIn
     }
     if (!h.made++) h.before = c.own;
 }
+inline bool RideGoesWithAnother(RideStand& s, const RideRow& r, const RidesIn& in) {
+    constexpr double kOwnerTells = 6;
+    if (!RideAlive(s.v, s.weak)) return false;
+    if (ds2more::RideAsk(&ds2more::Rides::led, kSeat, s.v)) s.other = in.now, s.other_serial = r.serial;
+    if (!s.other) return false;
+    if (s.other != in.now && (r.number != s.number || r.serial != s.other_serial || r.how == kRideDriven || static_cast<double>(in.now - s.other) > kOwnerTells * static_cast<double>(g_echo.freq))) return s.other = 0, s.led = true, false;
+    s.astray = s.driven = 0;
+    KeepRideShut(s.v, ds2more::RideAsk(&ds2more::Rides::free, kSeat, s.v) || RidesAlong(s.v));
+    return true;
+}
 inline void RidesPlay(RidesHis& h, const RidesIn& in) {
     const auto since = [&](LONG64 t) { return static_cast<double>(in.now - t) / static_cast<double>(g_echo.freq); };
     h.plays = in.plays;
@@ -513,7 +529,7 @@ inline void RidesPlay(RidesHis& h, const RidesIn& in) {
             if (s.state != kRideGoes) ++h.lost, s.next = in.now + 10 * g_echo.freq;
             SetWeak(&s.weak, nullptr), s.v = nullptr, s.state = kNoRide, s.open = s.borrowed = false;
         }
-        if (s.state == kRideStands && RideIsBorrowed(h, s, r, in)) continue;
+        if (s.state == kRideStands && (RideIsBorrowed(h, s, r, in) || RideGoesWithAnother(s, r, in))) continue;
         s.open = false;
         if (r.number != s.number || r.serial != s.serial) {
             if (s.state == kNoRide) s.number = r.number, s.serial = r.serial, s.tries = 0, s.next = 0, s.waited = s.blocked = false, s.put_back = 0;
@@ -641,7 +657,7 @@ inline bool RideBoardHook(BYTE* v, void* rider, uint8_t on, void* driver, uint8_
     if (on && IsHisRide(v)) {
         bool open = false;
         for (const RideStand& s : g_his_rides.stand) open = open || (s.v == v && s.open);
-        open = open || (RideIsLed(v) && RideSeatFree(v));
+        open = open || (RideIsLed(v) && RideSeatFree(v)) || ds2more::RideAsk(&ds2more::Rides::free, kSeat, v);
         if (!open || g_rides.dead) return InterlockedIncrement(&g_rides.no_board), false;
     }
     if (on && v) TakeWheel(v, false);

@@ -86,7 +86,7 @@ inline bool SpotHolds(const StandingSpot& s, const double* at) {
     }
     return true;
 }
-inline bool MadeForHim(const Builds& b, int number) {
+inline bool MadeHere(const Builds& b, int number) {
     for (const Build& e : b.his)
         if (e.number_here == number) return true;
     for (const BuildGone& g : b.gone)
@@ -95,6 +95,7 @@ inline bool MadeForHim(const Builds& b, int number) {
         if (g_standing.left[i] == number) return true;
     return false;
 }
+inline bool MadeForHim(const Builds& b, int number) { return MadeHere(b, number) || ds2more::BuiltForAnother(kSeat, number); }
 
 inline bool StandingAlso(const BYTE* o) {
     return g_standing.tells && g_standing.open && o[0x30] == 2 && !o[0x3CC] && Rd<uint32_t>(o, 0x70) >= kFirstNumber && BuildKind(o[0x28]);
@@ -116,6 +117,7 @@ inline int StandingChoose(Builds& b, BYTE* m, int n) {
         double far_off = same_area ? sqrt(Apart2(at, s.at)) : 0;
         if (!(far_off < 1e6)) far_off = 1e6;
         if (!own) {
+            if (ds2more::BuiltForAnother(kSeat, number)) continue;
             if (!s.known) {
                 if (told < 0) continue;
             } else if (!same_area || far_off > (told < 0 ? kReach : kReachBack) || (told < 0 && MadeForHim(b, number))) {

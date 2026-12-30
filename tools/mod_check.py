@@ -174,7 +174,7 @@ def build_lines(mod=MOD):
 
 def build(lines, mod=MOD):
     env = compiler()
-    for folder in ('release', 'test-unknown', 'test-echo', 'obj', 'fake', 'release-coop', 'release-test'):
+    for folder in ('release', 'test-unknown', 'test-echo', 'obj', 'obj/echo', 'obj/coop', 'fake', 'release-coop', 'release-test'):
         os.makedirs(os.path.join(mod, 'build', folder), exist_ok=True)
     for _, made in lines:
         if os.path.exists(os.path.join(mod, made)):
