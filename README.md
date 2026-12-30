@@ -71,6 +71,8 @@ These are fixes for bugs from the last sessions. Until somebody has played them,
 - "Dismantled" messages no longer fill the screen
 - The intro can be skipped with Space, and the menu behind it keeps quiet
 - Likes from the other player open the game's own pop-up
+- **Likes on a building:** both players see the same number on its window, and a like from either of them counts for both, on each other's buildings and on those of other porters. It works in the hidden games. The game's own number is not changed, so the likes of the other player are gone from the window after a restart
+- **Porter Grade of other porters:** the star and the numbers on their buildings are the same for both, when the host's game knows that porter
 
 ## Known bugs
 

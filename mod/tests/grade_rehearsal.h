@@ -60,7 +60,7 @@ static void GradeRehearsal(BYTE* img) {
         g.profile.Disable(), g.copy.Disable(), g.bridge.Disable();
         bool off = page.Allocate(img, 0x1000);
         PrepareGrades(page), off = off && g.on;
-        for (uint32_t at : {kProfileOf + 12, kProfileCopy + 9, kBridgeFind + 11, 0xC60496u, 0xC604A0u, 0xC604D0u, 0x1659D85u, 0x165CC24u, 0x15E1A3Fu, 0x15E19FBu, 0x165CE78u, 0x1472DD2u, 0x165AF6Du, 0x1659257u, 0x1659F10u, 0x165AE68u, 0x1659F3Cu, 0x165AE83u, 0xC604EEu, 0xC60512u, 0x15E1A64u, 0x15E1B00u, 0x165CEA6u, 0xC53A67u, 0x17E8303u, 0x17E8308u, 0x17E8314u, 0x17E8337u, 0x17E833Fu, 0x17E8353u, 0x17E8359u, 0x17E8431u, 0x17E8438u, 0x17E8473u, 0x17E84B0u, 0x17E6E14u, 0x1481610u, 0x14816B2u, 0x14816CDu}) {
+        for (uint32_t at : {kProfileOf + 12, kProfileCopy + 9, kBridgeFind + 11, 0xC60496u, 0xC604A0u, 0xC604D0u, 0xC3EE0Du, 0xC3EE22u, 0xC3EE40u, 0xC3EECBu, 0xC60134u, 0xC60229u, 0x1659D85u, 0x165CC24u, 0x15E1A3Fu, 0x15E19FBu, 0x165CE78u, 0x1472DD2u, 0x165AF6Du, 0x1659257u, 0x1659F10u, 0x165AE68u, 0x1659F3Cu, 0x165AE83u, 0xC604EEu, 0xC60512u, 0x15E1A64u, 0x15E1B00u, 0x165CEA6u, 0xC53A67u, 0x17E8303u, 0x17E8308u, 0x17E8314u, 0x17E8337u, 0x17E833Fu, 0x17E8353u, 0x17E8359u, 0x17E8431u, 0x17E8438u, 0x17E8473u, 0x17E84B0u, 0x17E6E14u, 0x1481610u, 0x14816B2u, 0x14816CDu}) {
             BYTE turned = static_cast<BYTE>(img[at] ^ 1);
             PutBack(img + at, &turned, 1);
             page.used = 0, PrepareGrades(page), off = off && !g.on && !page.used;
@@ -384,6 +384,73 @@ static void GradeRehearsal(BYTE* img) {
     LogGrades(), g_log_now = log_was;
     Check(strlen(said) > 100 && longest < 850 && strstr(said, "the sign drawn") && !strstr(said, "OFF") && !strstr(said, "Host_Two") && !strstr(said, "7656") && !strstr(said, "steam_"), "grade: the log says how often, and never a name or an account");
     printf("  %s\n", said);
+
+    {
+        static BYTE rows[16 * 0x50], known[2][0x100];
+        static Owners w2;
+        const int64_t first[kGradeNumbers] = {956, 312, 312, 32, 5, 6, 1346}, second[kGradeNumbers] = {1, 2, 3, 4, 5, 6, 7};
+        const int marks[kGradeMarks] = {9, 8, 7, 6}, cap = 16, used = 1;
+        const auto row = [&](int at, int account_of, BYTE state, const BYTE* profile) { BYTE* const e = rows + at * 0x50; memset(e, 0, 0x50), e[0] = state, Put(e, 0x30, U(profile)), memcpy(e + 0x40, &account_of, 4), memcpy(e + 0x48, &used, 4); };
+        for (int i = 0; i < 2; ++i) memcpy(known[i] + 0x20, i ? second : first, sizeof(first)), memcpy(known[i] + 0x6C, marks, 12), memcpy(known[i] + 0x80, &marks[3], 4);
+        const auto called = [&](int i, const char* name) { Put(w->accounts + i * 0x68, 0x28, U(GhText(name, static_cast<int>(strlen(name))))); };
+        Put(w->profiles, kProfileTable, U(rows)), memcpy(w->profiles + kProfileTable + 0xC, &cap, 4);
+        const int first_one = account(5, "steam_1", nullptr, 1), second_one = account(6, "steam_2", nullptr, 1), dark = account(7, "steam_3", nullptr, 1), mods = account(8, "n_Copy", nullptr, 7);
+        called(5, "Somebody"), called(6, "Else"), called(7, "Dark"), called(8, "Copy");
+        row(3, first_one, 0, known[0]), row(9, second_one, 1, known[1]), row(11, dark, 5, known[1]), row(12, mods, 0, known[1]);
+        w2.ours[0] = mods;
+        const int builders[] = {first_one, first_one, 0, second_one, dark, mods, first_one};
+        for (int i = 0; i < 7; ++i) w2.done[i * 3].builder = builders[i];
+        w->copies = 0, TellStrangers(far_side, w2);
+        int told_rows = 0;
+        for (const StrangerRow& told_one : far_side.my_strangers) told_rows += told_one.grade.state == 2;
+        const StrangerRow &a = far_side.my_strangers[0], &b = far_side.my_strangers[1];
+        Check(told_rows == 2 && !strcmp(a.name, "Somebody") && !memcmp(a.grade.number, first, sizeof(first)) && !memcmp(a.grade.mark, marks, sizeof(marks)) && !strcmp(b.name, "Else") && b.grade.number[6] == 7 && far_side.not_known == 1 && quiet() && !w->copies,
+              "strangers: who else has built here is told once each with the grade my game knows; one it does not know is left out, and the service is not asked");
+        static Tables tell, play;
+        static Courier there, home;
+        for (Tables* t : {&tell, &play}) {
+            for (int k = 0; k < 17; ++k) t->table[k] = out_t.table[k];
+            t->tables = 17;
+        }
+        SetStrangerTableAt(&tell, far_side.my_strangers, &far_side), SetStrangerTableAt(&play, g.his_strangers, &g);
+        bool open = play.tables == kStrangerTable + 1 && OpenTables(&tell) && OpenTables(&play) && OpenCourier(&there) && OpenCourier(&home);
+        const auto over = [&] {
+            for (int i = 0; i < 40; ++i) {
+                now += g_echo.freq / 60, SendTables(&tell, &there);
+                static BYTE packet[4096];
+                const int n = PutParcels(&there, now, g_echo.freq / 10, packet, sizeof(packet));
+                if (i % 3) open = GetParcels(&home, packet, n, false, true) >= 0 && open;
+                while (const Parcel* p = NextParcel(&home)) open = TakeParcel(&play, p->data, p->bytes, 0) && open, Opened(&home);
+                GetParcels(&there, packet, PutParcels(&home, now, g_echo.freq / 10, packet, sizeof(packet)), true, false);
+            }
+        };
+        over();
+        const auto look = [&] { for (int i = 0; i < kStrangers; ++i) GradeStep(g, g_owners, in); };
+        in.his_name = "Host_Two", look();
+        GradeShown s;
+        const bool here = GradeOf(g, third, &s) && s.number[6] == 1346 && s.mark[3] == 6 && !*s.steam && g.strangers == 1;
+        star(third);
+        Check(open && here && star_is(first[4], first[0], first[1], first[2], first[3]) && quiet(), "strangers: it crosses the line and belongs to the buildings with that name here: the same star as on his PC");
+        const bool own_one = GradeOf(g, his, &s) && s.number[6] == 234;
+        Check(own_one && !GradeOf(g, real, &s), "strangers: the other player keeps his own, and an account of my own game is left alone");
+        const int64_t higher = 5000;
+        memcpy(known[0] + 0x50, &higher, 8), TellStrangers(far_side, w2), over(), look();
+        const bool follows = GradeOf(g, third, &s) && s.number[6] == 5000;
+        for (OwnerDone& x : w2.done) x.builder = 0;
+        TellStrangers(far_side, w2), over(), look();
+        Check(follows && !GradeOf(g, third, &s) && !g.strangers, "strangers: a new number follows, and when nothing of his stands there any more it is gone");
+        StrangerRow odd_name = {};
+        odd_name.grade.state = 2, strcpy_s(odd_name.name, "<Mark>");
+        far_side.my_strangers[4] = odd_name, over();
+        const bool name_refused = g.his_strangers[4].grade.state != 2;
+        const LONG turned_down = g.refused;
+        Check(name_refused && turned_down > 0, "strangers: a name that makes no sense is refused");
+        g.refused = 0;
+        for (int i = 0; i < 200; ++i) w2.done[i].builder = static_cast<int>(0x80000000u | 9u << 14 | static_cast<uint32_t>(i + 20));
+        TellStrangers(far_side, w2);
+        Check(far_side.no_stranger_room == 200 - kStrangers && far_side.not_known == kStrangers, "strangers: more than there is room for are counted");
+        memset(w->profiles + kProfileTable, 0, 0x10), memset(g.his_strangers, 0, sizeof(g.his_strangers)), look();
+    }
 
     in.his_name = nullptr, GradeStep(g, g_owners, in), star(his);
     const bool left = !g.shown.handle && star_is(-1, -1, -1, -1, -1) && quiet() && !w->asked && made_up(kTagAsks, his);

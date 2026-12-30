@@ -103,6 +103,7 @@ static void OwAccountsOut(void*, BYTE*) {
     }
 }
 static int g_ow_wrote[64], g_ow_wrote_n;
+static void* g_ow_how = nullptr;
 static void OwLikesOut(BYTE* list, BYTE*) {
     g_ow_wrote_n = 0;
     for (int i = 0; i < Rd<int>(list, 0) && i < 64; ++i) g_ow_wrote[g_ow_wrote_n++] = Rd<int>(Rd<BYTE* const*>(list, 8)[i], 4);
@@ -118,9 +119,9 @@ static void OwnersRehearsal(BYTE* img) {
     Check(g_owners.on, "owners: the game's code is as it was read");
     {
         static NearPage page;
-        Detour keep[3] = {g_owners.usage, g_owners.accounts, g_owners.likes}, grades[3] = {g_grades.profile, g_grades.copy, g_grades.bridge};
+        Detour keep[3] = {g_owners.usage, g_owners.accounts, g_owners.likes}, grades[3] = {g_grades.profile, g_grades.copy, g_grades.bridge}, window = g_likes_shown.copy;
         g_grades.profile.Disable(), g_grades.copy.Disable(), g_grades.bridge.Disable();
-        g_owners.usage.Disable(), g_owners.accounts.Disable(), g_owners.likes.Disable(), g_cargo_owner.name.Disable();
+        g_likes_shown.copy.Disable(), g_owners.usage.Disable(), g_owners.accounts.Disable(), g_owners.likes.Disable(), g_cargo_owner.name.Disable();
         bool off = page.Allocate(img, 0x1000);
         PrepareOwners(page), off = off && g_owners.on && g_grades.on;
         for (uint32_t at : {0xB59318u, 0x12DF848u, 0x12DF872u, 0xC52918u, 0xC529E1u, 0x1E1B6F8u, 0x1E1B9A4u, 0xC50F88u, 0xC50B1Cu, 0xC5419Fu, 0xC53AA8u, 0xC53BF8u, 0x127B4DCu, 0x127D694u, 0x127D73Du, 0x1E174F0u, 0xC522E8u, 0x1E16BEAu,
@@ -130,6 +131,17 @@ static void OwnersRehearsal(BYTE* img) {
             page.used = 0, PrepareOwners(page), off = off && !g_owners.on && !g_grades.on && !page.used;
             img[at] ^= 1, VirtualProtect(img + at, 1, old, &old);
         }
+        const bool shown_on = g_likes_shown.on;
+        bool windows = true;
+        for (uint32_t at : {0x1E134C4u, 0x1E134D7u, 0x1E134DEu, 0x1E13506u, 0x1E1354Cu, 0x1E13573u, 0x1E1357Bu, 0x1E13582u, 0x1E13589u, kLikeShows[0] - 5, kLikeShows[7] - 4, kLikeShows[17] - 1}) {
+            DWORD old;
+            VirtualProtect(img + at, 1, PAGE_EXECUTE_READWRITE, &old), img[at] ^= 1;
+            page.used = 0, PrepareOwners(page), windows = windows && g_owners.on && g_grades.on && !g_likes_shown.on;
+            img[at] ^= 1, VirtualProtect(img + at, 1, old, &old);
+        }
+        page.used = 0, PrepareOwners(page);
+        Check(shown_on && windows && g_likes_shown.on, "likes: one byte that differs, and only the shared number in the windows stays off");
+        g_likes_shown.copy = window;
         g_owners.usage = keep[0], g_owners.accounts = keep[1], g_owners.likes = keep[2], g_owners.on = true;
         g_grades.profile = grades[0], g_grades.copy = grades[1], g_grades.bridge = grades[2], g_grades.on = true, OpenOwners(), OpenCargoOwner();
         Check(off && g_owners.on, "owners: one byte that differs, and only this part stays off");
@@ -410,7 +422,91 @@ static void OwnersRehearsal(BYTE* img) {
     int over_the_line = 0;
     for (int i = 0; i < kBuilds; ++i)
         if (ho.his[kBuilds + i].state == 2 && ho.his[kBuilds + i].number == Rd<uint32_t>(third, 0x70)) over_the_line += 1 + ho.his[kBuilds + i].hand + ho.his[kBuilds + i].use;
-    Check(over_the_line == 1 && liked && count_of(guest, t) == 6 && host.shows == shows && !guest.sent && guest.used == 1 && !host.sent && count_of(host, third) == 0, "owners: a like for a third player's building stays on this PC: nobody is told, and nothing leaves");
+    Check(over_the_line == 7 && liked && count_of(guest, t) == 6 && host.shows == shows && !guest.sent && guest.used == 1 && !host.sent && count_of(host, third) == 0, "owners: a like for a third player's building is told to the other PC and to nobody else: no line, no pop-up, and the real number there stays as it was");
+    {
+        const auto more = [&](OwWorld& world, const Owners* line, const BYTE* o) { return ds2likes::Told(world.holder, line, Rd<int>(o, 0x244)); };
+        const auto shown = [&](OwWorld& world, const Owners* line, const BYTE* o) { return count_of(world, o) + more(world, line, o); };
+        Check(shown(host, &ho, third) == 6 && shown(host, &ho, h) == count_of(guest, at_x(guest, 1000, 2)) && more(host, &ho, h) == 11, "likes: the windows of both show one number, on what he has built and on what a third player has built");
+        const int sent = host.sent, theirs_sent = guest.sent;
+        press(host, third, 2, false), run(200);
+        Check(host.sent == sent + 1 && guest.sent == theirs_sent, "likes: his own like for a real online building goes out once, by the game itself as ever; the likes of the other player never do");
+        host.sent = sent;
+        Check(shown(host, &ho, third) == 8 && count_of(guest, t) == 8 && more(host, &ho, third) == 6, "likes: when both like it, each like counts once on both sides");
+        BYTE* const hers = build(guest, 1050);
+        run(500);
+        BYTE* const copy = at_x(host, 1050, 2);
+        at_home(host);
+        BYTE* his_text = OwText("n_Guest One", 11);
+        int his_handle = 0;
+        OwMake(nullptr, &his_handle, &his_text, nullptr), ho.ours[kOurs - 1] = his_handle, OwEntry(copy, his_handle), OwDrop(&his_handle);
+        for (int i = 0; i < kBuilds; ++i) ho.copy[i].named = ho.copy[i].named || (hb.his[i].state == 2 && hb.his[i].number_here == Rd<int>(copy, 0x70));
+        run(100);
+        const int entry = Rd<int>(hers, 0x244);
+        press(host, copy, 3, false), run(200);
+        static BYTE seen[0xC0];
+        void* const copy_was = g_likes_shown.copy.call_original;
+        g_likes_shown.copy.call_original = reinterpret_cast<void*>(static_cast<uint8_t (*)(void*, int, BYTE*)>([](void* how, int number, BYTE* to) -> uint8_t {
+            int at = 0;
+            const BYTE* const e = LikeEntry(g_ow->list, number, &at);
+            g_ow_how = how;
+            return e ? memcpy(to, e, 0xC0), static_cast<uint8_t>(1) : static_cast<uint8_t>(0);
+        }));
+        at_home(guest);
+        const auto ask = [&](void* how) { memset(seen, 0, sizeof(seen)); return reinterpret_cast<uint8_t (*)(void*, int, BYTE*)>(img + kLikeCopy)(how, entry, seen) ? Rd<int>(seen, 8) + Rd<int>(seen, 0xC) + Rd<int>(seen, 0x10) : -1; };
+        const int other = ask(nullptr);
+        const bool passed = g_ow_how == nullptr;
+        const int window = ask(reinterpret_cast<void*>(kLikeShown));
+        Check(copy && count_of(host, copy) == 3 && count_of(guest, hers) == 0 && other == 0 && passed && window == 3, "likes: the game's own code goes on getting the real number, only a window gets the shared one");
+        BYTE* const code = static_cast<BYTE*>(VirtualAlloc(nullptr, 0x100, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        bool every = true;
+        for (const uint32_t back_at : kLikeShows) {
+            BYTE enter[18] = {0x48, 0x83, 0xEC, 0x28, 0xFF, 0x25, 0, 0, 0, 0}, was[5];
+            static const BYTE leave[5] = {0x48, 0x83, 0xC4, 0x28, 0xC3};
+            Put(enter, 10, reinterpret_cast<uint64_t>(img + back_at - 5)), memcpy(code, enter, sizeof(enter));
+            memcpy(was, img + back_at, 5), PutBack(img + back_at, leave, 5);
+            memset(seen, 0, sizeof(seen));
+            every = reinterpret_cast<uint8_t (*)(void*, int, BYTE*)>(code)(nullptr, entry, seen) && Rd<int>(seen, 8) == 3 && g_ow_how == reinterpret_cast<void*>(kLikeShown) && every;
+            PutBack(img + back_at, was, 5);
+        }
+        VirtualFree(code, 0, MEM_RELEASE);
+        Check(every, "likes: each of the eighteen places where a window asks gets the shared number");
+        const int most = kMostLikes;
+        BYTE* const real = entry_of(guest, hers);
+        memcpy(real + 8, &most, 4);
+        const bool full = ask(reinterpret_cast<void*>(kLikeShown)) == kMostLikes;
+        memset(real + 8, 0, 4);
+        Owners* const third_line = &ho;
+        ds2likes::Tell(guest.holder, third_line, entry, 4);
+        const bool three = ds2likes::Told(guest.holder, nullptr, entry) == 7 && ask(reinterpret_cast<void*>(kLikeShown)) == 3 && ds2likes::Told(host.holder, nullptr, entry) == 0;
+        run(100);
+        const bool passes_on = count_of(host, copy) == 7;
+        ds2likes::Tell(guest.holder, third_line, entry, 0), run(100);
+        Check(full && three && passes_on && count_of(host, copy) == 3, "likes: with a third player his likes are told on to the second, and are gone when he is taken away; no number runs over");
+        const bool title_was = g_echo.on_title;
+        int kept_ours[kOurs];
+        for (int i = 0; i < kOurs; ++i) kept_ours[i] = go.ours[i];
+        g_echo.on_title = true, OwnerStep(false), g_echo.on_title = title_was;
+        const bool forgotten = !ds2likes::Told(guest.holder, nullptr, entry);
+        for (int i = 0; i < kOurs; ++i) go.ours[i] = kept_ours[i];
+        run(100);
+        Check(forgotten && count_of(host, copy) == 0 && !more(guest, &go, hers), "likes: after the title screen the shared likes are gone, on both sides alike");
+        press(host, copy, 2, false), run(200);
+        const bool counts = count_of(host, copy) == 2 && more(guest, &go, hers) == 2;
+        BYTE* const extra = online(host, 1150, "steam_777", "Porter D");
+        run(500);
+        press(guest, at_x(guest, 1150, 2), 5, false), run(200);
+        const int number = Rd<int>(extra, 0x244), had = ds2likes::Told(host.holder, &ho, number);
+        at_home(host), OwRemove(Rd<int>(extra, 0x70)), run(200);
+        Check(counts && had == 5 && !ds2likes::Told(host.holder, &ho, number), "likes: new ones count again, and a building that is taken down leaves nothing behind");
+        g_likes_shown.copy.call_original = copy_was;
+        for (int i = 0; i < ds2likes::kShared; ++i) ds2likes::Tell(guest.holder, &seen, i + 1, 1);
+        const LONG no_room = ds2likes::g_shared.full;
+        ds2likes::Tell(guest.holder, &seen, 99999, 1);
+        const bool stops = ds2likes::g_shared.full == no_room + 1 && ds2likes::g_shared.rows == ds2likes::kShared;
+        ds2likes::Forget(&seen);
+        Check(stops && more(guest, &go, hers) == 2, "likes: a full list is counted, and forgetting one line leaves the others");
+        at_home(guest), OwRemove(Rd<int>(hers, 0x70)), run(400);
+    }
 
     at_home(guest);
     const auto save = [&](OwWorld& g) {
@@ -534,5 +630,7 @@ static void OwnersRehearsal(BYTE* img) {
     for (BuildOwner& b : go.his) b = {};
     for (OwnerCopy& b : go.copy) b = {};
     for (volatile int& b : go.ours) b = 0;
+    ds2likes::Forget(&g_owners), ds2likes::Forget(&ho);
+    for (OwnerDone& b : go.done) b = {};
     g_popup = popup_was, gb.manager = nullptr, g_two_pcs = two_was, g_standing = standing_was, g_names.his[0] = name_was, g_bd_table[0x118 / 8] = record_was;
 }

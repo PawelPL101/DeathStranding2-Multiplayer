@@ -15,7 +15,8 @@ static void ListNumbersRehearsal() {
     const struct { int number; const void *mine, *his; const char* what; } known[] = {
         {kGroundTable, g_ground.mine, g_ground.his.row, "cargo"}, {kHandTable, g_ground.hand, g_ground.his.hand, "cargo in hands"}, {kFoundTable, g_finds.mine, g_finds.his, "things found"},
         {kRideTable, g_my_rides.ride, g_his_rides.row, "vehicles"}, {kBlowTable, g_my_blows.row, g_his_blows.row, "hits on vehicles"}, {kSeatTable, &g_seats.mine, &g_his_seat.row, "the second seat"},
-        {43, g_kicks.mine, g_kicks.his, "kick"}, {kGradeTable, g_grades.mine, g_grades.his, "porter grade"}, {60, g_spots.mine, g_spots.his, "place beside the host"}, {kDoorTable, g_doors.mine, g_doors.his, "lift and doors"}};
+        {43, g_kicks.mine, g_kicks.his, "kick"}, {kGradeTable, g_grades.mine, g_grades.his, "porter grade"}, {60, g_spots.mine, g_spots.his, "place beside the host"}, {kDoorTable, g_doors.mine, g_doors.his, "lift and doors"},
+        {kStrangerTable, g_grades.my_strangers, g_grades.his_strangers, "porter grade of others who built here"}};
     for (const auto& k : known) {
         const bool right = mine.table[k.number].first == static_cast<const void*>(k.mine) && his.table[k.number].first == static_cast<const void*>(k.his);
         char what[160];
