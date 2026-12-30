@@ -154,6 +154,21 @@ inline bool HiddenCommand(const char* line, char* json, int room) {
         }
         return t.Put("]}"), true;
     }
+    if (!strncmp(line, "make ", 5)) {
+        RideRow r = {};
+        float turn = 0;
+        const int said = sscanf_s(line + 5, "%d %lf %lf %lf %f %d", &r.type, &r.place[0], &r.place[1], &r.place[2], &turn, &r.parts);
+        const BYTE *const sam = LocalPlayerEntity(), *const set = Global(kRideSettings);
+        if (said < 4 || r.type < 1 || !sam || !set) return t.Put("{\"ok\":false,\"error\":\"make <type> <x> <y> <z> [turn] [parts]\"}"), true;
+        r.turn[0] = r.turn[4] = cosf(turn), r.turn[1] = sinf(turn), r.turn[3] = -sinf(turn), r.turn[8] = 1;
+        r.life = 500, r.whole = 1, r.battery = 1000, r.area = 0xFFFF;
+        const BYTE* const co = Global(kAreaCoordinator);
+        if (co && Rd<BYTE>(co, 0xA8) && !Rd<int>(co, 0x30)) r.area = Rd<uint16_t>(co, 0x50);
+        BYTE* const v = MakeRide(r);
+        if (v) PutAt<int>(v, 0x498, 1);
+        if (v && r.type == kBoardRide) Call<void>(kBoardCargo, Global(kCargoManager), v);
+        return t.Put("{\"ok\":%s,\"v\":\"%p\",\"kinds\":%d,\"area\":%u}", v ? "true" : "false", v, Rd<int>(set, 0x20), r.area), true;
+    }
     if (!strncmp(line, "builds", 6)) {
         t.Put("{\"ok\":true,\"his\":[");
         bool any = false;

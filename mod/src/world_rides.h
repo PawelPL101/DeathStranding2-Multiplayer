@@ -10,13 +10,19 @@ constexpr uint32_t kRideMake = 0x1F25CB0;
 constexpr uint32_t kRideRecord = 0x1F68B80;
 constexpr uint32_t kRideSaved = 0x1F68540;
 constexpr uint32_t kRideBoard = 0x1F6BDE0;
+constexpr uint32_t kBoardCargo = 0x11C6E90;
 constexpr uint32_t kRideMove = 0x1F6C540;
 constexpr uint32_t kRideQuat = 0xD1980;
-constexpr int kRidesFull = 100, kTrucksMost = 62, kBikesMost = 14;
+constexpr int kRidesFull = 100, kTrucksMost = 62, kBikesMost = 14, kBoardsMost = 14;
 constexpr int kRideTries = 3, kRidePutBacks = 3;
 constexpr double kRideLeadNear = 120;
-constexpr double kRideAstray = 0.5;
+constexpr double kRideAstray = 0.5, kRideSameSpot = 0.3, kBoardSameSpot = 0.05;
+constexpr double kBoardRests = 2;
 constexpr double kRideTellNear = 250, kRideTellFar = 400;
+constexpr int kTruckRide = 1, kBikeRide = 2, kBoardRide = 3;
+inline double SameSpot(int type) { return type == kBoardRide ? kBoardSameSpot : kRideSameSpot; }
+inline bool RideWeKnow(int type) { return type >= kTruckRide && type <= kBoardRide; }
+inline bool BoardPulled(const BYTE* v) { return Rd<int>(v, 0x490) == kBoardRide && Rd<const BYTE*>(v, 0x80); }
 enum RideHow { kRideAway, kRideParked, kRideDriven };
 
 struct RideRow {
@@ -92,8 +98,8 @@ struct Rides {
     bool on = false;
     volatile LONG dead = 0, tidy_dead = 0;
     bool tidied = false;
-    Detour saved, board;
-    volatile LONG no_save = 0, no_board = 0;
+    Detour saved, board, cargo;
+    volatile LONG no_save = 0, no_board = 0, no_cargo = 0;
 };
 struct RidesIn;
 inline bool RideCopyShown(const RideRow& r, const RidesIn& in);
@@ -137,7 +143,7 @@ template <class T> inline void PutAt(BYTE* p, size_t at, T v) { memcpy(p + at, &
 inline void SetBits(BYTE* p, size_t at, uint32_t set, uint32_t clear = 0) { PutAt<uint32_t>(p, at, (Rd<uint32_t>(p, at) & ~clear) | set); }
 
 inline bool GoodRide(const RideRow& r) {
-    if (r.number <= 0 || r.serial <= 0 || r.how < kRideAway || r.how > kRideDriven || r.type < 1 || r.type > 2 || r.colour > 0xFFFF || r.colour2 > 0xFF || r.look > 0xFF || r.of < 0 || r.wreck < 0 || r.wreck > 1 || !(r.low >= 0 && r.low < 10)) return false;
+    if (r.number <= 0 || r.serial <= 0 || r.how < kRideAway || r.how > kRideDriven || !RideWeKnow(r.type) || r.colour > 0xFFFF || r.colour2 > 0xFF || r.look > 0xFF || r.of < 0 || r.wreck < 0 || r.wreck > 1 || !(r.low >= 0 && r.low < 10)) return false;
     for (int i = 0; i < 5; ++i)
         if (!(r.wear[i] >= 0 && r.wear[i] <= (i ? 1.0f : 1000.0f))) return false;
     if (r.how != kRideParked) return true;
@@ -178,16 +184,16 @@ inline void SetRideTable(Tables* all, const TableSet& in) {
 
 inline bool RideAlive(const BYTE* v, const WeakPtr& w) { return v && w.target == v + 0x20 && !((Rd<uint64_t>(v, 0x98) >> 29) & 1); }
 struct RideCount {
-    int all, trucks, bikes, own;
+    int all, trucks, bikes, boards, own;
     bool here;
 };
 inline RideCount CountRides(const BYTE* m, const BYTE* v) {
-    RideCount c = {Rd<int>(m, 0x7950), 0, 0, 0, false};
+    RideCount c = {Rd<int>(m, 0x7950), 0, 0, 0, 0, false};
     for (int i = 0; i < c.all && i < 114; ++i) {
         const BYTE* const o = Rd<const BYTE*>(m, 0x30 + static_cast<size_t>(i) * 0x110 + 0xA0);
         if (!o) continue;
         const int type = Rd<int>(o, 0x490);
-        c.trucks += type == 1, c.bikes += type == 2, c.own += Rd<int>(o, 0x498) != kRideKind, c.here = c.here || o == v;
+        c.trucks += type == kTruckRide, c.bikes += type == kBikeRide, c.boards += type == kBoardRide, c.own += Rd<int>(o, 0x498) != kRideKind, c.here = c.here || o == v;
     }
     return c;
 }
@@ -296,7 +302,7 @@ inline int RidesInScene(const RidesMine& a, const BYTE* m, const BYTE* sam, BYTE
         if (!v || v == Rd<const BYTE*>(sam, 0x80)) continue;
         const int type = Rd<int>(v, 0x490), kind = Rd<int>(v, 0x498);
         const uint64_t flags = Rd<uint64_t>(v, 0x98);
-        if ((type != 1 && type != 2) || kind < 0 || kind > 2 || (flags & 6) != 2 || !(flags >> 27 & 1) || flags >> 29 & 1) continue;
+        if (!RideWeKnow(type) || kind < 0 || kind > 2 || (flags & 6) != 2 || !(flags >> 27 & 1) || flags >> 29 & 1) continue;
         double at[3];
         memcpy(at, v + 0xE8, 24);
         if (!(Metres(at, me) < kUnheldRideNear)) continue;
@@ -322,7 +328,7 @@ inline void RidesNear(RidesMine& a, const RidesIn& in) {
         if (!v || v == in.my_ride) continue;
         const int type = Rd<int>(v, 0x490);
         const uint64_t flags = Rd<uint64_t>(v, 0x98);
-        if ((type != 1 && type != 2) || Rd<int>(v, 0x498) != 1 || (flags & 6) != 2 || flags >> 29 & 1 || SomebodyRides(v)) continue;
+        if (!RideWeKnow(type) || Rd<int>(v, 0x498) != 1 || (flags & 6) != 2 || flags >> 29 & 1 || SomebodyRides(v) || BoardPulled(v)) continue;
         if ((Rd<uint32_t>(v, 0x4E8) & 0x20) || (Rd<uint32_t>(v, 0x4F4) & 0x400) || !(Rd<float>(v, 0x910) >= 1) || Rd<uint16_t>(v, 0x510) == 0xFFFF) continue;
         double at[3];
         memcpy(at, v + 0xE8, 24);
@@ -346,8 +352,8 @@ inline void RidesTell(RidesMine& a, const RidesIn& in) {
     BYTE* const v = in.tells ? in.my_ride : nullptr;
     const int type = v ? Rd<int>(v, 0x490) : 0, kind = v ? Rd<int>(v, 0x498) : 0;
     const bool his = v && kind == kRideKind && in.his_ride;
-    const bool goes = (type == 1 || type == 2) && ((kind >= 0 && kind <= 2) || his);
-    if (v && v != a.last && (type == 1 || type == 2) && !goes) ++a.special;
+    const bool goes = RideWeKnow(type) && ((kind >= 0 && kind <= 2) || his);
+    if (v && v != a.last && RideWeKnow(type) && !goes) ++a.special;
     if (in.tells) a.last = v;
     if (goes) {
         RideMine* const mine = RowOfRide(a, v, type, in.area);
@@ -367,7 +373,7 @@ inline void RidesTell(RidesMine& a, const RidesIn& in) {
         if (!in.tells || m.v == v || m.lent) continue;
         double at[3];
         memcpy(at, m.v + 0xE8, 24);
-        if ((Rd<uint32_t>(m.v, 0x4E8) & 0x20) || (Rd<uint32_t>(m.v, 0x4F4) & 0x400) || !(Rd<float>(m.v, 0x910) >= 1) || Rd<uint16_t>(m.v, 0x510) == 0xFFFF) {
+        if (BoardPulled(m.v) || (Rd<uint32_t>(m.v, 0x4E8) & 0x20) || (Rd<uint32_t>(m.v, 0x4F4) & 0x400) || !(Rd<float>(m.v, 0x910) >= 1) || Rd<uint16_t>(m.v, 0x510) == 0xFFFF) {
             m.row.how = kRideAway, m.left = 0;
             continue;
         }
@@ -376,7 +382,7 @@ inline void RidesTell(RidesMine& a, const RidesIn& in) {
             m.looked = in.now;
             RideRow now = m.row;
             ReadRide(m.v, &now);
-            if (Metres(at, m.row.place) < 0.3 && now.parts == m.row.parts && now.colour == m.row.colour && now.colour2 == m.row.colour2 && now.look == m.row.look) {
+            if (Metres(at, m.row.place) < SameSpot(m.row.type) && now.parts == m.row.parts && now.colour == m.row.colour && now.colour2 == m.row.colour2 && now.look == m.row.look) {
                 RideAges(&m, now);
                 continue;
             }
@@ -473,12 +479,13 @@ inline bool RideAstray(const BYTE* v, const RideRow& r) {
     }
     return false;
 }
+inline void BoardRests(BYTE* v, const RideRow& r);
 inline void RideComes(RidesHis& h, RideStand& s, const RideRow& r, const RidesIn& in) {
     const BYTE* const m = Global(kRideManager);
     if (!m) return;
     const RideCount c = CountRides(m, nullptr);
     s.next = in.now + g_echo.freq;
-    if (c.all >= kRidesFull || (r.type == 1 ? c.trucks >= kTrucksMost : c.bikes >= kBikesMost)) return void(++h.no_room);
+    if (c.all >= kRidesFull || (r.type == kTruckRide ? c.trucks >= kTrucksMost : r.type == kBikeRide ? c.bikes >= kBikesMost : c.boards >= kBoardsMost)) return void(++h.no_room);
     BYTE* const v = MakeRide(r);
     ++s.tries;
     if (!v) return void(++h.no_recipe);
@@ -521,7 +528,7 @@ inline void RidesPlay(RidesHis& h, const RidesIn& in) {
         if (s.led && s.state == kRideStands && same && here && r.how == kRideParked && r.serial != s.serial) {
             double at[3];
             memcpy(at, s.v + 0xE8, 24);
-            if (Metres(at, r.place) > 0.3) {
+            if (Metres(at, r.place) > SameSpot(r.type)) {
                 alignas(32) BYTE to[0x40] = {};
                 memcpy(to, r.place, 24), memcpy(to + 24, r.turn, 36);
                 Call<void>(kRideMove, static_cast<BYTE*>(s.v), static_cast<BYTE*>(to), 0, static_cast<uint16_t>(0xFFFF));
@@ -581,8 +588,9 @@ inline void RidesPlay(RidesHis& h, const RidesIn& in) {
             s.state = kRideStands, s.alone = false, s.astray = 0, s.right = in.now;
             if (up && since(s.made) > h.slowest) h.slowest = since(s.made);
         } else if (s.state == kRideStands) {
-            s.open = !seen && !held;
+            s.open = !seen && !held && r.type != kBoardRide;
             KeepRideShut(s.v, s.open);
+            if (r.type == kBoardRide && since(s.right) < kBoardRests) BoardRests(s.v, r);
             if (!seen && !held) s.alone = true;
             if (seen && s.alone) {
                 ++h.early, RideOut(h, s), s.next = in.now + g_echo.freq, --s.tries;
@@ -624,6 +632,10 @@ inline bool RideSavedHook(BYTE* v) {
     for (const RideMine& m : g_my_rides.ride)
         if (m.lent && m.v == v && v) v[0x512] &= ~4;
     return reinterpret_cast<bool (*)(BYTE*)>(g_rides.saved.call_original)(v);
+}
+inline void BoardCargoHook(BYTE* m, BYTE* v) {
+    if (v && Rd<int>(v, 0x498) == kRideKind) return void(InterlockedIncrement(&g_rides.no_cargo));
+    reinterpret_cast<void (*)(BYTE*, BYTE*)>(g_rides.cargo.call_original)(m, v);
 }
 inline bool RideBoardHook(BYTE* v, void* rider, uint8_t on, void* driver, uint8_t keep) {
     if (on && IsHisRide(v)) {
@@ -684,6 +696,7 @@ inline void PrepareRides(NearPage& page) {
         {0x1F68C26, 8, {0xC5, 0xFA, 0x11, 0x83, 0x68, 0x09, 0x00, 0x00}},
         {kRideSaved, 16, {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x83, 0xB9, 0x90, 0x04, 0x00, 0x00, 0x03, 0x48, 0x8B, 0xD9}},
         {0x1F6859F, 14, {0x74, 0x0D, 0x83, 0xF9, 0x01, 0x74, 0x4C, 0x32, 0xC0, 0x48, 0x83, 0xC4, 0x20, 0x5B}},
+        {kBoardCargo, 14, {0x48, 0x89, 0x5C, 0x24, 0x18, 0x48, 0x89, 0x6C, 0x24, 0x20, 0x56, 0x57, 0x41, 0x56}},
         {kRideBoard, 10, {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18}},
         {0x1F60F52, 8, {0x0F, 0xBA, 0xE2, 0x05, 0x0F, 0xB6, 0xC1, 0x40}},
         {0xC1AB95, 7, {0x83, 0x8B, 0xE8, 0x04, 0x00, 0x00, 0x20}},
@@ -700,10 +713,11 @@ inline void PrepareRides(NearPage& page) {
     bool same = true;
     for (const auto& k : known) same = same && !memcmp(g_echo.base + k.at, k.bytes, k.n);
     g_rides.on = same && g_rides.saved.Prepare(page, g_echo.base + kRideSaved, reinterpret_cast<const void*>(&RideSavedHook), 6) &&
-                 g_rides.board.Prepare(page, g_echo.base + kRideBoard, reinterpret_cast<const void*>(&RideBoardHook), 10);
+                 g_rides.board.Prepare(page, g_echo.base + kRideBoard, reinterpret_cast<const void*>(&RideBoardHook), 10) &&
+                 g_rides.cargo.Prepare(page, g_echo.base + kBoardCargo, reinterpret_cast<const void*>(&BoardCargoHook), 5);
 }
 inline void OpenRides() {
-    if (g_rides.on) g_rides.on = g_rides.saved.Enable() && g_rides.board.Enable();
+    if (g_rides.on) g_rides.on = g_rides.saved.Enable() && g_rides.board.Enable() && g_rides.cargo.Enable();
 }
 inline void LogRides() {
     const RidesMine& m = g_my_rides;
@@ -714,8 +728,8 @@ inline void LogRides() {
     for (const RideStand& s : h.stand) up += s.state == kRideStands;
     g_log_now("vehicles: %s | mine: told %d times that one stands (%d while it still rolled), moved %d, special ones not told %d, no place in the list %d", !g_rides.on ? "OFF (the game's code differs)" : g_rides.dead ? "OFF AFTER A FAULT" : "on",
               m.told, m.rolled, m.moved, m.special, m.pushed_out);
-    g_log_now("  his: in the list %d, stand here %d; made %d, taken out %d, stood anew %d, lost %d, no room %d, not made %d, nothing to make it from %d, refused %ld | getting in refused %ld, kept out of the save %ld | this PC's own vehicles: %d before the first, %d now",
-              rows, up, h.made, h.taken, h.remade, h.lost, h.no_room, h.not_made, h.no_recipe, h.refused, g_rides.no_board, g_rides.no_save, h.before, h.after);
+    g_log_now("  his: in the list %d, stand here %d; made %d, taken out %d, stood anew %d, lost %d, no room %d, not made %d, nothing to make it from %d, refused %ld | getting in refused %ld, kept out of the save %ld, boards kept off the cargo list %ld | this PC's own vehicles: %d before the first, %d now",
+              rows, up, h.made, h.taken, h.remade, h.lost, h.no_room, h.not_made, h.no_recipe, h.refused, g_rides.no_board, g_rides.no_save, g_rides.no_cargo, h.before, h.after);
     g_log_now("  lending: my own ones near my Sam told %d | he drove off with one of mine %d times, it came back where he left it %d, where he was last seen on it %d, now %d; in use by me at that moment %d | I drove off with one of his %d times, his PC took it back %d, did not %d",
               m.near_ones, m.lent, m.back, m.back_seen, RidesLent(m), m.kept, h.borrowed, h.handed, h.not_taken);
     g_log_now("  the change: his picture held %d times, let go too early %d, he drove off without a picture %d, the picture came first %d, waited for my Sam %d and for a vehicle of this PC %d, moved here and put back %d; slowest to stand %.2f s, not awake in time %d, worst height off %.0f cm", h.held, h.held_long, h.no_copy, h.early, h.waited, h.blocked, h.put_back,

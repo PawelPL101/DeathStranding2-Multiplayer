@@ -200,6 +200,7 @@ static uint64_t FakeHandler(void*, void*, void*, void*) { return ++g_guard_throu
 #include "short_rehearsal.h"
 #include "rides_rehearsal.h"
 #include "ride_swap_rehearsal.h"
+#include "ride_board_rehearsal.h"
 #include "ride_life_rehearsal.h"
 #include "ride_lend_rehearsal.h"
 #include "lists_rehearsal.h"
@@ -912,6 +913,7 @@ int wmain(int argc, wchar_t** argv) {
             {&g_rope.hands, reinterpret_cast<const void*>(&RopeHandsHook), 8, "the hands on a rope"},
             {&g_rides.saved, reinterpret_cast<const void*>(&RideSavedHook), 6, "does a vehicle go into the save"},
             {&g_rides.board, reinterpret_cast<const void*>(&RideBoardHook), 10, "somebody gets into a vehicle"},
+            {&g_rides.cargo, reinterpret_cast<const void*>(&BoardCargoHook), 5, "a Coffin Board gets its cargo"},
             {&g_ride_life.hit, reinterpret_cast<const void*>(&RideHitHook), 5, "a vehicle is hit"},
             {&g_echo.gear_guard, reinterpret_cast<const void*>(&GearGuardHook), 6, "gear update guard"},
             {&g_echo.inventory_guard, reinterpret_cast<const void*>(&InventoryGuardHook), 6, "inventory update guard"},
@@ -1072,6 +1074,7 @@ int wmain(int argc, wchar_t** argv) {
         if (Wanted("Doors")) DiceAgain(), DoorsRehearsal(img);
         if (Wanted("Rides")) DiceAgain(), RidesRehearsal(img);
         if (Wanted("RideSwap")) DiceAgain(), RideSwapRehearsal(img);
+        if (Wanted("RideBoard")) DiceAgain(), RideBoardRehearsal(img);
         if (Wanted("RideLife")) DiceAgain(), RideLifeRehearsal(img);
         if (Wanted("RideLend")) DiceAgain(), RideLendRehearsal(img);
         ListNumbersRehearsal();

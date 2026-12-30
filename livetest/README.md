@@ -65,6 +65,8 @@ ask("g1", "trace 0xADDRESS")                # who calls a function
 
 `tools/menu.py g1 out.png down a wait:3 b` presses through menus and makes one sheet with a picture after each press. `tools/look.py` does the same with any stick or button.
 
+`tools/smooth.py <1 truck, 2 bike, 3 Coffin Board> [who drives] [whose it is]` drives four times and says how far the vehicle jumps from frame to frame on both screens. If the player has none, `ask("host", "make <type> <x> <y> <z>")` puts one there; it is for the tests and never belongs in a save.
+
 `tools/jitter.py` rides in the truck and writes down every frame (`load(game)` reads them). `tools/ride2.py leap` lets the passenger jump off at speed, `tools/leapsee.py [host]` makes one sheet of its pictures.
 
 `home(game)` can leave the truck asleep above the ground. Nobody can get out of it there. `settle(game)` lets the driver nudge it, so that it falls onto its wheels.
