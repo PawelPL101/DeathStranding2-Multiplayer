@@ -57,6 +57,8 @@ put("g1", x, y, z, yaw)                     # put him somewhere
 pad("g1", buttons="x", ms=200)              # press a button; also lx ly rx ry lt rt
 get_on("host", 1)                           # into the nearest truck (2 bike, 3 Coffin Board)
 print(rides("g1"))                          # the vehicles around him
+ask("host", "build 11024 x y z")            # print a building like number 11024 at that place
+ask("host", "unbuild 11408")                # take down one of my own
 ask("g1", "read 0xADDRESS 16")              # memory
 ask("g1", "trace 0xADDRESS")                # who calls a function
 ```

@@ -34,6 +34,7 @@ constexpr uint32_t kCoverVtable = 0x313D508;
 
 constexpr int kPieces = 128, kPieceJoints = 256, kPieceParts = 128, kFrameJoints = 2400, kFrames = 1024, kFaces = 3, kFaceValues = 256;
 constexpr int kLayers = 24, kLayerJoints = 64, kRecordBytes = 0x30, kMaxRecords = 256;
+constexpr double kNextNear = 1.5, kNextWait = 0.3;
 constexpr int kSam = -1, kNobody = -2;
 
 struct PartList {
@@ -108,7 +109,7 @@ struct Piece {
     volatile LONG set;
     bool landed;
     double beside[3];
-    LONG64 stood_of;
+    LONG64 stood_of, over;
     alignas(16) BYTE place[0x40];
     float joint[kPieceJoints * 12];
 };
@@ -142,7 +143,7 @@ struct Items {
     int skeleton_tries = 0;
     LayerPlay layer[kLayers] = {};
     volatile LONG layers = 0;
-    int part_changes = 0, other_parts = 0, layers_seen = 0, fades = 0;
+    int ahead = 0, bridged = 0, part_changes = 0, other_parts = 0, layers_seen = 0, fades = 0;
     uint64_t left_out[48] = {};
     int left_outs = 0;
     LONG in_world = 0, not_in_world = 0, flew = 0, jumps_told = 0;
@@ -406,7 +407,7 @@ inline void RemovePiece(Piece* q) {
     q->entity = q->model = nullptr;
     EffectsAgain(static_cast<int>(q - g_items.piece));
     q->set = q->runs = 0;
-    q->shown = q->drawn = false;
+    q->shown = q->drawn = false, q->over = 0;
 }
 inline void PieceSent(const Piece& q) { CheckSent(&q, offsetof(Piece, loose), "items"); }
 inline void LetGo(BYTE** held, int* n) {
@@ -1155,6 +1156,38 @@ inline void PlayAllLights(const Frame* now, const bool* in) {
         if (in[now->item[k].slot]) added = PlayLights(q.entity, now->item[k].lights, !g_apart && g_items.fresh && q.seen == newest ? q.source : nullptr, q_slot, q.id);
     }
 }
+inline bool StaysForNext(Piece* q, const bool* in, LONG64 clock) {
+    if (!q->drawn || !q->joints || q->ride) return false;
+    for (int i = 0; i < kPieces; ++i) {
+        const Piece& n = g_items.piece[i];
+        if (!in[i] || &n == q || !n.entity || n.runs >= 2 || n.ride || n.joints != q->joints || n.parts != q->parts) continue;
+        if (Far2(reinterpret_cast<const double*>(n.place), reinterpret_cast<const double*>(q->place)) > kNextNear * kNextNear) continue;
+        if (!q->over) q->over = clock, ++g_items.bridged;
+        return clock >= q->over && clock - q->over < static_cast<LONG64>(kNextWait * g_echo.freq);
+    }
+    return false;
+}
+inline void PiecesAhead(const bool* in, const BYTE* body_place, int* made, LONG64 clock) {
+    const Frame* const next = &g_items.ring[(g_items.frames - 1) % kFrames];
+    const Moment only{next, next, 0};
+    for (int k = 0; k < next->items; ++k) {
+        const ItemNow& n = next->item[k];
+        Piece& q = g_items.piece[n.slot];
+        if (in[n.slot] || !q.used || q.id != n.id || q.failed || q.ride) continue;
+        if (!q.entity) {
+            if (q.weak.target || *made >= 2 || clock < q.next_try) continue;
+            if (!MakePiece(&q)) { q.next_try = clock + g_echo.freq / 4; continue; }
+            ++*made, ++g_items.ahead;
+        }
+        double at[3];
+        float turn[9];
+        if (!PieceAlive(q) || !q.model || q.drawn || q.runs >= 2 || !ItemAt(only, n.slot, n.id, q.joints, at, turn, q.joint, false)) continue;
+        Attach(body_place, at, turn, q.place);
+        q.set = 1;
+        if (!q.joints) Call<void>(kPlaceEntity, q.entity, static_cast<const void*>(q.place)), InterlockedIncrement(&q.runs);
+        WearParts(q.entity, n.parts);
+    }
+}
 inline void PlayItems(LONG64 main_time, LONG64 other_time, float w, const BYTE* body_place, const BYTE* was = nullptr) {
     Moment main, second;
     const bool have = g_items.frames > 1 && FindFrames(main_time, &main);
@@ -1216,6 +1249,7 @@ inline void PlayItems(LONG64 main_time, LONG64 other_time, float w, const BYTE* 
         WearParts(q.entity, n.parts), NoteRing(q, n.parts);
         if (!q.entity[0x22F]) Call<void>(kCloseShadow, static_cast<void*>(q.entity), static_cast<uint8_t>(1), static_cast<uint8_t>(1));
     }
+    if (have) PiecesAhead(in, body_place, &made, clock);
     g_items.live = 0;
     for (int i = 0; i < kPieces; ++i) {
         Piece& q = g_items.piece[i];
@@ -1227,7 +1261,8 @@ inline void PlayItems(LONG64 main_time, LONG64 other_time, float w, const BYTE* 
         }
         g_items.live = g_items.live + 1;
         if (still) StillPiece(q);
-        const bool show = (in[i] && q.runs >= 2) || RideHeld(q);
+        if (in[i]) q.over = 0;
+        const bool show = (in[i] && q.runs >= 2) || RideHeld(q) || (!in[i] && StaysForNext(&q, in, clock));
         const bool covered = q.ride && RideCovered(q.id), draw = show && !covered;
         if (draw != q.drawn) reinterpret_cast<void (*)(void*, uint8_t)>(g_echo.base + kShowEntity)(q.entity, draw), q.drawn = draw;
         q.shown = show;

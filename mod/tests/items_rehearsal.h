@@ -708,6 +708,89 @@ static void GearRehearsal() {
     g_echo.stood_still = keep_still, g_items.frames = keep_frames;
 }
 
+static void SwapRehearsal() {
+    const LONG64 f = g_echo.freq, t0 = Now() - 5 * f, keep_still = g_echo.stood_still, keep_frames = g_items.frames;
+    alignas(16) BYTE body[0x40];
+    BYTE e[0x140];
+    TPlace(e, 700, 50, 10, 0);
+    memcpy(body, e + 0xE8, 0x40);
+    const auto fresh = [&] {
+        RemoveItems();
+        for (Piece& q : g_items.piece)
+            if (q.used) Bury(&q);
+        TDestroy(), ItemsClean(false), TidyIds(true);
+        for (Piece& q : g_items.piece) q = {};
+        g_tn = 50, g_items.frames = 0;
+    };
+    const auto piece = [&](int slot, int res, int parts, int joints) -> Piece& {
+        Piece& q = g_items.piece[slot];
+        q = {};
+        q.used = true, q.id = 40 + slot, q.model_res = Name(g_r[res]), q.art_res = Name(g_r[res + 1]), q.parts = parts, q.joints = joints, q.mark = -1;
+        return q;
+    };
+    const auto frame = [&](int hundredth, int slot, double away) {
+        Frame& fr = g_items.ring[g_items.frames % kFrames];
+        memset(static_cast<void*>(&fr), 0, sizeof(fr));
+        fr.qpc = t0 + hundredth * f / 100, fr.joints = 4, fr.items = 1;
+        ItemNow& n = fr.item[0];
+        n.slot = slot, n.id = 40 + slot, n.at[0] = away, n.at[2] = 1, n.turn[0] = n.turn[4] = n.turn[8] = 1;
+        g_items.piece[slot].seen = fr.qpc;
+        for (int j = 0; j < 4; ++j) fr.joint[j * 12 + 3] = 1, fr.joint[j * 12 + 4] = 0.5f;
+        ++g_items.frames;
+    };
+    const auto play = [&](double hundredth) { PlayItems(t0 + static_cast<LONG64>(hundredth * static_cast<double>(f) / 100), 0, 0, body), RunJobs(); };
+
+    fresh();
+    Piece* a = &piece(0, 0, 2, 2);
+    Piece* b = &piece(1, 0, 2, 2);
+    frame(0, 0, 0), frame(1, 0, 0), frame(2, 0, 0);
+    for (int i = 0; i < 4; ++i) play(0.5);
+    const int ahead = g_items.ahead, bridged = g_items.bridged;
+    frame(3, 1, 0), frame(4, 1, 0), frame(5, 1, 0);
+    play(1), play(1.2), play(1.5);
+    const bool hidden = a->shown && b->entity && !b->shown && !b->drawn && PiecesShown() == 1 && g_items.ahead == ahead + 1;
+    play(3.5);
+    Check(hidden && !a->shown && b->shown && PiecesShown() == 1 && g_items.bridged == bridged, "swap: what he holds next is made as soon as it is known, stays hidden until its moment, and is there at that very step");
+
+    fresh();
+    a = &piece(0, 0, 2, 2), b = &piece(1, 0, 2, 2);
+    frame(0, 0, 0), frame(1, 0, 0);
+    for (int i = 0; i < 4; ++i) play(0.5);
+    frame(2, 1, 0), frame(3, 1, 0);
+    bool one = true;
+    int kept = 0;
+    for (int i = 0; i < 6; ++i) play(2.5), one = one && PiecesShown() == 1 && a->shown != b->shown, kept += a->shown;
+    Check(one && kept == 2 && b->shown && !a->shown && g_items.bridged == bridged + 1, "swap: a ladder that goes from his hands to the ground is on the screen in every step, once: the old one stays until the new one is there");
+
+    fresh();
+    a = &piece(0, 0, 2, 2), b = &piece(1, 0, 2, 2);
+    frame(0, 0, 0), frame(1, 0, 0);
+    for (int i = 0; i < 4; ++i) play(0.5);
+    frame(2, 1, 3), frame(3, 1, 3), play(2.5);
+    const bool far_off = !a->shown && !b->shown;
+    fresh();
+    a = &piece(0, 0, 2, 2), b = &piece(1, 4, 3, 2);
+    frame(0, 0, 0), frame(1, 0, 0);
+    for (int i = 0; i < 4; ++i) play(0.5);
+    frame(2, 1, 0), frame(3, 1, 0), play(2.5);
+    const bool other = !a->shown && !b->shown && b->entity;
+    Check(far_off && other, "swap: a thing three metres away or of another make is no reason to keep the old one");
+
+    fresh();
+    a = &piece(0, 0, 2, 2), b = &piece(1, 0, 2, 2);
+    frame(0, 0, 0), frame(1, 0, 0);
+    for (int i = 0; i < 4; ++i) play(0.5);
+    frame(2, 1, 0), frame(3, 1, 0), play(2.5), b->runs = 0;
+    const bool waits = a->shown;
+    g_echo.stood_still -= f / 2, PlayItems(t0 + 5 * f / 200, 0, 0, body);
+    Check(waits && !a->shown, "swap: and never longer than 0.3 seconds");
+    fresh();
+    bool even = !ItemsLeaving();
+    for (int i = 0; i < 11; ++i) even = even && Rd<int>(g_r[i], 8) == 1;
+    Check(even && g_t_wrong == 0, "swap: afterwards every model is given back exactly once, and no stand-in saw a wrong value");
+    g_echo.stood_still = keep_still, g_items.frames = keep_frames;
+}
+
 static void ItemsRehearsal(BYTE* img) {
     g_img = img;
     const struct { uint32_t rva; const void* fn; } fakes[] = {
@@ -868,7 +951,7 @@ static void ItemsRehearsal(BYTE* img) {
     Check(fabsf(TOf(PieceOf(doll)->entity)->joint[5 * 12 + 4] - 125.0f) < 1e-2, "two moments at once: three quarters of one, one quarter of the other");
     play(201.5);
     for (int i = 260; i < 390; ++i) frame(i);
-    Check(Rd<int>(g_r[8], 8) == 2 && Rd<int>(g_r[9], 8) == 2, "food: already eaten, but its model is still held for him");
+    Check(Rd<int>(g_r[8], 8) == 3 && Rd<int>(g_r[9], 8) == 3 && PieceOf(food)->entity && !PieceOf(food)->shown, "food: already eaten, but its model is still held for him, and his is ready and hidden until its moment");
     for (int i = 0; i < 4; ++i) play(280);
     Check(PiecesShown() == 5 && PieceOf(food) && PieceOf(food)->shown, "food: he holds it, 3 s later");
     play(305);
@@ -1592,6 +1675,7 @@ static void ItemsRehearsal(BYTE* img) {
     Check(even, "then every model is given back exactly once");
     Check(g_t_wrong == 0, "no stand-in saw a wrong value");
     GearRehearsal();
+    SwapRehearsal();
     MarkRehearsal();
     SensesRehearsal();
     LayersRehearsal();

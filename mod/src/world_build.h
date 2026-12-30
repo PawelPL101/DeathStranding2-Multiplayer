@@ -175,7 +175,7 @@ inline bool BuildReady(Build& e, const BYTE* o, const BuildIn& in) {
         return e.rest = r[0x132] != 0, e.rest || in.now - e.still >= static_cast<LONG64>(kBuildStill * g_echo.freq);
     }
     e.rest = true;
-    return r[0] == kAnchor ? r[0x165] && r[0x164] : r[0] != kFenceKind && !o[0x3B7];
+    return r[0] == kAnchor ? r[0x165] && r[0x164] : r[0] != kFenceKind && (!o[0x3B7] || FreshNow(o));
 }
 inline bool BuildFolds(const BYTE* o) { return o[0x28] == kLadder && (o[0x4F4] || o[0x4F5]); }
 inline Build* TellBuild(Builds& b, BYTE* o, const BuildIn& in) {
@@ -192,14 +192,15 @@ inline Build* TellBuild(Builds& b, BYTE* o, const BuildIn& in) {
         if (!free) return ++b.no_room, nullptr;
         *(e = free) = {}, e->number = number, e->at = in.now, e->state = 1;
     }
-    const bool told = e->state == 2, level = told && e->record[1] != o[0x3F5];
+    const bool told = e->state == 2, level = told && e->record[1] != o[0x3F5], over = told && FreshMarked(e->record) && !FreshNow(o);
     if (RopeLed(o)) return e;
-    if (told && !level && e->rest) return e;
+    if (told && !level && !over && e->rest) return e;
     if (!Rd<void*>(o, 0x38)) return e;
     Build x = *e;
     ReadBuild(o, x.record);
     KindTell(b, x.record);
     StandingRecord(x.record);
+    FreshTell(x.record, o);
     if (!GoodBuild(x)) {
         if (!told) e->at = in.now;
         return ++b.odd, e;
@@ -208,7 +209,7 @@ inline Build* TellBuild(Builds& b, BYTE* o, const BuildIn& in) {
     e->rest = x.rest, e->still = x.still, memcpy(e->made_at, x.made_at, sizeof(x.made_at));
     const int waited = BuildMs(in.now - e->at);
     const bool fresh = o[0x30] == 1 && number >= static_cast<uint32_t>(b.new_from), say = fresh && g_log_now && b.lines < kNewLines;
-    if (told && !level) {
+    if (told && !level && !over) {
         const double off = BuildOff(x.record + 0x10, e->record + 0x10);
         if (!e->rest && waited > kBuildSettles * 1000) e->rest = true;
         if (e->rest && say) ++b.lines, g_log_now("my building %u, kind %X: at rest %d ms after it was first seen, %.2f m from where it was told", number, o[0x28], waited, off);
@@ -221,7 +222,7 @@ inline Build* TellBuild(Builds& b, BYTE* o, const BuildIn& in) {
         if (say) ++b.lines, g_log_now("my building %u, kind %X: told %d ms after it was first seen, %s%s", number, o[0x28], waited, ready ? "ready" : "NOT ready, but a second is over", e->rest ? "" : ", not at rest yet");
     }
     memcpy(e->record, x.record, sizeof(e->record));
-    b.may_tell -= !told;
+    b.may_tell -= !told, g_fresh.told += !told && FreshMarked(e->record);
     return e->state = 2, ++b.told, e;
 }
 inline void TellBuilds(Builds& b, BYTE* m, const BuildIn& in) {
@@ -279,6 +280,7 @@ inline bool MakeBuild(Build& e, BYTE* m, const BuildIn& in) {
     BYTE* const d = Call<BYTE*>(kBuildRead, nullptr, static_cast<BYTE*>(r), nullptr, &version);
     if (!d) return false;
     GuardToo(number);
+    d[0x94] = FreshMarked(e.record) && !e.again && FreshSoon(g_fresh, number, in.now);
     OwnerIn(e, d, in);
     memcpy(e.made_at, e.record + 0x10, sizeof(e.made_at)), e.near_was = 0;
     Call<void>(kBuildEnter, m, d);

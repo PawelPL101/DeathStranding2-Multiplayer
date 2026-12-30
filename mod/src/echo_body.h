@@ -480,6 +480,7 @@ inline void KeepNumbers(BYTE* sam) {
 #include "echo_apart.h"
 #include "world_sky.h"
 #include "world_kinds.h"
+#include "world_print.h"
 #include "world_build.h"
 #include "world_standing.h"
 #include "world_build2.h"

@@ -153,6 +153,7 @@ static uint64_t FakeHandler(void*, void*, void*, void*) { return ++g_guard_throu
 #include "kinds_rehearsal.h"
 #include "standing_rehearsal.h"
 #include "builds_rehearsal.h"
+#include "print_rehearsal.h"
 #include "ladder_rehearsal.h"
 #include "people_rehearsal.h"
 #include "puppets_rehearsal.h"
@@ -1029,6 +1030,7 @@ int wmain(int argc, wchar_t** argv) {
         if (Wanted("Kinds")) DiceAgain(), KindsRehearsal(img);
         if (Wanted("Standing")) DiceAgain(), StandingRehearsal(img);
         if (Wanted("Builds")) DiceAgain(), BuildsRehearsal(img);
+        if (Wanted("Print")) DiceAgain(), PrintRehearsal(img);
         if (Wanted("Ladder")) DiceAgain(), LadderRehearsal(img);
         if (Wanted("People")) DiceAgain(), PeopleRehearsal(img);
         if (Wanted("Puppets")) DiceAgain(), PuppetsRehearsal(img);

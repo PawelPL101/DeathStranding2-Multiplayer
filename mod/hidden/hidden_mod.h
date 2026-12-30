@@ -182,6 +182,31 @@ inline bool HiddenCommand(const char* line, char* json, int room) {
         }
         return t.Put("]}"), true;
     }
+    if (!strncmp(line, "unbuild ", 8)) {
+        const int number = atoi(line + 8);
+        const BYTE* const o = Global(kBuildings) ? Call<BYTE*>(kBuildFind, Global(kBuildings), number) : nullptr;
+        if (!o || o[0x30] != 1) return t.Put("{\"ok\":false,\"error\":\"unbuild <number of one of my own>\"}"), true;
+        Call<void>(kBuildRemove, number);
+        return t.Put("{\"ok\":true}"), true;
+    }
+    if (!strncmp(line, "build ", 6)) {
+        int of = 0, now = 1, area = 100, version = kBuildVersion;
+        double place[3] = {};
+        BYTE* const m = Global(kBuildings);
+        const int said = sscanf_s(line + 6, "%d %lf %lf %lf %d %d", &of, &place[0], &place[1], &place[2], &now, &area);
+        BYTE* const like = said >= 4 && m ? Call<BYTE*>(kBuildFind, m, of) : nullptr;
+        if (!like || !Rd<void*>(like, 0x38)) return t.Put("{\"ok\":false,\"error\":\"build <number of one that stands> <x> <y> <z> [0 = it stood there before] [area, 100 is the first map]\"}"), true;
+        alignas(16) BYTE r[kBuildBytes];
+        ReadBuild(like, r);
+        const uint64_t none = ~0ull;
+        const int number = static_cast<int>(InterlockedExchangeAdd(reinterpret_cast<volatile LONG*>(m + 0xB0), 1)) + static_cast<int>(kFirstNumber);
+        r[2] = 1, r[4] = 0x63, r[5] = 0, memcpy(r + 0xC, &number, 4), memcpy(r + 0x10, place, 24), memcpy(r + 6, &area, 2), memset(r + 0x58, 0, 16), memcpy(r + 0x50, &none, 8), memset(r + 0xA0, 0, 4);
+        BYTE* const d = Call<BYTE*>(kBuildRead, nullptr, static_cast<BYTE*>(r), nullptr, &version);
+        if (!d) return t.Put("{\"ok\":false,\"error\":\"not made\"}"), true;
+        if (now) d[0x94] = d[0x95] = 1;
+        Call<void>(kBuildEnter, m, d);
+        return t.Put("{\"ok\":true,\"n\":%d,\"kind\":%d}", number, r[0]), true;
+    }
     return false;
 }
 }
