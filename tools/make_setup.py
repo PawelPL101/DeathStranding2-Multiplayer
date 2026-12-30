@@ -278,7 +278,7 @@ def main():
     dll = open(MOD, 'rb').read()
     nothing_personal(dll, 'The mod file')
     tags = TAG.findall(dll)
-    if MARKER not in dll or len(tags) != 1:
+    if MARKER not in dll or len({t[0] for t in tags}) != 1:
         sys.exit('The built mod file carries no marker or no build tag: it is not packed.')
     build, built = tags[0][0].decode(), tags[0][1].decode()
     number = re.search(r'(\d+)$', build)

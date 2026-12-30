@@ -88,7 +88,7 @@ def main(m, args):
     names = m.names_agree()
     dll = open(mod, 'rb').read()
     tags = m.TAG.findall(dll)
-    if m.MARKER not in dll or len(tags) != 1:
+    if m.MARKER not in dll or len({t[0] for t in tags}) != 1:
         sys.exit('The built mod file carries no marker or no build tag: it is not packed.')
     build, built = tags[0][0].decode(), tags[0][1].decode()
     version = version_text(build)
