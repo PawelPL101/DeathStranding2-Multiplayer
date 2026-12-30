@@ -124,6 +124,8 @@ struct Seat {
     bool (*ride)(const void* v) = nullptr;
     Rides rides;
     bool (*built)(int number) = nullptr;
+    bool (*crater)(const void* place) = nullptr;
+    bool (*bt)(const void* name, uint32_t area) = nullptr;
     volatile LONG player = 0;
     SRWLOCK lock = SRWLOCK_INIT;
     Order order;
@@ -181,6 +183,63 @@ inline int NumberRide(int seat, const void* v, int last) {
         if (i != seat && r.numbers > last) last = r.numbers;
     }
     return g_table.seat[seat].rides.numbers = last + 1;
+}
+inline bool RideKnown(const void* v) {
+    for (int i = 1; i <= kSeats; ++i) {
+        const Seat& s = g_table.seat[i];
+        if ((s.ride && s.ride(v)) || (s.rides.number && s.rides.number(v)) || (s.rides.stands && s.rides.stands(v))) return true;
+    }
+    return false;
+}
+struct BtClaim {
+    uint64_t id;
+    int seat;
+    bool at_him;
+    double far_off;
+    LONG64 at;
+};
+constexpr int kBtClaims = 128;
+inline BtClaim g_bt_claim[kBtClaims];
+inline const BtClaim* BtHolder(uint64_t id, LONG64 now, LONG64 lasts) {
+    for (const BtClaim& c : g_bt_claim)
+        if (c.id == id && c.seat && now - c.at <= lasts) return &c;
+    return nullptr;
+}
+inline bool BtClaims(uint64_t id, int seat, double far_off, bool at_him, LONG64 now, LONG64 lasts) {
+    BtClaim* at = nullptr;
+    for (BtClaim& c : g_bt_claim) {
+        if (c.id == id && c.seat) { at = &c; break; }
+        if (!at && (!c.seat || now - c.at > lasts)) at = &c;
+    }
+    if (!at) return false;
+    *at = {id, seat, at_him, far_off, now};
+    return true;
+}
+inline void BtLeaves(uint64_t id, int seat) {
+    for (BtClaim& c : g_bt_claim)
+        if (c.id == id && c.seat == seat) c = {};
+}
+struct Crater {
+    uint64_t place[2];
+    uint32_t number;
+    double at[3], radius;
+    bool stays;
+};
+struct Craters {
+    SRWLOCK lock = SRWLOCK_INIT;
+    Crater one[24];
+    int count = 0;
+    volatile LONG dead = 0, kept_out = 0;
+};
+inline Craters g_craters;
+inline int BtLead(const void* name, uint32_t area) {
+    int lead = g_table.me;
+    for (int i = 1; lead && i <= kSeats; ++i) {
+        const Seat& s = g_table.seat[i];
+        const int player = static_cast<int>(s.player);
+        if (player && player < lead && s.bt && s.bt(name, area)) lead = player;
+    }
+    return lead;
 }
 constexpr int kRideOwner = 24;
 inline int NameRide(int seat, const void* v) {

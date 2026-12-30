@@ -127,8 +127,9 @@ inline void SetVolleyTable(Tables* all, const TableSet& in);
 inline void SetGradeTable(Tables* all, const TableSet& in);
 inline void SetStrangerTable(Tables* all, const TableSet& in);
 inline void SetBtTable(Tables* all, const TableSet& in);
+inline void SetCraterTable(Tables* all, const TableSet& in);
 constexpr int kListsBuilt = 64;
-constexpr bool NobodysList(int i) { return (i >= 35 && i <= 37) || i == 41 || i == 42 || (i >= 46 && i <= 58); }
+constexpr bool NobodysList(int i) { return (i >= 35 && i <= 37) || i == 41 || i == 42 || (i >= 47 && i <= 58); }
 inline bool ListsAreReal(const TableSet& in);
 inline int ListsMissing(const Tables& all) {
     int missing = 0;
@@ -349,6 +350,7 @@ inline void SetTables(Tables* all, const TableSet& in) {
     SetKickTable(all, in);
     SetVolleyTable(all, in);
     SetBtTable(all, in);
+    SetCraterTable(all, in);
     SetGradeTable(all, in);
     SetSpotTable(all, in);
     SetDoorTable(all, in);

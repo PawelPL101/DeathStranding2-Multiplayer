@@ -29,6 +29,8 @@ inline void MoreOpens() {
         if (!o || !o->asks || Clock() - o->asks > g_echo.freq) return false;
         return *far_off = o->far_off, *seen = o->seen, true;
     };
+    s.crater = [](const void* place) { return CraterTold(*static_cast<const Id*>(place)); };
+    s.bt = [](const void* name, uint32_t area) { return g_two_pcs && BtCalled(g_bts.his, *static_cast<const Id*>(name), area) != nullptr; };
     ds2more::Rides& r = s.rides;
     r.number = [](const void* v) {
         for (const RideMine& m : g_my_rides.ride)

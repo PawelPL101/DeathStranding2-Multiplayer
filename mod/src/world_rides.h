@@ -92,6 +92,8 @@ struct RidesHis {
     bool plays = false;
     bool out[kRideRows] = {};
     int borrowed = 0, handed = 0, not_taken = 0;
+    LONG64 roomed = 0;
+    int cleared = 0;
     int stayed = 0, made = 0, taken = 0, remade = 0, lost = 0, no_room = 0, not_made = 0, no_recipe = 0, waited = 0, held = 0, held_long = 0, no_copy = 0, late = 0, early = 0, before = 0, after = 0, blocked = 0, put_back = 0, rested = 0;
     double slowest = 0, off = 0;
     volatile LONG refused = 0;
@@ -486,12 +488,39 @@ inline bool RideAstray(const BYTE* v, const RideRow& r) {
     return false;
 }
 inline void BoardRests(BYTE* v, const RideRow& r);
+inline bool RideFull(const RideCount& c, int type) { return type == kTruckRide ? c.trucks >= kTrucksMost : type == kBikeRide ? c.bikes >= kBikesMost : c.boards >= kBoardsMost; }
+inline bool RideMakesRoom(RidesHis& h, const BYTE* m, int type, const RidesIn& in) {
+    constexpr double kRoomEvery = 3, kRoomFar = 60;
+    constexpr int kRoomMost = 12;
+    if (h.cleared >= kRoomMost || (h.roomed && static_cast<double>(in.now - h.roomed) < kRoomEvery * static_cast<double>(g_echo.freq))) return false;
+    const BYTE *const sam = static_cast<const BYTE*>(g_echo.sam_entity), *far_one = nullptr;
+    BYTE* const em = Global(kEntityManager);
+    if (!sam || !em) return false;
+    double me[3], most = kRoomFar;
+    memcpy(me, sam + 0xE8, 24);
+    for (int i = 0, n = Rd<int>(m, 0x7950); i < n && i < 114; ++i) {
+        const BYTE* const o = Rd<const BYTE*>(m, 0x30 + static_cast<size_t>(i) * 0x110 + 0xA0);
+        if (!o || Rd<int>(o, 0x490) != type || Rd<int>(o, 0x498) != 2 || SomebodyRides(o) || Rd<uint64_t>(o, 0x720) || Rd<uint64_t>(o, 0x728)) continue;
+        if (ds2more::RideKnown(o) || RidesAlong(o)) continue;
+        const double away = Metres(me, reinterpret_cast<const double*>(o + 0xE8));
+        if (away > most) most = away, far_one = o;
+    }
+    h.roomed = in.now;
+    if (!far_one) return false;
+    ++h.cleared;
+    Event("vehicles: no room for his (type %d): an online porter's one %.0f m from here goes", type, most);
+    Call<void>(kRemoveEntity, em, const_cast<BYTE*>(far_one), 0u, 0u);
+    return true;
+}
 inline void RideComes(RidesHis& h, RideStand& s, const RideRow& r, const RidesIn& in) {
     const BYTE* const m = Global(kRideManager);
     if (!m) return;
     const RideCount c = CountRides(m, nullptr);
     s.next = in.now + g_echo.freq;
-    if (c.all >= kRidesFull || (r.type == kTruckRide ? c.trucks >= kTrucksMost : r.type == kBikeRide ? c.bikes >= kBikesMost : c.boards >= kBoardsMost)) return void(++h.no_room);
+    if (c.all >= kRidesFull || RideFull(c, r.type)) {
+        if (RideMakesRoom(h, m, r.type, in)) s.next = in.now + g_echo.freq / 2;
+        return void(++h.no_room);
+    }
     BYTE* const v = MakeRide(r);
     ++s.tries;
     if (!v) return void(++h.no_recipe);

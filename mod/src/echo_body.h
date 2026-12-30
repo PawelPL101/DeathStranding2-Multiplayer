@@ -547,6 +547,7 @@ inline bool SeatHolds();
 #include "save_clock.h"
 #include "save_lost.h"
 #include "world_rides.h"
+#include "echo_crater.h"
 #include "world_ride_swap.h"
 #include "world_ride_life.h"
 #include "world_ride_dirt.h"
@@ -766,7 +767,9 @@ inline void SeatWorld(bool world, BYTE* sam, bool seen) {
     PeopleStep(world), HarmStep(world);
     if (host) PuppetsStep(world), PresentStep(world);
     CrewStep(world);
-    if (host) LeadStep(world), HappenStep(world);
+    if (host) LeadStep(world);
+    BtsStep(world), CratersStep(world);
+    if (host) HappenStep(world);
     HurtStep(world), VolleyStep(world), ScannedStep(world);
     if (host) NoticedStep(world);
     NamesStep(world);
@@ -822,6 +825,7 @@ inline void BodyTick(bool world, BYTE* sam) {
     CrewStep(world);
     LeadStep(world);
     BtsStep(world);
+    CratersStep(world);
     HappenStep(world);
 #ifndef DS2COOP_RELEASE
     EnemyLookStep(world);

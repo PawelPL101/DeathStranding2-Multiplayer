@@ -12,107 +12,99 @@ A fan-made co-op mod for **Death Stranding 2: On the Beach** on PC. It is unfini
 
 This is the source code only. **There is no download to play yet.**
 
-*As of December 29, 2026, build 69*
+*As of December 29, 2026, build 70*
 
-Build 69 is the newest code. **It is not fully tested:** it was tried in two and three hidden games on one PC, but nobody has played it with two PCs yet, and some of its automatic tests are out of date and fail. So this page keeps apart what was seen in the real game and what is only written.
+Build 70 is the newest code. **Nobody has played it with two PCs yet.** It was tried in two and three hidden games on one PC, and some of its automatic tests are out of date and fail. So this page says for every part how it was tested.
 
-## Works, seen in the real game with two PCs
+## What you can do together
 
-**Playing together**
+- **2 players, or up to 4**, over LAN. One hosts, the others join from the game's own menu. The host's world counts
+- Everybody walks, drives, builds, fights and carries cargo in the same world, at the same time
+- Everybody keeps their own save, story, gear and skills
 
-- The Multiplayer menu in the game, and joining over LAN
-- Long sessions without a crash or a lost connection (the longest was 84 minutes)
-- "NAME has connected" on the screen
-- Disconnect, which also saves the game
-- Same time of day and weather
+## Played on two PCs
 
-**The other player**
+This worked in real sessions with two people, in older builds:
 
-- A second Sam in your world, who moves live
-- Hearing them: steps, gear and more
-- Their own outfit, boots and gear, which change when theirs change
-- Footprints, splashes and effects on their body
-- Their feet follow the ground
+- The Multiplayer menu, joining over LAN, and "NAME has connected" on the screen
+- Sessions without a crash or a lost connection (the longest was 84 minutes)
+- Disconnect, which saves the game and then leaves
+- The other player as a second Sam who moves live, with their own outfit, boots and gear, and their sounds, footprints and splashes
 - You bump into each other instead of walking through (mostly)
 - Their icon and name on the map
-
-**The world**
-
-- Many of the other player's buildings, ladders and ropes, with their name on them
-- Likes, both ways
+- Same time of day and weather
+- Many of the other player's buildings, ladders and ropes, with their name on them, and likes both ways
 - Traveling together on the DHV Magellan, when both say yes
-- "Land DHV Magellan" as a real button in the game's own list
 
-## Written, waiting for its first test in the real game
+## Works in hidden test games, not played on two PCs yet
 
-These are fixes for bugs from the last sessions. Until somebody has played them, count them as broken.
+This was seen working in two or more real copies of the game on one PC. Between two PCs it can still break.
 
-- **Enemies (MULEs and other people):** each enemy belongs to one player's game, and the other game follows it: where they stand, how they move, whom they fight, their shots and spears, and what their Odradek does. Knocked out or tied up by one player means the same for both. A kill is a kill only for the one who did it; for the other player that enemy is knocked out. It works in two hidden games on one PC. Bosses are not shared yet
-- **MULE trucks:** both players see the same truck with the same crew in it, and either player can steal it. It works in two hidden games on one PC. The second player can sit in a stolen one, and its mounted gun aims and fires the same for both
-- **BTs:** the floating ones are in the same place for both players, and hits and kills count for both. It works in two hidden games on one PC, where the hits came from a test command and not from a weapon. Being caught, the tar and the voidout are still each player's own, and the third and fourth player don't share BTs yet
-- **Cargo:** what one player puts down or throws, the other sees and can take. It works in two hidden games on one PC
-- **Scan:** the other player gets a blue outline when you scan them with the Odradek. It works in the hidden games, tried in one direction only
-- **DHV Magellan's garage and private room:** the gate, the vehicle lift, the round door and the lights move for both. It works in the hidden games
-- **Multiplayer menu:** pressing an open game, or Host Game, asks which save to use and loads it, so there is no Continue to press. It works in two hidden games on one PC. Joining without any save has not been tried
-- **Facility lift:** when one player takes the lift to the private room, the other sees the floor open, the ring light up and the lift go down and come back. Whoever stands on it rides along, and whoever walks into the open shaft falls in and is brought back up. It works in two hidden games on one PC
-- **Private room:** a player who joins with a save from a private room sees day or night outside the window as the host has it. It works in the hidden games
-- **Porter Grade:** star, grade and numbers on the sign of the other player's buildings. It works in the hidden games; the map and Steam have not been looked at
-- **Ropes:** only one player can use a rope at a time, and both see it in the same place. It works in two hidden games on one PC, in both directions; Steam has not been looked at
-- **Ladders:** placing, climbing and folding up look the same for both; the ladder no longer stays in the other player's hands and no longer vanishes for a moment on its way to the ground. It works in the hidden games
-- **Building with a PCC:** the other player sees the building being printed, at the same time and as long as the builder. It works in the hidden games
-- **Passenger seat:** getting into the other player's truck, written anew. It works in two hidden games on one PC; jumping off while it drives (he rolls over the ground and the truck goes on) and getting off just as the truck starts worked there too
-- **The host leaves, kicks you, or the connection is lost:** your progress is saved, a message says why, and you return to the title screen. After a lost connection it waits 30 seconds first. In the last test nothing was saved when the connection ended
-- **Joining:** a warning over the whole screen, and your controls are locked until you are in
-- **Short scenes, like the garage:** the other player and the truck stay visible
-- **Fight sounds without a fight:** the other player's groans and heavy breathing were loud up to 60 m away and sounded like a fight. Now they are soft and end at 20 m; words, shouts and other sounds are as before. Measured in two hidden games on one PC
-- **Seeing each other from far away**
-- **Coffin Board:** the other player sees it as a real one: smooth, solid, and parked in the same place. It works in two hidden games on one PC. It does not show up if your save is already full of boards from online porters. Both players need the same build
-- **No floating body** while the other player is in the Seam
-- "Land DHV Magellan" shows up only close to the ship
-- **3 and 4 players:** up to three friends can join one host over LAN. Everybody sees everybody, and only the host's world counts. It works in four hidden games on one PC: joining, leaving and coming back, the host leaving, two in one vehicle, and a fight with MULEs. All players need the same build
-- "Dismantled" messages no longer fill the screen
-- The intro can be skipped with Space, and the menu behind it keeps quiet
-- Likes from the other player open the game's own pop-up
-- **Likes on a building:** both players see the same number on its window, and a like from either of them counts for both, on each other's buildings and on those of other porters. It works in the hidden games. The game's own number is not changed, so the likes of the other player are gone from the window after a restart
-- **Porter Grade of other porters:** the star and the numbers on their buildings are the same for both, when the host's game knows that porter
+**Enemies**
 
-## Known bugs
-
-**The other player**
-
-- They can disappear while they are not even far away, for example on a mountain
-- Their voice lines can't be heard from far away
-- The sound of the exoskeleton is wrong
+- **MULEs and other people:** the same ones, in the same place, doing the same thing for everybody. Their shots and spears hit all players. Knocked out or tied up by one player counts for all. A kill is a kill only for the one who did it; for the others that enemy is knocked out
+- **MULE trucks:** the same truck with the same crew. Anybody can steal it, a second player can get in, and its mounted gun aims and fires the same for everybody
+- **BTs:** the floating ones are in the same place for up to three players tried so far, and hits add up. The hits came from a test command, not from a weapon
+- **Voidouts:** the crater of one player opens for the others too, at the same moment. It waits while you stand in it or have built something there, it stays out of your save, and it is gone when that player leaves
 
 **Vehicles**
 
-- Driving the other player's vehicle works in two hidden games on one PC, in the last test between two PCs it did not
-- Parked vehicles can disappear, look badly damaged, or not show up at all
-- There is no animation for getting into the passenger seat
+- Trucks and bikes are in the same place for everybody and drive smoothly, also when you drive one that belongs to another player
+- **Passenger seat:** get in next to the driver, and get off again, even while it drives. Trucks only, bikes have no second seat
+- **Coffin Board:** smooth, solid and parked in the same place. If your save is already full of boards from online porters, the one farthest away makes room
 
-**Buildings and cargo**
+**Cargo, tools and skills**
 
-- The name card on a building is not the same for both players: the builder's Porter Grade, stars and connection level didn't show when it was last played (see Porter Grade above)
+- What one player puts down or throws, the others see and can take
+- Only one player can use a rope at a time, and everybody sees it in the same place
+- Placing, climbing and folding up a ladder looks the same for everybody
+- Scan another player with the Odradek and they get a blue outline
+- Most APAS Enhancements only change your own Sam. The ones that others can notice, like Battery Discharger, Self-Driving and Cargo Grenades, were tried and work
+
+**Buildings**
+
+- A building that is being printed is seen by everybody, for as long as it takes
+- Likes: everybody sees the same number on a building. After a restart the likes of the others are gone from it
+- Porter Grade: star, grade and numbers of the builder on the sign
+
+**DHV Magellan, facilities and rooms**
+
+- "Land DHV Magellan" as a button in the game's own list, on keyboard and controller, only close to the ship
+- The ship's garage and private room: gate, vehicle lift, round door and lights move for everybody
+- The facility lift: the others see it go down and come back up with you, and can ride along
+- The window of the private room shows the host's day or night
+
+**Joining and leaving**
+
+- Joining or hosting asks which save to use and loads it
+- Leaving, coming back, and the host leaving, with up to 4 players
+
+## Written, but never seen working
+
+- When the host leaves or the connection is lost, your progress should be saved, and a message should say why. In the last session on two PCs nothing was saved, and it was changed since
+- A player who joins should be taken to the closest facility, even one they have not reached
+- Hearing the other player's voice lines from up to 150 m away
+
+## Known bugs
+
+- The sound of the exoskeleton is wrong
 - Safe houses and some other buildings of the other player don't show up
 - Some roads have a different level for each player
-- Cargo of the other player didn't show up when it was last played (see Cargo above)
+- When a player is caught by a BT, the others don't see the tar or the ones who drag them
+- When two players hit a BT and a third one arrives in the middle of it, some hits can count twice for them
 
-**DHV Magellan and rooms**
+These were seen on two PCs in older builds. The code was changed since, but nobody has checked:
 
-- A private room can show night when it is day
-- The player who joins is not moved to the closest facility if their story hasn't unlocked fast travel yet
-
-**Menus**
-
-- A part of the mod's pause menu code can fail and then stays off until the game is restarted
+- The other player disappears while they are not even far away
+- Parked vehicles disappear, look badly damaged, or don't show up
 
 And more. This list is not complete.
 
 ## Not done
 
 - Playing over the internet with Steam
-- 3 and 4 players over Steam
-- Story missions, catchers and boss fights together
+- Catchers and boss fights together
+- Story missions together
 
 ## What it is made for
 
@@ -138,7 +130,7 @@ python tools\mod_check.py
 | `mod/tests` | its tests |
 | `installer` | setup, uninstall and log fetcher |
 | `tools` | building, packing and testing |
-| `livetest`, `mod/hidden` | testing in the real game with two hidden copies on one PC, see [livetest/README.md](livetest/README.md) |
+| `livetest`, `mod/hidden` | testing in the real game with two to four hidden copies on one PC, see [livetest/README.md](livetest/README.md) |
 
 ## Who made this
 
@@ -146,7 +138,7 @@ I'm PawelPL101, and I made this mod together with Claude, an AI.
 
 - **Me:** the idea, how everything should work and look, every decision, testing it in the real game on two PCs, and the song in the intro.
 - **Claude:** wrote the code and its tests, and dug through how the game works inside.
-- **[SzymQ489](https://github.com/SzymQ489)**, with their own Claude: the landing button, the names and Porter Grade on buildings, and the like pop-up.
+- **[SzymQ489](https://github.com/SzymQ489)**, with their own Claude: the landing button, names, Porter Grade and likes on buildings, the facility lift and the doors of short scenes, the Coffin Board, buildings being printed, 3 and 4 players, and parts of the enemies, ropes and fight sounds.
 
 **From others:**
 
@@ -154,6 +146,7 @@ I'm PawelPL101, and I made this mod together with Claude, an AI.
 - Whom an enemy goes for when two players fight him (`mod/src/echo_puppets.h`). Includes code from Stranded Together 2 by TrollTaylor, as above, changed.
 - The blue outline of the other player after a scan (`mod/src/echo_scanned.h`). Includes code from Wilder Together by VectorMan896, https://github.com/VectorMan896/wilder-together. Copyright (C) 2026 VectorMan896 and contributors, GPL-3.0, changed.
 - When a knocked out enemy wakes on the other PC was learned from the notes of Stranded Together 2.
+- The crater code is our own. Where the game keeps its craters, and what each number in them means, was learned from the notes and code of Stranded Together 2.
 - The truck code is our own, but which of the game's functions it needs was learned from the notes of Stranded Together 2.
 - The save picker is our own code too. Where the game keeps its list of saves and which function loads one was learned from the same notes.
 - [MinHook](https://github.com/TsudaKageyu/minhook) by Tsuda Kageyu, in `mod/hidden` only.

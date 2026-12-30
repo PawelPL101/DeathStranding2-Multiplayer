@@ -87,7 +87,7 @@ inline void BtLetGo(Bts& b, int i) {
     if (b.know[i].held) b.know[i].held = false;
     b.mover[i] = nullptr;
 }
-inline void BtForget(Bts& b, int i) { BtLetGo(b, i), b.mine[i] = {}, b.know[i] = {}; }
+inline void BtForget(Bts& b, int i) { ds2more::BtLeaves(b.mine[i].id, kSeat), BtLetGo(b, i), b.mine[i] = {}, b.know[i] = {}; }
 
 inline void LookForBts(Bts& b, const double* me, uint32_t area) {
     const BYTE* const w = Global(kBtWorld);
@@ -151,12 +151,19 @@ inline void BtHitsStep(Bts& b) {
         for (int k = 0; k < kBts; ++k)
             if (b.mine[k].state == 2 && b.mine[k].id == done[i].id) b.know[k].hurt += done[i].amount;
 }
-inline bool BtIsGuests(const BtMine& m, const BtRow& his, double mine_far, LONG64 now) {
-    const bool at_him = his.says & kBtAtSam;
-    if (at_him != m.at_me) return at_him;
-    if (now - m.held_since < g_echo.freq) return m.theirs;
-    const double him = (his.says >> 8) / 10.0;
-    return m.theirs ? !(mine_far + 2 < him * 0.8) : him + 2 < mine_far * 0.8;
+inline bool BtIsGuests(const BtMine& m, const BtRow& his, uint64_t id, double mine_far, LONG64 now) {
+    const ds2more::BtClaim* const c = ds2more::BtHolder(id, now, g_echo.freq);
+    const bool others = c && c->seat != kSeat, had = m.theirs && !others, at_him = his.says & kBtAtSam, at_us = m.at_me || (others && c->at_him);
+    if (at_him != at_us) return at_him;
+    if (now - m.held_since < g_echo.freq) return had;
+    const double him = (his.says >> 8) / 10.0, us = others && c->far_off < mine_far ? c->far_off : mine_far;
+    return had ? !(us + 2 < him * 0.8) : him + 2 < us * 0.8;
+}
+enum class BtPart { None, Leads, Follows };
+inline BtPart BtPartOf(const BtRow& r, bool guest) {
+    if (!g_friend_link) return guest ? BtPart::Follows : BtPart::Leads;
+    const int lead = ds2more::BtLead(&r.name, r.area);
+    return !lead ? BtPart::None : lead == ds2more::g_table.me ? BtPart::Leads : lead == static_cast<int>(ds2more::g_table.seat[kSeat].player) ? BtPart::Follows : BtPart::None;
 }
 inline void BtFollow(Bts& b, int i, const BtRow& his, LONG64 now, double dt) {
     BtMine& m = b.know[i];
@@ -234,6 +241,8 @@ inline void BtsStep(Bts& b, const LeadIn& in, bool guest, uint32_t area) {
         m.at_me = far_off < (m.at_me ? kBtLeaves : kBtAt);
         const BtRow* const his = BtCalled(b.his, r.name, area);
         const bool fell = his && his->says & kBtFell;
+        const BtPart part = BtPartOf(r, guest);
+        if (his && part == BtPart::None) m.taken = his->hurt;
         if (his) {
             ++b.both;
             if (his->hurt < m.taken) m.taken = his->hurt;
@@ -243,11 +252,13 @@ inline void BtsStep(Bts& b, const LeadIn& in, bool guest, uint32_t area) {
         if (!fell) m.struck = false;
         const bool was = m.theirs;
         if (!his || fell) m.theirs = false;
-        else m.theirs = guest ? !(his->says & kBtGuests) : BtIsGuests(m, *his, far_off, in.now);
+        else m.theirs = part == BtPart::Follows ? !(his->says & kBtGuests) : part == BtPart::Leads && BtIsGuests(m, *his, r.id, far_off, in.now);
+        if (part == BtPart::Leads && m.theirs) m.theirs = ds2more::BtClaims(r.id, kSeat, (his->says >> 8) / 10.0, his->says & kBtAtSam, in.now, g_echo.freq);
+        else if (was || part == BtPart::None) ds2more::BtLeaves(r.id, kSeat);
         if (m.theirs != was) m.held_since = in.now, ++b.turns;
         if (m.theirs && !m.at_me) BtFollow(b, i, *his, in.now, dt > 0.1 ? 0.1 : dt);
         else BtLetGo(b, i), ++b.mine_now;
-        ++b.told, BtTell(b, i, in, guest, !m.theirs, far_off);
+        ++b.told, BtTell(b, i, in, part == BtPart::Follows, !m.theirs, far_off);
     }
     LONG many = 0;
     for (int i = 0; i < kBts; ++i)

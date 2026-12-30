@@ -17,7 +17,7 @@ namespace ds2coop {
 constexpr int kSeat = DS2COOP_SEAT;
 inline bool g_friend_link = false;
 #ifndef DS2COOP_RELEASE
-#define DS2COOP_ECHO_BUILD "echo-test-69"
+#define DS2COOP_ECHO_BUILD "echo-test-70"
 #endif
 constexpr char kEchoBuild[] = DS2COOP_ECHO_BUILD;
 constexpr char kBuiltAt[] = __DATE__ " " __TIME__;
@@ -229,6 +229,9 @@ bool GuardToo(int number);
 void PrepareGuard(NearPage& page);
 void OpenGuard();
 void LogGuard();
+void PrepareCraters(NearPage& page);
+void OpenCraters();
+void LogCraters();
 void PrepareMaterials(NearPage& page);
 void OpenMaterials();
 bool SaveAskOpen(const void* options);
@@ -731,6 +734,7 @@ inline bool PrepareEcho(BYTE* base, size_t image_size) {
     PrepareRideLead(e.page);
     PrepareSeats(e.page), PrepareRideNear(e.page);
     PrepareGuard(e.page);
+    PrepareCraters(e.page);
     PrepareMaterials(e.page);
     PrepareCargoGate(e.page);
     PrepareLedger();
@@ -779,6 +783,7 @@ inline bool OpenEcho(BYTE* base) {
         OpenScanned();
         OpenGuard();
         OpenMaterials();
+        OpenCraters();
         OpenCargoGate();
         OpenCargoOwner();
         OpenLost();
@@ -952,6 +957,7 @@ inline void EchoLogLoop(LogFn log) {
         LogPresent();
         LogLead();
         LogBts();
+        LogCraters();
         LogHurt();
         LogVolleys();
         LogHappens();
