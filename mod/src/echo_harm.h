@@ -33,6 +33,14 @@ struct Harm {
 constexpr int kHarmWords = (sizeof(Harm) - offsetof(Harm, spot)) / 4;
 
 enum LateWhy : BYTE { kLateOther, kLateGone, kLateAsleep, kLateHeld, kLateSkipped, kLateWhys };
+struct Struck { uint64_t id; LONG64 at; };
+inline Struck g_struck[32];
+inline int g_struck_next = 0;
+inline LONG64 StruckAt(uint64_t id) {
+    LONG64 at = 0;
+    for (const Struck& s : g_struck) at = s.id == id && s.at > at ? s.at : at;
+    return at;
+}
 struct HarmSum {
     Harm now;
     bool used, waits;
@@ -335,6 +343,7 @@ inline void SendHarm(HarmState& h, HarmSum& s, LONG64 now) {
 }
 inline void GatherHarm(HarmState& h, const Person* people, Harm e) {
     const uint32_t as = AcrossAs(e.attack);
+    g_struck[g_struck_next++ % 32] = {e.id, Clock()};
     h.last[h.lasts++ % 8] = {e.attack, e.life, e.mind, as != 0};
     if (!as) return void(++h.not_across);
     if (!(e.life > 0) && !(e.mind > 0) && !e.all && !Bola(as) && !Shove(as)) return void(++h.no_damage);

@@ -491,6 +491,7 @@ inline void KeepNumbers(BYTE* sam) {
 #include "people_present.h"
 #include "echo_hurt.h"
 #include "player_name.h"
+#include "world_terminal.h"
 #include "building_owner.h"
 #include "title_look.h"
 #include "intro_window.h"
@@ -500,6 +501,7 @@ inline void KeepNumbers(BYTE* sam) {
 #include "multiplayer_lines.h"
 #include "lan_names.h"
 #include "save_pick.h"
+#include "save_page.h"
 #include "lan_page.h"
 #include "players_page.h"
 namespace ds2coop {
@@ -536,10 +538,14 @@ inline bool SeatHolds();
 #include "cargo_aside.h"
 #include "cargo_found.h"
 #include "world_same.h"
+#include "world_old_roads.h"
 #include "echo_lead.h"
 #include "echo_bts.h"
 #include "echo_mule_odradek.h"
 #include "echo_volley.h"
+#include "echo_murmur.h"
+#include "scene_lamps.h"
+#include "world_trains.h"
 #include "echo_scanned.h"
 #include "save_materials.h"
 #include "save_gate.h"
@@ -548,6 +554,8 @@ inline bool SeatHolds();
 #include "save_lost.h"
 #include "world_rides.h"
 #include "echo_crater.h"
+#include "echo_catcher.h"
+#include "echo_tar.h"
 #include "world_ride_swap.h"
 #include "world_ride_life.h"
 #include "world_ride_dirt.h"
@@ -671,6 +679,7 @@ inline void BodyStep(bool world, BYTE* sam, bool f5, bool f6, bool f7, bool f9) 
 #ifdef DS2COOP_RELEASE
     f5 = f6 = f7 = f9 = false;
 #endif
+    Guarded(&g_pauses.dead, "pausing together", [] { PauseStep(); });
     const bool scene = (g_echo.s.bits0 & kLeaveBits) && !g_stays;
     const bool calm = world && sam && !scene;
     g_body.world = calm;
@@ -682,7 +691,7 @@ inline void BodyStep(bool world, BYTE* sam, bool f5, bool f6, bool f7, bool f9) 
     }
     Wanted(world ? sam : nullptr);
     const bool borrowed = GearBorrowed(), keeps = KeepsHisGear();
-    const bool paused = keeps || (g_echo.s.bits0 & ((1ll << 2) | kStandBits)) != 0;
+    const bool paused = keeps || (g_echo.s.bits0 & kStandBits) != 0;
     auto stop = [&]() -> const char* {
         if (!BodyAlive()) return "gone";
         if (!world || !sam) return "loading or leaving the world";
@@ -768,7 +777,7 @@ inline void SeatWorld(bool world, BYTE* sam, bool seen) {
     if (host) PuppetsStep(world), PresentStep(world);
     CrewStep(world);
     if (host) LeadStep(world);
-    BtsStep(world), CratersStep(world);
+    BtsStep(world), CratersStep(world), CatchersStep(world), TarsStep(world);
     if (host) HappenStep(world);
     HurtStep(world), VolleyStep(world), ScannedStep(world);
     if (host) NoticedStep(world);
@@ -825,6 +834,8 @@ inline void BodyTick(bool world, BYTE* sam) {
     CrewStep(world);
     LeadStep(world);
     BtsStep(world);
+    CatchersStep(world);
+    TarsStep(world);
     CratersStep(world);
     HappenStep(world);
 #ifndef DS2COOP_RELEASE
@@ -832,6 +843,8 @@ inline void BodyTick(bool world, BYTE* sam) {
 #endif
     HurtStep(world);
     VolleyStep(world);
+    MurmurStep(world);
+    SceneLampStep(world);
     ScannedStep(world);
     NoticedStep(world);
     PlayersStep(world);
@@ -856,6 +869,7 @@ inline void BodyTick(bool world, BYTE* sam) {
     MapStep(world);
     RoadsStep(world);
     SameStep(world);
+    if (kSeat == 1) OldRoadsStep(world);
 }
 
 }

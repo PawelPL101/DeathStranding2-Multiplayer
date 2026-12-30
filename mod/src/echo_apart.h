@@ -195,6 +195,7 @@ template <class F> inline void LogApart(F log) {
     bytes = r.bytes_out, cost = a.cost, steps = a.steps, at = now;
 }
 }
+#include "world_pause.h"
 #include "echo_pair.h"
 #include "game_about.h"
 #include "lan_find.h"

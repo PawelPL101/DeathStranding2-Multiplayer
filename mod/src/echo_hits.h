@@ -101,6 +101,7 @@ inline void LogHits() {
     LogMounted();
     LogLadders();
     LogUnheld();
+    LogProps();
     LogFarSight();
     LogGear();
     LogLines();

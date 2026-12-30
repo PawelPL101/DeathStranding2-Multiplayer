@@ -118,6 +118,7 @@ struct Seat {
     const char* (*clears)(bool late) = nullptr;
     void (*shows)() = nullptr;
     long (*leaks)() = nullptr;
+    bool (*room)() = nullptr;
     bool (*cargo)(uint64_t id) = nullptr;
     bool (*person)(uint64_t id) = nullptr;
     bool (*wants)(uint64_t id, double* far_off, bool* seen) = nullptr;
@@ -232,6 +233,101 @@ struct Craters {
     volatile LONG dead = 0, kept_out = 0;
 };
 inline Craters g_craters;
+struct Fighter {
+    bool runs, won, can, hits;
+    uint64_t area[2];
+    uint32_t map, fight;
+    double at[3], far_off;
+    int turn, seat;
+};
+struct Fight {
+    Fighter me, other[kPlayers + 1];
+    int lead = 0, turns = 0, asked = 0;
+    uint64_t boss = 0;
+    uint32_t done = 0, hurt = 0;
+    bool done_won = false;
+    LONG64 done_at = 0, asked_at = 0, hit_at = 0, turn_since = 0, had[kPlayers + 1] = {};
+};
+inline Fight g_fight = {};
+inline volatile LONG g_pause_seat[kSeats] = {}, g_pause_wish = 0;
+struct TerminalUser {
+    double place[3];
+    double thing[3];
+    volatile bool has;
+    volatile LONG64 at, asked;
+};
+inline TerminalUser g_terminal_users[kSeats] = {};
+constexpr int kTrains = 40;
+struct TrainRow {
+    uint64_t key;
+    LONG64 when;
+    uint32_t name;
+    float run;
+    uint8_t line, back, rides, zero;
+    int stop;
+    uint32_t look;
+    float at, speed, waited, pos[3];
+};
+struct TrainOrder {
+    LONG64 at;
+    float pace, to, speed;
+    int stop;
+    uint32_t look;
+    bool put, dress;
+};
+struct OneTrain {
+    BYTE* train;
+    LONG64 seen, since, ran;
+    uint32_t serial, name, look;
+    LONG64 dressed;
+    double at, length;
+    float speed, waited, cruise, pos[3];
+    int stop, stops;
+    uint8_t line, back;
+    bool rides, keeps;
+    TrainOrder order;
+};
+struct TrainSeat {
+    TrainRow mine[kTrains] = {}, his[kTrains] = {};
+    int number = 0;
+    LONG64 lag = 0;
+    bool open = false, fresh = false;
+};
+struct Trains {
+    SRWLOCK lock = SRWLOCK_INIT;
+    OneTrain train[kTrains] = {};
+    TrainSeat seat[kSeats];
+    LONG64 runs = 0, decided = 0;
+    uint32_t serials = 0;
+    int lead = -1;
+    double worst = 0;
+    LONG puts = 0, followed = 0, dressed = 0;
+    bool on = false;
+};
+inline Trains g_trains;
+inline bool g_joining = false;
+inline bool g_alights = false;
+inline bool RidesTrain(const double* at, LONG64 now, LONG64 second) {
+    bool rides = false;
+    AcquireSRWLockShared(&g_trains.lock);
+    for (const OneTrain& t : g_trains.train) {
+        const double x = t.pos[0] - at[0], y = t.pos[1] - at[1], z = t.pos[2] - at[2];
+        rides = rides || (t.train && t.rides && now - t.seen < second && x * x + y * y + z * z < 20 * 20);
+    }
+    ReleaseSRWLockShared(&g_trains.lock);
+    return rides;
+}
+constexpr int kNotedLamps = 24;
+struct NotedLamp {
+    volatile LONG state;
+    bool stood;
+    BYTE* light;
+    LONG64 since;
+};
+inline NotedLamp g_noted_lamps[kNotedLamps] = {};
+inline volatile LONG g_lamps_noted = 0;
+inline bool g_lamps_on = false;
+inline int g_tar_here[kSeats * 2] = {};
 inline int BtLead(const void* name, uint32_t area) {
     int lead = g_table.me;
     for (int i = 1; lead && i <= kSeats; ++i) {
@@ -282,6 +378,11 @@ inline long OthersLeak(int seat) {
     for (int i = 1; i <= kSeats; ++i)
         if (i != seat && g_table.seat[i].leaks) n += g_table.seat[i].leaks();
     return n;
+}
+inline bool OthersRoom(int seat) {
+    for (int i = 1; i <= kSeats; ++i)
+        if (i != seat && g_table.seat[i].room && g_table.seat[i].room()) return true;
+    return false;
 }
 inline bool BodyOfAnother(const void* entity) {
     if (!entity) return false;

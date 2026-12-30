@@ -360,7 +360,7 @@ inline HurtIn HurtInNow(bool world) {
     HurtIn in = {};
     in.now = Clock();
     BYTE *const sam = static_cast<BYTE*>(g_echo.sam_entity), *const co = Global(kAreaCoordinator);
-    if (!world || !g_two_pcs || !sam || !g_echo.sam_model || !co || !Rd<BYTE>(co, 0xA8) || (g_echo.s.bits0 & (kLeaveBits | kStandBits | 1ll << 2)) || !TimeRuns() || g_leave.phase != LeavePhase::Idle) return in;
+    if (!world || !g_two_pcs || !sam || !g_echo.sam_model || !co || !Rd<BYTE>(co, 0xA8) || (g_echo.s.bits0 & (kLeaveBits | kStandBits)) || !TimeRuns() || g_leave.phase != LeavePhase::Idle) return in;
     if (!SkyInNow(true).open || PairAway()) return in;
     in.sam = sam, in.area = Rd<uint16_t>(co, 0x50), in.state = g_ears.state;
     memcpy(in.me, sam + 0xE8, 24);

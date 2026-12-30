@@ -35,6 +35,23 @@ inline bool Arrives(Arriving& a, LONG64 bits, int room_step, LONG64 now) {
 
 constexpr int kStayFor = 20;
 constexpr double kStayNear = 15, kStayJump = 2;
+struct Train {
+    bool rode = false;
+    int jumps = 0;
+    double last[3] = {};
+    LONG64 off = 0;
+};
+inline int OnTrain(bool scene, const double* at, LONG64 now) {
+    static Train t;
+    if (scene && ds2more::RidesTrain(at, now, g_echo.freq)) {
+        t.rode = true, t.jumps = 0, t.off = now, memcpy(t.last, at, 24);
+        return ds2more::g_alights = false, 1;
+    }
+    if (!t.rode || !scene || now - t.off > 40 * g_echo.freq) return t.rode = ds2more::g_alights = false, 0;
+    if (Metres(at, t.last) > 2) ++t.jumps;
+    memcpy(t.last, at, 24), ds2more::g_alights = t.jumps > 1;
+    return t.jumps == 1 ? 2 : 1;
+}
 struct Staying {
     bool known = false, over = false;
     double from[3] = {}, last[3] = {};
@@ -44,9 +61,13 @@ inline bool StaysHere(Staying& s, LONG64 bits, int room_step, const double* at, 
     constexpr LONG64 room = 1ll << 3, scene = 1ll << 6 | 1ll << 7;
     const LONG64 leave = bits & kLeaveBits;
     if (!at) return s = Staying{}, false;
-    if (!leave) return s = Staying{}, s.known = true, memcpy(s.from, at, 24), memcpy(s.last, at, 24), false;
+    if (!leave) return OnTrain(false, at, now), s = Staying{}, s.known = true, memcpy(s.from, at, 24), memcpy(s.last, at, 24), false;
+    if (const int train = OnTrain(!(leave & ~(room | scene)), at, now)) {
+        s = Staying{}, s.known = true, memcpy(s.from, at, 24), memcpy(s.last, at, 24);
+        return train == 1;
+    }
     if (!s.known || s.over) return false;
-    if (!s.since) s.since = now;
+    if (!s.since || (bits & 1)) s.since = now;
     const bool inside = (leave & room) && (room_step >= 3 || Metres(at, s.last) > kStayJump);
     memcpy(s.last, at, 24);
     s.over = (leave & ~(room | scene)) || inside || now - s.since > kStayFor * g_echo.freq || !(Metres(at, s.from) <= kStayNear);

@@ -359,9 +359,23 @@ inline bool TrackLoop(void* inst) {
 constexpr int kResting = 8, kPrivateRoom = 36;
 inline int SamStateNow() { return g_ears.state; }
 inline bool Resting() { return g_ears.state == kResting || g_ears.state == kPrivateRoom; }
+struct CrowdOne;
+inline CrowdOne* CrowdOf(const BYTE* owner);
+inline void NoteCrowd(const BYTE* owner, const char* name, bool voice);
+inline void MurmurSays(CrowdOne* who, BYTE* sound);
+inline bool MurmurTalks(const BYTE* owner);
 inline void NoteTalk(BYTE* comp, BYTE* msg) {
     const int whose = WhoseSound(Rd<BYTE*>(comp, 0x48)), n = Rd<int>(msg, 0x80);
     BYTE* list = Rd<BYTE*>(msg, 0x88);
+    if (whose < 0 && CrowdOf(Rd<BYTE*>(comp, 0x48)))
+        for (int i = 0; list && i < n && i < 8; ++i)
+            if (const BYTE* const s = Rd<BYTE*>(list, i * 0x18)) {
+                const BYTE* const r = Rd<BYTE*>(s, 0x38);
+                char named[40];
+                _snprintf_s(named, _TRUNCATE, "%08X d%d s%d%d%d%d t%d", _byteswap_ulong(Rd<uint32_t>(s, 0x10)), s[0x20], s[0x30], s[0x33], s[0x34], s[0x35], r != nullptr);
+                NoteCrowd(Rd<BYTE*>(comp, 0x48), named, true);
+                if (r) MurmurSays(CrowdOf(Rd<BYTE*>(comp, 0x48)), const_cast<BYTE*>(r));
+            }
     for (int i = 0; whose >= 0 && list && i < n && i < 8; ++i) {
         BYTE* s = Rd<BYTE*>(list, i * 0x18);
         if (!s) continue;
@@ -402,6 +416,139 @@ inline bool MarkShot(BYTE* inst) {
         if (s == inst || !InterlockedCompareExchangePointer(reinterpret_cast<void* volatile*>(&s), inst, nullptr)) return true;
     return false;
 }
+struct CrowdOne { volatile LONG64 id; volatile LONG led; };
+inline CrowdOne g_crowd[96];
+struct CrowdKind { char name[56]; bool voice; LONG own, led; };
+struct Crowd { SRWLOCK lock = SRWLOCK_INIT; int kinds = 0; LONG lost = 0; CrowdKind kind[160] = {}; };
+inline Crowd g_crowd_heard;
+inline CrowdOne* CrowdOf(const BYTE* owner) {
+    const LONG64 id = owner ? Rd<LONG64>(owner, 0x320) : 0;
+    if (id)
+        for (CrowdOne& c : g_crowd)
+            if (c.id == id) return &c;
+    return nullptr;
+}
+inline void NoteCrowd(const BYTE* owner, const char* name, bool voice) {
+    const CrowdOne* const who = CrowdOf(owner);
+    if (!who || !name) return;
+    AcquireSRWLockExclusive(&g_crowd_heard.lock);
+    Crowd& c = g_crowd_heard;
+    int k = 0;
+    while (k < c.kinds && strncmp(c.kind[k].name, name, sizeof(c.kind[k].name) - 1)) ++k;
+    if (k < 160) {
+        if (k == c.kinds) ++c.kinds, c.kind[k] = {}, strncpy_s(c.kind[k].name, name, _TRUNCATE), c.kind[k].voice = voice;
+        ++(who->led ? c.kind[k].led : c.kind[k].own);
+    } else ++c.lost;
+    ReleaseSRWLockExclusive(&g_crowd_heard.lock);
+}
+inline void LogCrowd() {
+    if (kSeat != 1 || !g_log_now || !g_crowd_heard.kinds) return;
+    static CrowdKind kind[160];
+    AcquireSRWLockShared(&g_crowd_heard.lock);
+    const int n = g_crowd_heard.kinds;
+    memcpy(kind, g_crowd_heard.kind, sizeof(kind));
+    ReleaseSRWLockShared(&g_crowd_heard.lock);
+    for (int from = 0, part = 1; from < n; ++part) {
+        char line[1500] = "";
+        size_t at = 0;
+        for (; from < n && at < sizeof(line) - 120; ++from)
+            _snprintf_s(line + at, sizeof(line) - at, _TRUNCATE, " | %s%s %ld/%ld", kind[from].voice ? "VOICE " : "", kind[from].name, kind[from].own, kind[from].led), at = strlen(line);
+        g_log_now("sounds of enemies near, own/led, %d of %d%s", part, n, line);
+    }
+}
+enum TwinFrom : BYTE { kTwinWorld, kTwinSent, kTwinBody, kTwinMine };
+constexpr uint32_t kOfMod = 0x40000000;
+inline void MurmurSilent(BYTE* inst);
+inline void MurmurHeard(CrowdOne* who, BYTE* wrapper, BYTE* sound);
+inline bool MurmurMutes(CrowdOne* who);
+struct Twin { LONG64 at; const BYTE *what, *owner; double place[3]; BYTE from; };
+struct TwinKind { char name[56]; BYTE a, b; LONG count; float apart, late; };
+struct Twins { SRWLOCK lock = SRWLOCK_INIT; Twin last[128] = {}; int next = 0, kinds = 0; TwinKind kind[96] = {}; LONG all = 0; };
+inline Twins g_twins;
+inline void NoteTwin(const BYTE* what, const BYTE* owner, int whose, bool contact, bool of_mod) {
+    if (!what || !owner) return;
+    Twin t = {Now(), what, owner, {}, static_cast<BYTE>(of_mod ? kTwinSent : whose == 2 || contact ? kTwinBody : whose == 0 || whose == 1 ? kTwinMine : kTwinWorld)};
+    memcpy(t.place, owner + 0xE8, 24);
+    AcquireSRWLockExclusive(&g_twins.lock);
+    for (const Twin& o : g_twins.last) {
+        if (o.what != what || t.at - o.at > g_echo.freq / 2 || (o.from == t.from && t.from != kTwinSent && !(t.from == kTwinWorld && o.owner == owner && t.at - o.at < g_echo.freq / 8))) continue;
+        const double d = sqrt((o.place[0] - t.place[0]) * (o.place[0] - t.place[0]) + (o.place[1] - t.place[1]) * (o.place[1] - t.place[1]) + (o.place[2] - t.place[2]) * (o.place[2] - t.place[2]));
+        if (!(d < 4)) continue;
+        char name[56];
+        const char* const from = Rd<const char*>(what, 0xB0);
+        strncpy_s(name, from ? from : "?", _TRUNCATE);
+        int k = 0;
+        while (k < g_twins.kinds && !(g_twins.kind[k].a == o.from && g_twins.kind[k].b == t.from && !strcmp(g_twins.kind[k].name, name))) ++k;
+        if (k < 96) {
+            TwinKind& n = g_twins.kind[k];
+            if (k == g_twins.kinds) ++g_twins.kinds, n = {}, memcpy(n.name, name, sizeof(name)), n.a = o.from, n.b = t.from;
+            ++n.count, n.apart = static_cast<float>(d), n.late = static_cast<float>(static_cast<double>(t.at - o.at) / static_cast<double>(g_echo.freq));
+        }
+        ++g_twins.all;
+        break;
+    }
+    g_twins.last[g_twins.next++ % 128] = t;
+    ReleaseSRWLockExclusive(&g_twins.lock);
+}
+inline volatile LONG g_cues_left = 0;
+inline bool CueOfHis(const BYTE* what) {
+    char name[56];
+    const char* const from = what ? Rd<const char*>(what, 0xB0) : nullptr;
+    if (!from) return false;
+    strncpy_s(name, from, _TRUNCATE);
+    if (strncmp(name, "sd_sfx_odr_sam_warning", 22) && strncmp(name, "sd_sfx_bb_feaver", 16)) return false;
+    bool mine = false;
+    const LONG64 now = Now();
+    AcquireSRWLockShared(&g_twins.lock);
+    for (const Twin& o : g_twins.last) mine = mine || (o.what == what && o.from == kTwinMine && now - o.at < g_echo.freq * 2);
+    ReleaseSRWLockShared(&g_twins.lock);
+    return mine;
+}
+struct Rattling { const BYTE* owner; LONG64 last; int row; };
+inline Rattling g_rattling[8] = {};
+inline volatile LONG g_rattles = 0;
+inline bool Rattles(const BYTE* what, const BYTE* owner) {
+    char name[24];
+    const char* const from = what && owner ? Rd<const char*>(what, 0xB0) : nullptr;
+    if (!from) return false;
+    strncpy_s(name, from, _TRUNCATE);
+    if (strncmp(name, "sd_sfx_body_impact", 18)) return false;
+    const LONG64 now = Now();
+    AcquireSRWLockExclusive(&g_twins.lock);
+    Rattling* one = &g_rattling[0];
+    for (Rattling& o : g_rattling) {
+        if (o.owner == owner) { one = &o; break; }
+        if (o.last < one->last) one = &o;
+    }
+    if (one->owner != owner || now - one->last > g_echo.freq / 8) one->owner = owner, one->row = 0;
+    one->last = now;
+    const bool on = ++one->row > 10;
+    ReleaseSRWLockExclusive(&g_twins.lock);
+    return on;
+}
+inline bool CloseToHim();
+inline void LogTwins() {
+    static const char* const from[] = {"game", "sent", "his body", "mine"};
+    if (kSeat != 1 || !g_log_now || !g_twins.all) return;
+    AcquireSRWLockShared(&g_twins.lock);
+    static TwinKind kind[96];
+    const int n = g_twins.kinds;
+    const LONG all = g_twins.all;
+    memcpy(kind, g_twins.kind, sizeof(kind));
+    ReleaseSRWLockShared(&g_twins.lock);
+    char line[1400] = "";
+    size_t at = 0;
+    for (int shown = 0; shown < 16 && at < sizeof(line) - 160; ++shown) {
+        int best = -1;
+        for (int k = 0; k < n; ++k)
+            if (kind[k].count && (best < 0 || kind[k].count > kind[best].count)) best = k;
+        if (best < 0) break;
+        const TwinKind& b = kind[best];
+        _snprintf_s(line + at, sizeof(line) - at, _TRUNCATE, " | %s x%ld %s+%s %.0f ms %.1f m", b.name, b.count, from[b.a], from[b.b], b.late * 1000, b.apart), at = strlen(line);
+        kind[best].count = 0;
+    }
+    g_log_now("sounds heard twice: %ld, %d kinds, signals of his left out %ld, blows without end left out %ld%s", all, n, g_cues_left, g_rattles, line);
+}
 inline void Stopped(void* inst);
 inline void VolleySoundMade(BYTE* wrapper, BYTE* owner);
 inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
@@ -411,6 +558,9 @@ inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
     bool lasts = false;
     int whose = -1;
     const bool contact = on && t_his_contact;
+    bool mute = false;
+    const bool of_mod = wrapper && Rd<uint32_t>(wrapper, 0x40) & kOfMod;
+    if (of_mod) { const uint32_t flags = Rd<uint32_t>(wrapper, 0x40) & ~kOfMod; memcpy(wrapper + 0x40, &flags, 4); }
     if (on && !contact) __try {
             BYTE* comp = rep ? Rd<BYTE*>(rep, 0x20) : nullptr;
             owner = comp ? Rd<BYTE*>(comp, 0x48) : nullptr;
@@ -420,6 +570,15 @@ inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
             ride = whose == 2 ? nullptr : RideUnder(owner);
             BYTE* const from = Rd<BYTE*>(wrapper, 8);
             const BYTE* const what = from ? Loaded(Rd<BYTE*>(from, 0x178)) : nullptr;
+            if (whose == 2 && CloseToHim() && CueOfHis(what)) mute = true, InterlockedIncrement(&g_cues_left);
+            if ((whose >= 0 || of_mod) && Rattles(what, owner)) mute = true, sound = nullptr, InterlockedIncrement(&g_rattles);
+            if (whose < 0 && what && !of_mod)
+                if (CrowdOne* const one = CrowdOf(owner)) {
+                    NoteCrowd(owner, Rd<const char*>(what, 0xB0), false);
+                    if (MurmurMutes(one)) mute = true;
+                    else MurmurHeard(one, wrapper, const_cast<BYTE*>(what));
+                }
+            if (!mute) NoteTwin(what, owner, whose, false, of_mod);
             lasts = wrapper[0x100] == 1 || !(Rd<uint32_t>(wrapper, 0x40) & 0x20) || (what && what[0x74]);
             if (ride && lasts) {
                 BYTE* const inst = Rd<BYTE*>(wrapper, 8);
@@ -439,6 +598,7 @@ inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
     reinterpret_cast<void (*)(BYTE*, BYTE*)>(g_ears.play.call_original)(wrapper, rep);
     t_his_shot = false, t_for_him = false;
     if (on) __try {
+            if (void* inst = Rd<void*>(wrapper, 8); inst && mute) MurmurSilent(static_cast<BYTE*>(inst));
             if (void* inst = Rd<void*>(wrapper, 8)) Stopped(inst);
         } __except (ListenFault(GetExceptionInformation(), 2)) {
         }
@@ -465,6 +625,10 @@ inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
 }
 inline void StartTalkHook(BYTE* comp, BYTE* msg) {
     const bool fresh = Listening() && comp && msg && !msg[0x90];
+    if (fresh) __try {
+            if (!MurmurTalks(Rd<BYTE*>(comp, 0x48))) return;
+        } __except (ListenFault(GetExceptionInformation(), 6)) {
+        }
     reinterpret_cast<void (*)(BYTE*, BYTE*)>(g_ears.talk.call_original)(comp, msg);
     if (fresh) __try {
             if (msg[0x90]) NoteTalk(comp, msg);

@@ -50,7 +50,7 @@ inline const char* WhyNotAlone() {
     return nullptr;
 }
 inline bool WorldPartsBroke() {
-    return g_builds.dead || g_standing_dead || g_wears.dead || g_wears.hook_dead || g_roads.dead || g_same.dead || g_same.late_dead || g_happens.dead || g_harm.dead || g_puppets.dead || g_lead.dead || g_rope.dead || g_lift_dead;
+    return g_builds.dead || g_standing_dead || g_wears.dead || g_wears.hook_dead || g_roads.dead || g_same.dead || g_same.late_dead || g_old.dead || g_happens.dead || g_harm.dead || g_puppets.dead || g_lead.dead || g_rope.dead || g_lift_dead;
 }
 inline const char* WhatHolds() {
     const SaveGate& s = g_gate;

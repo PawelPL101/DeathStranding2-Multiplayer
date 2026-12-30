@@ -44,6 +44,8 @@ struct Rope {
     int phase = 0, ticks = 0, number = 0, again = 0;
     BYTE* building = nullptr;
     BYTE* volatile part = nullptr;
+    LONG64 thrown = 0;
+    int throws = 0;
     LONG64 key = 0, tried = 0, tried_for = 0, bends_of = 0, logged = 0;
     BYTE fields[kRopeKept] = {}, bit2 = 0, woke = 0;
     BYTE shape[kRopeShapeBytes] = {};
@@ -262,6 +264,26 @@ inline void RopeLetGo(Rope& r, BYTE* m, const char* why) {
     if (p) RopeLine(r, why, m, b, p), Call<void>(kRopeClean, p + kRopeIn, 0);
     r.again = kRopeQuiet, RopeBack(r, b, p);
 }
+constexpr double kRopeFlies = 5;
+inline bool RopeThrow(Rope& r, BYTE* m, LONG64 now) {
+    BYTE* const b = m ? RopeOf(m, r.number) : nullptr;
+    BYTE* const p = b && b == r.building ? RopePart(b) : nullptr;
+    if (r.phase != 2 || !p || p != r.part || (p[0x710] & 1) || !RopeReady(b, p)) return false;
+    const auto* const pole = reinterpret_cast<const double*>(StandingPlace(m, b));
+    const double x = static_cast<double>(Rd<float>(p, 0x5B0)) - pole[0], y = static_cast<double>(Rd<float>(p, 0x5B4)) - pole[1], away = sqrt(x * x + y * y);
+    if (!(away > 0.02 && away < 500)) return false;
+    const float to[5] = {static_cast<float>(x / away), static_cast<float>(y / away), 0, 0, static_cast<float>(away)}, all = 1;
+    memcpy(p + 0xE0, to, 20), Put4(p, 0xF4, -1), memcpy(p + 0x70C, &all, 4);
+    p[0x711] |= 1, p[0x708] = 1, b[0x8A1] = 1;
+    return r.phase = 3, r.thrown = now, ++r.throws, RopeLine(r, "he throws it away", m, b, p), true;
+}
+inline bool RopeFlying(Rope& r, BYTE* m, LONG64 now, bool again) {
+    BYTE* const b = m ? RopeOf(m, r.number) : nullptr;
+    BYTE* const p = b && b == r.building ? RopePart(b) : nullptr;
+    const bool mine = p && (p[0x710] & 1);
+    if (p && p == r.part && !mine && !again && now - r.thrown < static_cast<LONG64>(kRopeFlies * static_cast<double>(g_echo.freq))) return b[0x8A1] = 1, true;
+    return r.phase = 0, r.part = nullptr, ++r.let_go, false;
+}
 inline uint32_t RopeFlags(const RopeHeld& h, LONG64 at) {
     uint32_t flags = kRopeSent;
     LONG64 newest = 0, oldest = INT64_MAX;
@@ -328,6 +350,13 @@ inline void ShowRope(Rope& r, const RopeIn& in, BYTE* m) {
     if (RopeAgain(r, m)) return;
     const char* const why = !in.world || !m ? "this PC leaves the world" : in.leaving ? "this player leaves the game" : !in.two || !in.open ? "the line is closed" : !in.shown ? "he is not shown" :
                             h.state != 2 || (r.phase && !RopeSameHold(r, h)) ? "he let go" : !in.hands ? "his hands are not known" : nullptr;
+    const bool stays = in.world && m && !in.leaving && in.two && in.open;
+    if (r.phase == 3) {
+        if (!stays) return RopeLetGo(r, m, why ? why : "he is gone");
+        if (RopeFlying(r, m, in.now, h.state == 2 && !RopeSameHold(r, h))) return;
+        if (why) return;
+    }
+    if (why && stays && r.phase == 2 && h.state != 2 && RopeThrow(r, m, in.now)) return;
     if (why) return RopeLetGo(r, m, why);
     if (!r.phase) {
         if (h.since > in.shown_at || (r.tried_for == h.since && in.now - r.tried < g_echo.freq / 2)) return;
@@ -470,9 +499,9 @@ inline void OpenRope() {
 inline void LogRope() {
     const Rope& r = g_rope;
     if (!g_log_now || !g_two_pcs) return;
-    g_log_now("the rope of an anchor: %s | mine told %d times, holds %d now | his: %s; taken %d, let go %d, by its place %d; no such anchor %d, not ready %d, my Sam on it %d, too far %d, anchor gone %d | no arms asked %ld times | "
+    g_log_now("the rope of an anchor: %s | mine told %d times, holds %d now | his: %s; taken %d, let go %d (thrown %d), by its place %d; no such anchor %d, not ready %d, my Sam on it %d, too far %d, anchor gone %d | no arms asked %ld times | "
               "refused %ld, not told %d | not offered to my Sam while he hangs on it %ld, my hold blinked %d | the start of his hold shifted %d times by %.2f ms at the most",
-              !r.on ? "OFF (the game's code differs)" : r.dead ? "OFF AFTER A FAULT" : "on", r.told, r.holds, r.phase == 2 ? "runs through his hands" : r.phase ? "just taken" : "nobody", r.taken, r.let_go, r.by_place, r.no_anchor,
+              !r.on ? "OFF (the game's code differs)" : r.dead ? "OFF AFTER A FAULT" : "on", r.told, r.holds, r.phase == 2 ? "runs through his hands" : r.phase ? "just taken" : "nobody", r.taken, r.let_go, r.throws, r.by_place, r.no_anchor,
               r.not_ready, r.my_sam, r.too_far, r.gone, r.skipped, r.refused, r.unsafe, r.not_offered, r.blinks, r.shifts, r.most_shift * 1000);
 }
 

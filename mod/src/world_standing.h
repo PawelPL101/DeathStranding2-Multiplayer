@@ -12,7 +12,7 @@ constexpr float kTouch = 0.3f;
 constexpr int kHeldAgain = 10, kNeverCame = 60;
 
 struct StandingSpot { double at[3]; float turn[9], low[3], high[3]; };
-struct StandingNear { StandingSpot spot; uint16_t area; };
+struct StandingNear { StandingSpot spot; uint16_t area; bool slim; };
 struct StandingHeld { uint32_t number; LONG64 until; int why; };
 struct Standing {
     bool tells = false, open = false, known = false, me = false, still = false;
@@ -86,6 +86,8 @@ inline bool SpotHolds(const StandingSpot& s, const double* at) {
     }
     return true;
 }
+constexpr double kSlimSpot = 0.35;
+inline bool SlimKind(BYTE kind) { return kind == kLadder || kind == kAnchor; }
 inline bool MadeHere(const Builds& b, int number) {
     for (const Build& e : b.his)
         if (e.number_here == number) return true;
@@ -193,7 +195,7 @@ inline void StandingLook(Builds& b, BYTE* m) {
         s.online += o[0x30] == 2;
         if (SameAside(o)) continue;
         if (o[0x30] == 2 && MadeForHim(b, Rd<int>(o, 0x70))) continue;
-        g_standing_near[s.neighbours++] = {StandingSpotOf(StandingSettings(m, o[0x28], o[0x29]), StandingPlace(m, o)), Rd<uint16_t>(o, 0x32)};
+        g_standing_near[s.neighbours++] = {StandingSpotOf(StandingSettings(m, o[0x28], o[0x29]), StandingPlace(m, o)), Rd<uint16_t>(o, 0x32), SlimKind(o[0x28])};
     }
 }
 inline int StandingComing(BYTE* m, int* others) {
@@ -221,9 +223,11 @@ inline int StandingWhy(Builds& b, BYTE* m, const Build& e, const BuildIn& in) {
     if (all >= kMostAll || s.online + coming >= kMostOnline) return 3;
     const StandingSpot spot = StandingSpotOf(StandingSettings(m, e.record[0], 0xE), e.record + 0x10);
     const uint16_t area = Rd<uint16_t>(e.record, 6);
+    const bool slim = SlimKind(e.record[0]);
     for (int i = 0; i < s.neighbours; ++i)
-        if (g_standing_near[i].area == area && SpotsMeet(spot, g_standing_near[i].spot)) return 1;
-    return s.me && SpotHolds(spot, s.my_at) ? 2 : 0;
+        if (g_standing_near[i].area == area && (slim || g_standing_near[i].slim ? slim == g_standing_near[i].slim && Apart2(spot.at, g_standing_near[i].spot.at) < kSlimSpot * kSlimSpot
+                                                                               : SpotsMeet(spot, g_standing_near[i].spot))) return 1;
+    return !slim && s.me && SpotHolds(spot, s.my_at) ? 2 : 0;
 }
 inline bool StandingMay(Builds& b, BYTE* m, const Build& e, const BuildIn& in) {
     if (g_standing.still) return false;

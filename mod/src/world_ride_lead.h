@@ -253,6 +253,7 @@ inline void LeadSet(RideLead& l, BYTE* v, const LeadOrder& o) {
     if (!body || !Rd<BYTE*>(body, 0x58)) return;
     Call<void>(kBodyPlace, body, static_cast<BYTE*>(at), static_cast<float*>(speed), static_cast<float*>(spin)), InterlockedIncrement(&l.sets);
 }
+inline void HeGoesAlong(const BYTE* v);
 inline void RideShowsHook(BYTE* mover) {
     BYTE* const v = mover ? Rd<BYTE*>(mover, 0x48) : nullptr;
     LeadOrder o;
@@ -261,6 +262,11 @@ inline void RideShowsHook(BYTE* mover) {
         } __except (FeatureFault(GetExceptionInformation(), &g_lead_ride.dead, "showing his vehicle")) {
         }
     reinterpret_cast<void (*)(BYTE*)>(g_lead_ride.shows.call_original)(mover);
+    static volatile LONG along_dead = 0;
+    if (kSeat == 1 && v && !g_echo.off && !along_dead) __try {
+            HeGoesAlong(v);
+        } __except (FeatureFault(GetExceptionInformation(), &along_dead, "what he wears, with his vehicle")) {
+        }
 }
 
 inline void LeadShow(RideLead& l, bool real) {
@@ -374,6 +380,13 @@ inline void HeGoes(const BYTE* from, const BYTE* to) {
         if (q.used && q.entity && q.shown && q.set && !q.ride && !q.loose && PieceAlive(q)) go(q.entity, q.place);
 }
 inline bool SeatAfter();
+inline bool SeatCarries(const BYTE* v);
+inline void HeGoesAlong(const BYTE* v) {
+    RideLead& l = g_lead_ride;
+    if (!g_two_pcs || !g_echo.sam_entity || SeatCarries(v) || v != l.v || !RideLeadOn() || !l.shown || !RideAlive(l.v, l.weak)) return;
+    alignas(16) BYTE now[0x40] = {};
+    memcpy(now, v + 0xE8, 0x3C), HeGoes(l.at, now);
+}
 inline void AfterFrame() {
     RideLead& l = g_lead_ride;
     if (!g_two_pcs || g_echo.off || !g_echo.sam_entity || SeatAfter()) return;

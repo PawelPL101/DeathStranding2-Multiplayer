@@ -285,11 +285,13 @@ inline void LobbyDoor(SteamLobby& b, int64_t now) {
     }
     if (b.said_players != others + 1 && LobbyWrites(b, m, kLobbyPlayers, "%llu", static_cast<uint64_t>(others + 1))) b.said_players = others + 1, LobbySays(b, b.has.number);
 }
+inline bool g_lobby_waits = true;
+inline bool HostIsIn() { return !g_lobby_waits || (!g_echo.on_title && g_echo.world_since && g_echo.sam_model && Now() - g_echo.world_since > g_echo.freq * kSettles); }
 inline void LobbyHosts(SteamLobby& b, int64_t now) {
     void* const m = b.f->lobbies();
     if (!m) return;
     if (b.does == LobbyDoes::Nothing) {
-        if (now < b.again) return;
+        if (now < b.again || !HostIsIn()) return;
         b.call = {b.f->CreateLobby(m, kLobbyFriendsOnly, kLobbySeats), 0, now}, b.does = LobbyDoes::Making;
         if (!b.call.call) return b.does = LobbyDoes::Nothing, b.again = now + kLobbyAgain, Event("steam: a lobby cannot be asked for. Tried again in 5 s");
         return LobbySays(b, 0);

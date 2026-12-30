@@ -18,6 +18,8 @@ constexpr BYTE kGoTitleCode[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74,
 inline bool CanGoTitle() { return !memcmp(g_echo.base + kGoTitle, kGoTitleCode, sizeof(kGoTitleCode)); }
 inline void GoTitle() { Call<void>(kGoTitle, static_cast<BYTE>(1), static_cast<BYTE>(1), static_cast<BYTE>(0)); }
 constexpr char kNotSaved[] = "Your progress could not be saved. Your last save is kept.";
+constexpr char kNotSavedNow[] = "Your progress can't be saved right now. Get out of vehicles, water and danger first, or leave now and keep your last save.";
+constexpr char kNotSavedRoom[] = "You're in another player's Private Room. Go to the surface to save your progress, or leave now and keep your last save.";
 constexpr char kWillSave[] = "Your progress will be saved, and you will return to the title screen.";
 constexpr int kSaveLimit = 20, kClearLimit = 3;
 
@@ -51,9 +53,18 @@ inline bool ShipSaveBad();
 inline bool ShipSaveWaited();
 inline bool ShipSaveJudge(int state);
 inline bool ShipRefusesSave();
+constexpr uint32_t kSamStands = 0xDA12B0;
+inline bool RoomOfHis() {
+    if (!(g_echo.s.bits0 & (1ll << 3))) return false;
+    const double* const me = Call<const double*>(kSamStands);
+    for (const Build& e : g_builds.his)
+        if (me && e.state && e.number_here && e.record[0] == 2 && fabs(Rd<double>(e.record, 0x10) - me[0]) < 15 && fabs(Rd<double>(e.record, 0x18) - me[1]) < 15) return true;
+    return false;
+}
 inline uint64_t WhatRefuses() {
     BYTE* const m = Global(kSaveManager);
     if (!m || !g_echo.unsave_mask.call_original) return ~0ull;
+    if (RoomOfHis() || ds2more::OthersRoom(kSeat)) return 1ull << 63;
     if (ShipRefusesSave()) return 1ull << 63;
     alignas(16) uint64_t allow[5] = {8ull | 3ull << 57 | 1ull << 60, 0, 8, 0, 0}, why = 0;
     reinterpret_cast<uint64_t* (*)(void*, uint64_t*, const void*)>(g_echo.unsave_mask.call_original)(m, &why, allow);
@@ -259,7 +270,7 @@ inline void AskTitleHook(BYTE* menu) {
         const uint64_t why = s.failed ? 0 : WhatRefuses();
         if (!s.failed && !why) return SayInQuestion(kWillSave);
         Event("disconnect: the question says that it cannot save (%s, reasons %llX)", s.failed ? "the last try failed" : "the game would refuse", why);
-        SayInQuestion(kNotSaved);
+        SayInQuestion(s.failed ? kNotSaved : RoomOfHis() || ds2more::OthersRoom(kSeat) ? kNotSavedRoom : kNotSavedNow);
         s.told = true, s.failed = false;
     });
 }

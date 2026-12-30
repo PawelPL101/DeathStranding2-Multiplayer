@@ -378,9 +378,22 @@ inline void SkyLoads(Sky& s, const SkyIn& in, const SkyNow& now) {
     SkyAsk ask;
     if (SkyPlanClock(s, in, now, &ask) && ask.what == 2) SkySet(s, ask.clock, ask), ++s.load_sets;
 }
+inline bool SkyRests(const Sky& s, const SkyIn& in) {
+    SkyIn runs = in;
+    runs.his &= ~kWordStands;
+    return (in.his & kWordStands) && SkyBase(s, runs) == kSkyFollows;
+}
+inline bool SkyRestsClock(const SkyIn& in, SkyAsk* ask) {
+    const BYTE* gm = Global(kGameModule);
+    BYTE* const clock = gm ? Rd<BYTE*>(gm, 0x58) : nullptr;
+    if (!clock) return false;
+    *ask = {}, ask->clock = clock, ask->at = in.qpc, ask->what = 1, ask->factor = 0;
+    return true;
+}
 inline void SkyFollow(Sky& s, const SkyIn& in) {
     SkyCount& n = s.n;
     const int base = SkyBase(s, in);
+    const bool rests = SkyRests(s, in);
     const SkyNow now = s.his.now;
     const bool own_place = SkyOwnTime(in.mine & 0xFFFF) || SkyOwnTime(in.his & 0xFFFF) || SkyOwnTime(now.area);
     int why = base;
@@ -392,6 +405,7 @@ inline void SkyFollow(Sky& s, const SkyIn& in) {
     if (InterlockedCompareExchange(&o.state, 3, 0) == 0 || InterlockedCompareExchange(&o.state, 3, 1) == 1) {
         bool have = false;
         if (why == kSkyFollows) Guarded(&s.dead, "the shared time of day", [&] { have = SkyPlanClock(s, in, now, &o.ask); });
+        else if (rests && !own_place) Guarded(&s.dead, "the shared time of day", [&] { have = SkyRestsClock(in, &o.ask); });
         InterlockedExchange(&o.state, have ? 1 : 0);
     } else {
         ++n.order_busy;
@@ -403,7 +417,7 @@ inline void SkyFollow(Sky& s, const SkyIn& in) {
     if (InterlockedCompareExchange(&p.state, 3, 0) == 0 || InterlockedCompareExchange(&p.state, 3, 1) == 1) {
         wait = kSkyAsClock;
         bool have = false;
-        Guarded(&s.rows_dead, "the shared weather", [&] { wait = SkyPlanWeather(s, in, base, own_place, now, &p), have = wait == kSkyWrites; });
+        Guarded(&s.rows_dead, "the shared weather", [&] { wait = SkyPlanWeather(s, in, rests ? kSkyFollows : base, own_place, now, &p), have = wait == kSkyWrites; });
         InterlockedExchange(&p.state, have ? 1 : 0);
     } else {
         ++n.plan_busy;

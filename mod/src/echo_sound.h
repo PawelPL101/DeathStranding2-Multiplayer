@@ -143,11 +143,17 @@ inline void KeepNamed(SoundNote* n, const Id& sound, void* loop, BYTE voice) {
 }
 inline BYTE VoiceKind(const char* name) { return !VoiceLike(name) ? 0 : GroanLike(name) ? kGroan : kSpeech; }
 inline void KeepNote(SoundNote* n, BYTE* sound, void* loop, BYTE voice) { KeepNamed(n, Name(sound), loop, voice); }
+inline volatile LONG g_vehicle_there = 0, g_vehicle_kept = 0;
+inline bool OfVehicle(const char* name) {
+    return (!strncmp(name, "sd_sfx_vh_", 10) || !strncmp(name, "sd_sfx_veh_", 11) || !strncmp(name, "sd_sfx_vehicle_", 15)) && !strstr(name, "_ride_o") && !strstr(name, "_seat_") &&
+           !strstr(name, "_weapon_") && !strstr(name, "_wpn_") && !strstr(name, "_baggage_");
+}
 inline void KeepSound(BYTE* wrapper, BYTE* sound, BYTE* owner, int whose, void* loop) {
     if (g_voices.rec_dead) return;
     if (loop) EndSound(loop);
     char name[64];
     CopyName(name, Rd<const char*>(sound, 0xB0));
+    if (g_vehicle_there && OfVehicle(name)) return void(InterlockedIncrement(&g_vehicle_kept));
     double at[3] = {};
     int thing = 0;
     if (whose != 0) {
@@ -198,7 +204,9 @@ inline void NameAgain(const RideLoop& r) {
     }
 }
 inline bool RideSoundsThere();
+inline bool RidesAlong(const BYTE* v);
 inline void RideSounds(BYTE* sam) {
+    InterlockedExchange(&g_vehicle_there, sam && (RideSoundsThere() || RidesAlong(Rd<const BYTE*>(sam, 0x80))));
     BYTE* const ride = sam && !RideSoundsThere() ? g_items.my_ride : nullptr;
     AcquireSRWLockExclusive(&g_ride_lock);
     if (!sam)
@@ -257,6 +265,7 @@ inline void CopySoundNumbers(BYTE* sam) {
         }
     }
 }
+inline bool CloseToHim() { return g_voices.away < kVoiceApart; }
 inline bool IsHis(const BYTE* inst) {
     const int by = Rd<uint16_t>(inst, 0x60) & 0x31;
     if (by != 0x11 && by != 0x21 && by != 0x31) return by == 1;
@@ -289,7 +298,7 @@ inline float SoundAway(const BYTE* sam, const BYTE* joint) {
     return PlaceAway(sam, m + 12);
 }
 inline float SoundAway(const BYTE* sam, const SoundSent& s) { return SoundAway(sam, s.joint); }
-inline uint32_t HisFlags(BYTE who) { return kThreeD | (who & (kByPlayer | kByThing)); }
+inline uint32_t HisFlags(BYTE who) { return kOfMod | kThreeD | (who & (kByPlayer | kByThing)); }
 inline bool KnownGroan(const Id& sound) {
     const LONG n = g_voices.groans, all = ARRAYSIZE(g_voices.groan);
     for (LONG i = 0; i < n && i < all; ++i)

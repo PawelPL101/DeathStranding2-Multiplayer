@@ -97,6 +97,7 @@ inline void RecordFlights(Frame* f, BYTE* sam) {
     });
     look.now = nullptr;
 }
+#include "cargo_carrier.h"
 inline void ForgetFlights() {
     for (Flight& x : g_flight.flight) x = {};
     g_flight.wases = 0;
@@ -106,6 +107,7 @@ inline void LogFlights() {
     const CargoFlight& s = g_flight;
     int now = 0;
     for (const Flight& x : s.flight) now += x.body != nullptr;
+    if (g_carriers.owns || g_carriers.dead) g_log_now("floating carriers%s: mine near me %d, shown %ld, with %d pieces on them, shown %ld, not to be seen %ld", g_carriers.dead ? " (OFF AFTER A FAULT)" : "", g_carriers.owns, g_carriers.shown, g_carriers.ons, g_carriers.loads, g_carriers.unseen);
     g_log_now("cargo in flight%s: came off me %ld (%ld a little later), now %d (most at once %ld, no room %ld, not to be seen %ld), farthest %.0f m, longest step %.2f m, longest shown %.1f s | ended: lies there for both %ld, taken again %ld, too long or too far %ld, gone %ld",
               s.dead ? " (OFF AFTER A FAULT)" : "", s.off, s.late, now, s.most, s.full, s.unseen, sqrt(s.farthest), sqrt(s.fastest), static_cast<double>(s.longest) / static_cast<double>(g_echo.freq), s.by_list, s.by_hand, s.by_time, s.gone);
 }

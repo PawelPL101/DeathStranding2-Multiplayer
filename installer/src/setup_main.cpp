@@ -86,7 +86,7 @@ int wmain(int argc, wchar_t** argv) {
     State done = host_update;
     done.mode = Mode::Result, done.job = Job::Install;
     done.outcome.ok = true, done.outcome.step = 4, done.outcome.title = L"UPDATED", done.outcome.role.host = true;
-    done.outcome.lines = {L"This PC is the host: the other player joins you.", L"Your saves were copied first (95 files). The copy is in Documents, in \"DS2 Co-op - save backups\"."};
+    done.outcome.lines = {L"Any player can host or join: you choose in the game, under Multiplayer.", L"Your saves were copied first (95 files). The copy is in Documents, in \"DS2 Co-op - save backups\"."};
 
     if (clip) {
         const vector<Beat> run = {{0, checking}, {1.3, host_update}, {3.7, host_update, 0}, {4.5, working(0, L"Checking the game")}, {4.7, working(1, L"Copying your saves to a safe place")},
@@ -112,7 +112,7 @@ int wmain(int argc, wchar_t** argv) {
     logged.outcome.lines = {L"Death Stranding 2 Multiplayer log 2026-12-22 0130.txt", L"Send that file to PawelPL101."};
     State guest_done = main;
     guest_done.mode = Mode::Result, guest_done.job = Job::Install, guest_done.outcome.ok = true, guest_done.outcome.step = 4, guest_done.outcome.title = L"INSTALLED";
-    guest_done.outcome.lines = {L"This PC joins the host PC.", L"Your saves were copied first (41 files). The copy is in Documents, in \"DS2 Co-op - save backups\"."};
+    guest_done.outcome.lines = {L"Any player can host or join: you choose in the game, under Multiplayer.", L"Your saves were copied first (41 files). The copy is in Documents, in \"DS2 Co-op - save backups\"."};
     State broken;
     broken.mode = Mode::Broken;
     State turned = guest_done;

@@ -11,7 +11,8 @@ constexpr uint32_t kPartOff = 0x136E90;
 constexpr uint32_t kTypeOutlineEffect = 0x449C180, kTypeScanArm = 0x434D020;
 constexpr BYTE kFoundByScan = 11, kThroughWalls = 4;
 constexpr int kLitMost = 160;
-constexpr double kLitFor = 12, kScanWide = 135;
+constexpr uint32_t kScanWaves = 0x623E9F0;
+constexpr double kLitFor = 12, kScanWide = 135, kScanStarts = 5;
 
 struct Lit { BYTE *entity, *part; };
 #pragma warning(push)
@@ -27,7 +28,11 @@ struct Scanned {
     bool has_way = false, was_scanning = false, decided = false, found = false;
     alignas(16) BYTE look[0xD0] = {};
     BYTE* look_of = nullptr;
-    int scans = 0, found_him = 0, other_way = 0, parts = 0, refused = 0, taken = 0, no_look = 0;
+    int scans = 0, found_him = 0, other_way = 0, too_far = 0;
+    double reach = 0, wave = 0;
+    int waves = 0;
+    bool runs = false;
+    int parts = 0, refused = 0, taken = 0, no_look = 0;
 };
 #pragma warning(pop)
 inline Scanned g_scanned;
@@ -109,7 +114,6 @@ inline BYTE* MyScanArm(BYTE* sam) {
     BYTE *const gear = Rd<BYTE*>(sam, 0x5718), *const arm = gear ? Rd<BYTE*>(gear, 0xB90) : nullptr, *const owner = arm ? Rd<BYTE*>(arm, 0x48) : nullptr;
     return owner && Call<void*>(kFindComponent, static_cast<void*>(owner + 0xA0), static_cast<const void*>(g_echo.base + kTypeScanArm)) == arm ? arm : nullptr;
 }
-inline double ScanWave(double metres) { return 0.89 + metres * 0.00735; }
 inline void ScannedStep(Scanned& s, BYTE* sam, BYTE* him, LONG64 now) {
     const double f = static_cast<double>(g_echo.freq);
     const BYTE* const arm = MyScanArm(sam);
@@ -118,6 +122,8 @@ inline void ScannedStep(Scanned& s, BYTE* sam, BYTE* him, LONG64 now) {
         DarkAgain(s, him);
         s.scan = now, s.next = 0, s.has_way = s.decided = s.found = false, ++s.scans;
         memcpy(s.from, sam + 0xE8, 24);
+        const BYTE* const w = Global(kScanWaves);
+        s.waves = w ? Rd<int>(w, 0xA4) : 0, s.runs = false;
     }
     if (scanning && !s.has_way && now - s.scan < g_echo.freq / 3 && Rd<uint32_t>(arm, 0xC8) & 0x80)
         if (const BYTE* const origin = Rd<const BYTE*>(arm, 0xD8)) {
@@ -133,9 +139,19 @@ inline void ScannedStep(Scanned& s, BYTE* sam, BYTE* him, LONG64 now) {
         return;
     }
     if (!s.decided) {
+        const BYTE* const w = Global(kScanWaves);
+        if (!w) return;
+        if (!s.runs) {
+            s.runs = w[0x28] && Rd<int>(w, 0xA4) != s.waves;
+            if (!s.runs) return void(s.decided = since > kScanStarts);
+        }
         double d[3], far2 = 0;
         for (int i = 0; i < 3; ++i) d[i] = Rd<double>(him, 0xE8 + static_cast<size_t>(i) * 8) - s.from[i], far2 += d[i] * d[i];
-        if (since < ScanWave(sqrt(far2))) return;
+        s.reach = Rd<float>(w, 0xA0), s.wave = Rd<float>(w, 0x98);
+        if (far2 > s.wave * s.wave) {
+            if (!w[0x28]) s.decided = true, ++s.too_far;
+            return;
+        }
         s.decided = true;
         s.found = !s.has_way || far2 < 9 || fabs(remainder(atan2(d[1], d[0]) - s.way, 6.283185307179586)) <= kScanWide / 360 * 3.141592653589793;
         ++(s.found ? s.found_him : s.other_way);
@@ -168,8 +184,8 @@ inline void OpenScanned() { g_scanned.opened = g_scanned.on && g_scanned.draw.En
 inline void LogScanned() {
     const Scanned& s = g_scanned;
     if (!g_log_now || !(g_two_pcs || s.scans)) return;
-    g_log_now("scan%s%s: my scans %d, found him %d, went another way %d | parts of him lit %d, dark again %d, refused %d, no look %d, parts with too many bones left out %ld | lit now %d", s.opened ? "" : " (OFF: the game's code differs)",
-              s.dead ? " (OFF AFTER A FAULT)" : "", s.scans, s.found_him, s.other_way, s.parts, s.taken, s.refused, s.no_look, s.left_out, s.lits);
+    g_log_now("scan%s%s: my scans %d, found him %d, went another way %d | parts of him lit %d, dark again %d, refused %d, no look %d, parts with too many bones left out %ld | lit now %d | my scan reaches %.0f m, too far for it %d", s.opened ? "" : " (OFF: the game's code differs)",
+              s.dead ? " (OFF AFTER A FAULT)" : "", s.scans, s.found_him, s.other_way, s.parts, s.taken, s.refused, s.no_look, s.left_out, s.lits, s.reach, s.too_far);
 }
 
 }

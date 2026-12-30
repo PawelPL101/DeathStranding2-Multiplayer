@@ -21,7 +21,7 @@ constexpr int kTellMost = 8;
 constexpr int kYoung = 10, kEyes = 4;
 constexpr int kNewLines = 60;
 constexpr int kNewAtOnce = 4;
-constexpr uint64_t kBuildKinds = 1ull << 3 | 1ull << 4 | 1ull << 6 | 1ull << 7 | 1ull << 0xA | 1ull << 0xB | 1ull << 0xC | 1ull << 0xF | 1ull << 0x10 | kKindsMore;
+constexpr uint64_t kBuildKinds = 1ull << 2 | 1ull << 3 | 1ull << 4 | 1ull << 6 | 1ull << 7 | 1ull << 0xA | 1ull << 0xB | 1ull << 0xC | 1ull << 0xF | 1ull << 0x10 | kKindsMore;
 constexpr uint64_t kBuildTwoEnds = 1ull << 0xB;
 
 struct Build {
@@ -53,7 +53,7 @@ struct Builds {
     LONG64 looked = 0;
     volatile LONG dead = 0;
     bool on = false;
-    int told = 0, no_room = 0, other_kind = 0, odd = 0, ended = 0, made = 0, stood = 0, not_made = 0, removed = 0, stuck = 0, lost = 0, relevelled = 0, given_up = 0, worlds = 0, mine_now = 0;
+    int told = 0, no_room = 0, other_kind = 0, odd = 0, ended = 0, made = 0, stood = 0, not_made = 0, removed = 0, stuck = 0, lost = 0, relevelled = 0, dressed = 0, given_up = 0, worlds = 0, mine_now = 0;
     unsigned turn = 0;
     volatile LONG refused = 0;
     LONG64 looked_new = 0, new_until = 0, made_last = 0;
@@ -178,6 +178,35 @@ inline bool BuildReady(Build& e, const BYTE* o, const BuildIn& in) {
     return r[0] == kAnchor ? r[0x165] && r[0x164] : r[0] != kFenceKind && (!o[0x3B7] || FreshNow(o));
 }
 inline bool BuildFolds(const BYTE* o) { return o[0x28] == kLadder && (o[0x4F4] || o[0x4F5]); }
+constexpr uint32_t kDressSet = 0x1283D00;
+constexpr int kDressSlots = 7, kDressColour = 3;
+constexpr struct { BYTE flag, bit, id; } kDress[kDressSlots] = {{5, 0x40, 0xC0}, {5, 0x20, 0xBC}, {0xB6, 4, 0xC4}, {0xB6, 8, 0xC8}, {0xB6, 0x80, 0xCC}, {0xB7, 1, 0xD0}, {0, 0, 0}};
+inline bool DressOff(const BYTE* record, const BYTE* o, int slot) {
+    if (!kDress[slot].bit) return false;
+    const BYTE* const at = o + 0x2F8 + slot * 8;
+    const bool his = (record[kDress[slot].flag] & kDress[slot].bit) != 0;
+    return his != (at[0] != 0) || (his && Rd<uint32_t>(record, kDress[slot].id) != Rd<uint32_t>(at, 4));
+}
+inline bool DressOff(const BYTE* record, const BYTE* o) {
+    for (int i = 0; i < kDressSlots; ++i)
+        if (DressOff(record, o, i)) return true;
+    return false;
+}
+inline void DressBuild(Builds& b, const Build& e, BYTE* o) {
+    for (int i = 0; i < kDressSlots; ++i) {
+        if (!DressOff(e.record, o, i)) continue;
+        const bool on = (e.record[kDress[i].flag] & kDress[i].bit) != 0;
+        const uint32_t id = Rd<uint32_t>(e.record, kDress[i].id);
+        uint64_t before = 0;
+        if (on && i == kDressColour) {
+            Call<void>(kDressSet, o, id, i, true, &before);
+        } else {
+            if (on) memcpy(o + 0x2FC + i * 8, &id, 4);
+            o[0x2F8 + i * 8] = on, o[0x3FA] |= static_cast<BYTE>(1 << i);
+        }
+        if (++b.dressed <= 40 && g_log_now) g_log_now("his building %u, kind %X: slot %d of its customization is now %s", e.number, o[0x28], i, on ? "his choice" : "empty");
+    }
+}
 inline Build* TellBuild(Builds& b, BYTE* o, const BuildIn& in) {
     const uint32_t number = Rd<uint32_t>(o, 0x70);
     if (KindOff(o[0x28])) return ++b.other_kind, nullptr;
@@ -192,7 +221,7 @@ inline Build* TellBuild(Builds& b, BYTE* o, const BuildIn& in) {
         if (!free) return ++b.no_room, nullptr;
         *(e = free) = {}, e->number = number, e->at = in.now, e->state = 1;
     }
-    const bool told = e->state == 2, level = told && e->record[1] != o[0x3F5], over = told && FreshMarked(e->record) && !FreshNow(o);
+    const bool told = e->state == 2, level = told && e->record[1] != o[0x3F5], over = told && ((FreshMarked(e->record) && !FreshNow(o)) || DressOff(e->record, o));
     if (RopeLed(o)) return e;
     if (told && !level && !over && e->rest) return e;
     if (!Rd<void*>(o, 0x38)) return e;
@@ -342,7 +371,7 @@ inline void PlayBuilds(Builds& b, BYTE* m, const BuildIn& in) {
             } else if (BuildOff(e.made_at, e.record + 0x10) > kBuildMoved) {
                 BuildAgain(b, e, true, in);
             } else if (o[0x3F5] == e.record[1]) {
-                e.wrong = 0;
+                e.wrong = 0, DressBuild(b, e, const_cast<BYTE*>(o));
             } else if (!e.wrong) {
                 e.wrong = in.now;
             } else if (in.now - e.wrong > g_echo.freq * kBuildWrong) {

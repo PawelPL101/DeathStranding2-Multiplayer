@@ -44,6 +44,9 @@ inline void MlnHead(MscState& s, BYTE* tree, BYTE* data, BYTE* head, int t);
 inline void MlnStep(MscState& s, BYTE* page);
 inline void MlnOpened(BYTE* page, bool ours);
 inline void MlnPrepare();
+inline void PrepareSavePage(NearPage& page);
+inline void SavePageOn(bool on);
+inline void SavePageTick(BYTE* title);
 struct MscList {
     MscRow row[kMscMost];
     bool lost[kMscMost];
@@ -449,6 +452,7 @@ inline uint64_t MscTicksHook(BYTE* page, uint64_t a, uint64_t b, uint64_t c) {
 inline uint64_t MscTitleTicksHook(BYTE* title, uint64_t a, uint64_t b, uint64_t c) {
     MscState& s = g_msc;
     const uint64_t r = reinterpret_cast<MscGame>(s.title_ticker)(title, a, b, c);
+    SavePageTick(title);
     if (s.say && !s.page && g_mp.ready && !g_mp.dead && InterlockedExchange(&s.say, 0)) Guarded(&g_mp.dead, "the Multiplayer button", [&] { MpSay(g_mp); });
     return r;
 }
@@ -544,6 +548,7 @@ inline void PrepareScreen(size_t image_size) {
     static_assert(ARRAYSIZE(hooks) == ARRAYSIZE(g_msc_hook), "one for each");
     for (int i = 0; i < static_cast<int>(ARRAYSIZE(hooks)); ++i)
         if (!g_msc_hook[i].Prepare(page, b + hooks[i].at, hooks[i].hook, hooks[i].stolen)) return Event("multiplayer screen: no room for its hooks: the old lines stay");
+    PrepareSavePage(page);
     s.ready = page.Seal();
     MlnPrepare();
 }
@@ -552,6 +557,7 @@ inline void CloseScreen() {
     for (const MscSlot& p : kMscSlots)
         if (s.*p.original) Write8(g_echo.base + p.at, s.*p.original);
     for (Detour& d : g_msc_hook) d.Disable();
+    SavePageOn(false);
     s.on = false;
 }
 inline void OpenScreen() {
@@ -564,6 +570,7 @@ inline void OpenScreen() {
         in = in && Write8(g_echo.base + p.at, reinterpret_cast<uint64_t>(p.hook));
     }
     if (!in) return CloseScreen(), Event("multiplayer screen: its hooks could not be put in: the old lines stay");
+    SavePageOn(true);
     s.on = true;
 }
 

@@ -54,11 +54,11 @@ static void ReleaseChecks(const Payload& test) {
     int bad = 0, top = 0, empty = 0, no_way_out = 0;
     std::map<wstring, int> texts;
     const int screens = EveryScreen(p, [&](const View& v, const State& s) {
-        if (SaysAny(v, {L"host", L"guest", L"alone", L"test", L"only saves", L"go offline", L"router", L"192.", L"one pc"}, &said)) { if (!bad++) printf("      says %ls: %ls\n", said, v.headline.c_str()); }
+        if (SaysAny(v, {L"host pc", L"is the host", L"guest", L"alone", L"test", L"only saves", L"go offline", L"router", L"192.", L"one pc"}, &said)) { if (!bad++) printf("      says %ls: %ls\n", said, v.headline.c_str()); }
         top += v.test, no_way_out += v.buttons.empty() && s.mode == Mode::Result;
         for (const vector<wstring>* l : {&v.lines, &v.todo}) for (const wstring& w : *l) empty += w.empty(), ++texts[w];
     });
-    Check(screens > 9000 && !bad && !top && !empty && !no_way_out, "release: no screen of the three programs says HOST, GUEST, ALONE, TEST BUILD, anything of not saving or of the other PC's network");
+    Check(screens > 9000 && !bad && !top && !empty && !no_way_out, "release: no screen of the three programs says which PC is the host, GUEST, ALONE, TEST BUILD, anything of not saving or of the other PC's network");
     int fresh = 0, shown = 0;
     std::map<wstring, int> approved;
     EveryScreen(test, [&](const View& v, const State&) { for (const wstring& w : AllWords(v)) ++approved[w]; });
@@ -68,12 +68,12 @@ static void ReleaseChecks(const Payload& test) {
     texts.clear();
     EveryScreen(p, [&](const View& v, const State&) { for (const wstring& w : AllWords(v)) ++texts[w]; });
     State failed;
-    failed.mode = Mode::Result, failed.job = Job::Install, failed.outcome.title = L"x", failed.outcome.lines = {kReleaseWords[3].now, kReleaseWords[4].now};
+    failed.mode = Mode::Result, failed.job = Job::Install, failed.outcome.title = L"x", failed.outcome.lines = {kReleaseWords[2].now, kReleaseWords[3].now};
     for (const wstring& w : AllWords(BuildView(failed, p))) ++texts[w];
     int old_ones = 0;
     for (const ReleaseWord& w : kReleaseWords) shown += texts.count(w.then) != 0, old_ones += texts.count(w.now) != 0;
-    failed.outcome.lines = {kReleaseWords[3].now};
-    const bool test_same = BuildView(failed, test).lines[0] == kReleaseWords[3].now && BuildView(failed, test).test;
+    failed.outcome.lines = {kReleaseWords[2].now};
+    const bool test_same = BuildView(failed, test).lines[0] == kReleaseWords[2].now && BuildView(failed, test).test;
     g_release_words = false;
     Check(off && !fresh && shown == static_cast<int>(ARRAYSIZE(kReleaseWords)) && !old_ones && test_same, "release: with them off its screens hold only sentences the test build's have; with it each new one is in its place, and a test build's never change");
 
@@ -92,9 +92,9 @@ static void ReleaseChecks(const Payload& test) {
     g_release_words = false, g_release_together = ds2coop::kReleaseSavesTogether;
     Check(due > 100 && !wrong, "release: once the words are on every screen that needs it says when a multiplayer game saves, and not when the mod saves by itself");
     int misleads = 0, leads = 0;
-    EveryScreen(p, [&](const View& w, const State&) { for (const wstring& t : w.todo) misleads += t == kReleaseWords[0].now; });
+    EveryScreen(p, [&](const View& w, const State&) { for (const wstring& t : w.todo) misleads += t.find(L"your save") != wstring::npos; });
     g_release_words = true;
-    EveryScreen(p, [&](const View& w, const State&) { for (const wstring& t : w.todo) misleads += t == kReleaseWords[0].now, leads += t == kReleaseWords[0].then; });
+    EveryScreen(p, [&](const View& w, const State&) { for (const wstring& t : w.todo) misleads += t.find(L"your save") != wstring::npos, leads += t == L"Start the game and choose Multiplayer on the title screen."; });
     g_release_words = false;
     if (misleads || !leads) printf("      said %d times, the right step %d times\n", misleads, leads);
     Check(!misleads && leads, "release: no screen gives \"load your save\" as the step after an install: without Host or Join in the title menu nobody is met");
@@ -106,7 +106,7 @@ static void ReleaseChecks(const Payload& test) {
     State s;
     s.mode = Mode::Main, s.look = l;
     View v = BuildView(s, p);
-    const bool ready = v.headline == L"READY TO INSTALL" && v.lines == vector<wstring>{L"Your saves are copied to a safe place before anything else."} && v.notice.empty() && v.buttons.size() == 1 && !v.test;
+    const bool ready = v.headline == L"READY TO INSTALL" && v.lines == vector<wstring>{L"Your saves are backed up first."} && v.notice.empty() && v.buttons.size() == 1 && !v.test;
     const Outcome in = Install(pc.env, p, pc.game, nullptr);
     if (!in.ok) Show(in);
     const string coop = TextOf(CoopPath(pc.game));
@@ -114,7 +114,7 @@ static void ReleaseChecks(const Payload& test) {
     v = BuildView(s, p);
     bool plain = !coop.empty();
     for (char c : coop) plain = plain && ((c >= 0x20 && c < 0x7F) || c == '\r' || c == '\n') && !(c >= '0' && c <= '9');
-    const bool todo = v.todo == vector<wstring>{L"If Windows asks whether the game may use the network: allow it."};
+    const bool todo = v.todo == vector<wstring>{L"Start the game and choose Multiplayer on the title screen.", L"One player picks Host Game. The others pick that game from the list.", L"If Windows asks about the network, allow it."};
     Check(ready && in.ok && in.title == L"INSTALLED" && in.backup.files == 5 && IsPayload(ModPath(pc.game), p) && plain && coop.find("\r\nmenu\r\n") != string::npos && s.look.coop_fits && todo && v.notice.empty(),
           "release: an install copies the saves, puts the mod in and writes the one coop.txt that is the same on every PC, without an address");
     pc.env.addresses = {0x08080808u}, pc.env.computer = L"ANOTHER-PC";

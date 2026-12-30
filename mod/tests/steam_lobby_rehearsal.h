@@ -50,6 +50,7 @@ static void SlOriginal() { ++g_sl_originals, PsRunCallbacks(1); }
 static void SteamLobbyRehearsal(BYTE* img) {
     void (*const log_was)(const char*, ...) = g_log_now;
     const LONG64 ahead_was = g_time_ahead;
+    g_lobby_waits = false;
     static PrPc host, guest;
     g_log_now = PrHear, g_steam.dead = 0;
     static_assert(kNameRoom == kFriendNameRoom && !kSteamOnline, "the mod is given out with Online off");

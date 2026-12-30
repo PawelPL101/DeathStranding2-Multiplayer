@@ -32,6 +32,7 @@ constexpr uint32_t kFaceVtable = 0x313FA50;
 
 constexpr uint32_t kCoverVtable = 0x313D508;
 
+constexpr double kPieceFar = 200;
 constexpr int kPieces = 128, kPieceJoints = 256, kPieceParts = 128, kFrameJoints = 2400, kFrames = 1024, kFaces = 3, kFaceValues = 256;
 constexpr int kLayers = 24, kLayerJoints = 64, kRecordBytes = 0x30, kMaxRecords = 256;
 constexpr double kNextNear = 1.5, kNextWait = 0.3;
@@ -84,6 +85,7 @@ struct Frame {
 };
 #pragma warning(push)
 #pragma warning(disable : 4324)
+constexpr int kHoloMark = 16;
 struct Piece {
     Id model_res, art_res, fade_res, variation[4];
     int variations, id, parts, joints;
@@ -123,6 +125,7 @@ struct Items {
     Frame* ring = nullptr;
     LONG64 frames = 0;
     Piece piece[kPieces] = {};
+    const BYTE* prop = nullptr;
     BYTE* volatile my_ride = nullptr;
     BYTE* volatile left_ride = nullptr;
     volatile LONG64 left_at = 0;
@@ -359,7 +362,7 @@ inline BYTE* DrawList(BYTE* e) {
     BYTE* drawn = Rd<BYTE*>(e, 0x70);
     return drawn && Rd<BYTE*>(drawn, 0x40) ? drawn + 0x40 : nullptr;
 }
-inline int DrawnMark(BYTE* e) {
+inline const BYTE* DrawnPart(BYTE* e) {
     BYTE *list = DrawList(e), *l = list ? Rd<BYTE*>(list, 0) + 0x20 : nullptr;
     for (int step = 0; l && step < 12; ++step) {
         const int kind = l[0xA];
@@ -369,12 +372,17 @@ inline int DrawnMark(BYTE* e) {
             continue;
         }
         const bool group = kind == 2 || kind == 3;
-        if (!group && kind != 1 && kind != 4 && kind != 6 && kind != 7) return -1;
-        if (const BYTE* part = !group && Rd<uint16_t>(l, 8) ? Rd<const BYTE*>(l, 0x48) : nullptr) return static_cast<int>(Rd<uint32_t>(part, 0) >> 17 & 7);
+        if (!group && kind != 1 && kind != 4 && kind != 6 && kind != 7) return nullptr;
+        if (const BYTE* part = !group && Rd<uint16_t>(l, 8) ? Rd<const BYTE*>(l, 0x48) : nullptr) return part;
         const int at = group ? 0x14 : 0x10, next = Rd<int>(l, at);
         l = next ? l + at + next : nullptr;
     }
-    return -1;
+    return nullptr;
+}
+inline int DrawnMark(BYTE* e) {
+    const BYTE* const part = DrawnPart(e);
+    if (!part) return -1;
+    return static_cast<int>(Rd<uint32_t>(part, 0) >> 17 & 7);
 }
 inline void CopyMark(BYTE* mine, BYTE* his) {
     const int want = DrawnMark(mine), has = DrawnMark(his);
@@ -522,10 +530,12 @@ inline bool ItemsLeaving() {
         if (g.weak.target) return true;
     return false;
 }
+inline void UncoverProps();
 inline void RemoveItems() {
     int n = 0;
     for (Piece& q : g_items.piece)
         if (q.entity) RemovePiece(&q), ++n;
+    UncoverProps();
     g_items.live = g_items.layers = 0;
     memset(static_cast<void*>(g_items.layer), 0, sizeof(g_items.layer));
     if (n) Event("items: %d pieces removed", n);
@@ -641,6 +651,7 @@ inline int g_followed = 0, g_fell = 0, g_follow_full = 0;
 #include "echo_ladder.h"
 #include "cargo_look.h"
 #include "cargo_flight.h"
+
 inline void ForgetFollowed() {
     for (Follow& w : g_follow)
         if (w.weak.target) SetWeak(&w.weak, nullptr);
@@ -692,10 +703,13 @@ inline int RecordItem(Frame* f, BYTE* sam, BYTE* item, BYTE* shoes, LONG64 loose
     if (kind == static_cast<int>(ARRAYSIZE(kItemVtables)) && !ride) return LeaveOut(item, "unknown kind"), kNobody;
     if (!loose && !ride && !mounted && IsLadderHeClimbs(item, *g_my_framed)) return kNobody;
     if (mounted && IsGuide(item)) return LeaveOut(item, "the driver's own guide"), kNobody;
-    if (!m || (!art && !mounted && !thrown && item != g_cargo_look.now && vt != g_echo.base + kCatcherVtable)) return LeaveOut(item, "other kind of model"), kNobody;
+    if (!m || (!art && !mounted && !thrown && item != g_items.prop && item != g_cargo_look.now && vt != g_echo.base + kCatcherVtable)) return LeaveOut(item, "other kind of model"), kNobody;
+    if (!(Far2(reinterpret_cast<const double*>(item + 0xE8), reinterpret_cast<const double*>(sam + 0xE8)) < (thrown ? kThrownFar * kThrownFar : kPieceFar * kPieceFar))) return LeaveOut(item, "too far from me"), kNobody;
     if (f->items >= kPieces) return LeaveOut(item, "too many items"), kNobody;
     Piece* q = SlotFor(item, m, art, loose);
     if (!q) return LeaveOut(item, "too big or no slot"), kNobody;
+    for (int i = 0; i < f->items; ++i)
+        if (f->item[i].slot == static_cast<int>(q - g_my_piece)) return LeaveOut(item, "there already"), kNobody;
     if (f->joints + q->joints > kFrameJoints) return LeaveOut(item, "too many joints"), kNobody;
     q->seen = f->qpc, q->loose = loose;
     q->ride = ride;
@@ -753,6 +767,7 @@ inline void WalkLoose(Frame* f, BYTE* sam, BYTE* parent, int slot, BYTE* shoes, 
 }
 inline void Walk(Frame* f, BYTE* sam, BYTE* parent, int slot, BYTE* shoes, int depth, int* left) { WalkLoose(f, sam, parent, slot, shoes, depth, left, 0); }
 #include "echo_unheld.h"
+#include "echo_props.h"
 inline void TakeThrown(LONG64 now) {
     for (ThrownNote& n : g_thrown.note) {
         if (n.state != 2) continue;
@@ -832,7 +847,9 @@ inline void RecordItems(BYTE* sam, BYTE* shoes, LONG64 stamp) {
     }
     RecordMounted(f, sam, ride, &left);
     RecordFlights(f, sam);
+    RecordCarriers(f, sam);
     RecordUnheld(f, sam, &left);
+    RecordProps(f, sam, &left);
     RecordFallen(f, sam, &left);
     RecordCargo(f, sam);
     Guarded(&g_items.effects_dead, "effects", [&] { RecordEffects(sam, f); });
@@ -1269,6 +1286,7 @@ inline void PlayItems(LONG64 main_time, LONG64 other_time, float w, const BYTE* 
         if (covered && !BoardInstead(q.id)) in[i] = false;
         Call<void>(kWantUpdate, q.entity);
     }
+    CoverProps();
     if (!have) return;
     WearParts(g_body.entity, now->parts);
     if (BYTE* his = Rd<BYTE*>(g_body.entity, 0x7D0); his && Rd<BYTE*>(his, 0) == g_echo.base + kModelControlVtable) {
@@ -1309,7 +1327,7 @@ inline void ItemsClean(bool world, bool shown) {
     CleanGraves();
     if (g_apart) CleanMyItems(shown);
     if (!world) ForgetItems(), ForgetFollowed();
-    if (!world) ForgetFlights(), ForgetUnheld();
+    if (!world) ForgetFlights(), ForgetUnheld(), ForgetProps();
     if (!world && !g_body.entity && !g_body.weak.target) ForgetLights(), ForgetEffects();
 }
 inline void ItemsClean(bool world) { ItemsClean(world, world); }

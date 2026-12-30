@@ -28,6 +28,7 @@ struct BtMine {
     int32_t from[3];
     uint32_t taken;
     bool dead, his_death, struck, at_me, theirs, held;
+    bool boss;
 };
 struct BtHit {
     uint64_t id;
@@ -47,6 +48,10 @@ struct Bts {
     int told = 0, both = 0, holding = 0, most = 0, mine_now = 0, begun = 0, jumped = 0, turns = 0, fell = 0, fell_there = 0, odd_mover = 0, old = 0;
     double sum = 0, worst = 0;
     LONG64 seen = 0;
+    BtMine boss_was = {};
+    Id boss_name = {};
+    uint64_t boss_id = 0;
+    uint32_t boss_told = 0;
 };
 inline Bts g_bts;
 
@@ -89,7 +94,35 @@ inline void BtLetGo(Bts& b, int i) {
 }
 inline void BtForget(Bts& b, int i) { ds2more::BtLeaves(b.mine[i].id, kSeat), BtLetGo(b, i), b.mine[i] = {}, b.know[i] = {}; }
 
+inline bool CatcherHere(BYTE** body, Id* name);
+inline uint32_t BossHurt() {
+    for (int i = 0; i < kBts; ++i)
+        if (g_bts.mine[i].state == 2 && g_bts.know[i].boss && !g_bts.know[i].dead) return static_cast<uint32_t>(g_bts.know[i].hurt);
+    return 0;
+}
+inline void LookForBoss(Bts& b, uint32_t area) {
+    BYTE* body = nullptr;
+    Id name = {};
+    const bool here = CatcherHere(&body, &name);
+    int room = -1;
+    for (int k = 0; k < kBts; ++k) {
+        if (b.mine[k].state != 2) { room = room < 0 ? k : room; continue; }
+        if (!b.know[k].boss || b.know[k].dead) continue;
+        if (here && b.mine[k].name == name && b.mine[k].id == Rd<uint64_t>(body, 0x320)) return;
+        b.boss_was = b.know[k], b.boss_name = b.mine[k].name, b.boss_id = b.mine[k].id, b.boss_told = b.mine[k].hurt;
+        BtForget(b, k), room = room < 0 ? k : room;
+    }
+    if (!here || room < 0 || !BtAwake(body) || BtDead(body)) return;
+    for (int k = 0; k < kBts; ++k)
+        if (b.mine[k].state == 2 && b.mine[k].name == name) return;
+    BtRow& r = b.mine[room];
+    r = {}, b.know[room] = {}, b.know[room].boss = true;
+    r.id = Rd<uint64_t>(body, 0x320), r.name = name, r.area = area, r.state = 2, r.time = Clock();
+    if (b.boss_name == name && b.boss_id == r.id) b.know[room] = b.boss_was, r.hurt = b.boss_told;
+    for (int k = 0; k < 3; ++k) r.at[k] = static_cast<int32_t>(floor(Rd<double>(body, 0xE8 + static_cast<size_t>(k) * 8) * 1000 + 0.5));
+}
 inline void LookForBts(Bts& b, const double* me, uint32_t area) {
+    LookForBoss(b, area);
     const BYTE* const w = Global(kBtWorld);
     if (!w || Rd<int>(w, 0x5570) <= static_cast<int>(kBtKind)) return;
     const BYTE* const t = w + 0x20E0 + kBtKind * 0xE8;
@@ -237,7 +270,9 @@ inline void BtsStep(Bts& b, const LeadIn& in, bool guest, uint32_t area) {
             continue;
         }
         const double far_off = m.body ? sqrt(BtFar2(m.body, in.me)) : 1e9;
-        if (!m.body || r.area != area || !BtAwake(m.body) || !(far_off < kBtGone)) { BtForget(b, i); continue; }
+        if (m.boss) {
+            if (!m.body || r.area != area) { LookForBoss(b, area); continue; }
+        } else if (!m.body || r.area != area || !BtAwake(m.body) || !(far_off < kBtGone)) { BtForget(b, i); continue; }
         m.at_me = far_off < (m.at_me ? kBtLeaves : kBtAt);
         const BtRow* const his = BtCalled(b.his, r.name, area);
         const bool fell = his && his->says & kBtFell;
@@ -251,7 +286,7 @@ inline void BtsStep(Bts& b, const LeadIn& in, bool guest, uint32_t area) {
         }
         if (!fell) m.struck = false;
         const bool was = m.theirs;
-        if (!his || fell) m.theirs = false;
+        if (!his || fell || m.boss) m.theirs = false;
         else m.theirs = part == BtPart::Follows ? !(his->says & kBtGuests) : part == BtPart::Leads && BtIsGuests(m, *his, r.id, far_off, in.now);
         if (part == BtPart::Leads && m.theirs) m.theirs = ds2more::BtClaims(r.id, kSeat, (his->says >> 8) / 10.0, his->says & kBtAtSam, in.now, g_echo.freq);
         else if (was || part == BtPart::None) ds2more::BtLeaves(r.id, kSeat);
@@ -280,7 +315,9 @@ inline void BtsStep(bool world) {
     for (BtRow& r : b.mine) r.state = 0;
 }
 
+inline bool CatcherFeet(const void* mover);
 inline bool BtHeld(const void* mover) {
+    if (CatcherFeet(mover)) return true;
     if (!g_bts.many || g_bts.dead || !mover || g_echo.off || Now() - g_bts.ticked > g_echo.freq * 2) return false;
     for (int k = 0, n = g_bts.many; k < n && k < kBts; ++k)
         if (g_bts.mover[k] == mover) return InterlockedIncrement64(&g_bts.feet_out), true;

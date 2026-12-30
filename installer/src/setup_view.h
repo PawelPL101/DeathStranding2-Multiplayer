@@ -59,30 +59,25 @@ inline int RestLit(const Look& l) {
     return (l.mod.state == ModState::Same && l.coop_fits) || l.mod.state == ModState::Newer ? 5 : 1;
 }
 static_assert(!ds2coop::kTestSavesAlone && !ds2coop::kTestSavesTogether, "the test build saves by itself now: these three lines and the first line of its log say it does not");
-constexpr wchar_t kNoSaving[] = L"TEST BUILD: the game only saves when you press Disconnect in a multiplayer game. To play normally, open this file again and press REMOVE.";
-constexpr wchar_t kNoSavingHere[] = L"TEST BUILD: the game only saves when you press Disconnect in a multiplayer game. To play normally, press REMOVE.";
-constexpr wchar_t kNoSavingThere[] = L"TEST BUILD: the game only saves when you press Disconnect in a multiplayer game. To play normally, open uninstall.exe and press REMOVE.";
-inline wstring NetworkNote(const Role& r) {
-    if (r.address_changed) return L"This PC's home-network address has changed since this file was made. The other player's copy will not find this PC: a new file is needed.";
-    if (!r.host && !r.same_network) return L"This PC does not seem to be on the host PC's home network. Both PCs must use the same router: no guest Wi-Fi, no VPN.";
-    return L"";
-}
+constexpr wchar_t kNoSaving[] = L"TEST BUILD: the game saves only when you press Disconnect in a multiplayer game. Before you play alone, open this file again and press REMOVE.";
+constexpr wchar_t kNoSavingHere[] = L"TEST BUILD: the game saves only when you press Disconnect in a multiplayer game. Before you play alone, press REMOVE.";
+constexpr wchar_t kNoSavingThere[] = L"TEST BUILD: the game saves only when you press Disconnect in a multiplayer game. Before you play alone, open uninstall.exe and press REMOVE.";
+inline wstring NetworkNote(const Role&) { return L""; }
 
 inline View WholeView(const State& s, const Payload& p) {
     View v;
     const Look& l = s.look;
     v.build = Caps(Wide(p.build));
-    v.tag = l.role.host ? L"HOST" : L"GUEST";
     const wstring game = L"DEATH STRANDING 2: ON THE BEACH";
     const wstring game_line = l.known ? game + L"  \x00B7  VERSION " + Wide(l.version) : game;
     const wstring made_for = Wide(ds2coop::kRealBuilds[sizeof(ds2coop::kRealBuilds) / sizeof(ds2coop::kRealBuilds[0]) - 1].version);
-    const wstring saves_first = L"Your saves are copied to a safe place before anything else.";
+    const wstring saves_first = L"Your saves are backed up first.";
     const wstring this_build = Wide(p.build);
     v.lit = RestLit(l);
 
     if (s.mode == Mode::Broken) {
         v.headline = L"THIS FILE IS DAMAGED", v.tone = Tone::Bad, v.lit = 0, v.tag.clear();
-        v.lines = {L"It did not arrive complete, or something changed it on the way.", L"Nothing was changed on this PC. Ask PawelPL101 for the file again."};
+        v.lines = {L"It did not arrive complete. Nothing was changed on this PC.", L"Ask PawelPL101 for the file again."};
         v.buttons = {{L"CLOSE", kClose}};
         return v;
     }
@@ -101,9 +96,8 @@ inline View WholeView(const State& s, const Payload& p) {
         v.headline = o.title, v.lines = o.lines;
         if (s.job == Job::Install && o.ok) {
             v.kicker = L"DONE", v.tone = Tone::Good, v.lit = 5;
-            v.tag = o.role.host ? L"HOST" : L"GUEST";
             if (const wstring note = NetworkNote(o.role); !note.empty()) v.lines.push_back(note);
-            v.todo = {L"In Steam, open the Steam menu and choose Go Offline.", L"Start the game and load your save.", L"If Windows asks whether the game may use the network: allow it."};
+            v.todo = {L"Start the game and choose Multiplayer on the title screen.", L"One player picks Host Game. The others pick that game from the list.", L"If Windows asks about the network, allow it."};
             v.notice = kNoSaving;
             v.buttons = {{L"CLOSE", kClose}};
         } else if (o.ok) {
@@ -127,7 +121,7 @@ inline View WholeView(const State& s, const Payload& p) {
     }
     if (!l.known) {
         v.kicker = game, v.headline = L"ANOTHER GAME VERSION", v.tone = Tone::Bad, v.failed = 0;
-        v.lines = {L"This mod build is for game version " + made_for + L". The game on this PC is another version, so nothing was changed.", L"Ask PawelPL101 for a new file."};
+        v.lines = {L"This mod is made for game version " + made_for + L". Your game has another version, so nothing was changed.", L"Ask PawelPL101 for a new file."};
         if (OurMod(l)) {
             v.lines.push_back(L"The mod that is installed switches itself off in this game version.");
             v.buttons = {{L"REMOVE", kRemove}, {L"GET LOG", kGetLog}};
@@ -173,7 +167,7 @@ inline View WholeView(const State& s, const Payload& p) {
                 v.buttons = {{L"GET LOG", kGetLog}, {L"INSTALL AGAIN", kInstall}, {L"REMOVE", kRemove}};
             } else {
                 v.headline = L"UPDATE READY";
-                v.lines = {L"This build (" + this_build + L") is in the game folder.", L"Its settings for this PC are missing or old.", RoleLine(l.role), saves_first};
+                v.lines = {L"This build (" + this_build + L") is in the game folder.", L"One of its files is missing or old. Updating puts it right.", RoleLine(l.role), saves_first};
                 v.buttons = {{L"UPDATE", kInstall}, {L"GET LOG", kGetLog}, {L"REMOVE", kRemove}};
             }
             v.notice = kNoSavingHere;

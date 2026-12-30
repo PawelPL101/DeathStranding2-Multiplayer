@@ -159,7 +159,7 @@ inline void RecordLooks(BYTE* sam, const Frame* f) {
         if (q.look && (g.step + n.slot) % 8 && (kind == g_echo.base + kItemVtables[1] || kind == g_echo.base + kItemVtables[2])) ReadShades(q.source, n.slot, n.id);
         if ((g.step + n.slot) % 8 == 0 || !q.look) {
             q.look = 1, ReadShades(q.source, n.slot, n.id);
-            Guarded(&g_items.marks_dead, "drawing marks", [&] { if (const int mark = DrawnMark(q.source); mark >= 0) q.mark = mark; });
+            Guarded(&g_items.marks_dead, "drawing marks", [&] { if (const int mark = DrawnMark(q.source); mark >= 0) q.mark = mark | (q.loose && IsHolo(q.source) ? kHoloMark : 0); });
         }
         ReadTints(q.source, n.slot, n.id, n.lights);
         if (g.step % 4 == 1 && q.source && InHand(q.source)) ReadTones(q.source);
@@ -264,7 +264,7 @@ inline void WearShades() {
         if (q.entity && q.mark >= 0 && (g_looks.step + i) % 8 == 0 && HisPart(i, q.id))
             Guarded(&g_items.marks_dead, "drawing marks", [&] {
                 const int has = DrawnMark(q.entity);
-                if (has >= 0 && has != q.mark) Call<void>(kMarkDrawn, DrawList(q.entity), q.mark), ++g_items.marks;
+                if (const int want = q.mark & ~kHoloMark; has >= 0 && has != want) Call<void>(kMarkDrawn, DrawList(q.entity), want), ++g_items.marks;
             });
     }
     const bool body = ++g_looks.step % 10 == 0;

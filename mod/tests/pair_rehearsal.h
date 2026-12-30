@@ -109,7 +109,7 @@ static void PresenceRehearsal() {
               with([](Presence& p) { p.moment_at = p.now - kMomentFor; }) == Gone::No && with([](Presence& p) { p.apart = 0; }) == Gone::No,
           "presence: line open, his word fresh, both in the world and in the same region, three moments, his outfit known, near enough: he is here");
     Check(with([](Presence& p) { p.open = false; }) == Gone::NoLine && with([](Presence& p) { p.word_at = p.now - kWordFor - 1; }) == Gone::NoNews && with([](Presence& p) { p.word_at = 0; }) == Gone::NoNews &&
-              with([](Presence& p) { p.his &= ~kWordHere; }) == Gone::NoWorld && with([](Presence& p) { p.his |= kWordNoSteps; }) == Gone::NoWorld && with([](Presence& p) { p.his |= kWordScene; }) == Gone::Scene &&
+              with([](Presence& p) { p.his &= ~kWordHere; }) == Gone::NoWorld && with([](Presence& p) { p.his |= kWordNoSteps, p.moment_at = p.now - kMomentFor - 1; }) == Gone::NoWorld && with([](Presence& p) { p.his |= kWordNoSteps; }) == Gone::No && with([](Presence& p) { p.his |= kWordScene; }) == Gone::Scene &&
               with([](Presence& p) { p.his |= kWordMoving; }) == Gone::Moving,
           "presence: no line, no news for 2 s, his game loads, he is in a cutscene or changes region: each hides him, with its own reason");
     Check(with([](Presence& p) { p.mine &= ~kWordHere; }) == Gone::MeGone && with([](Presence& p) { p.mine |= kWordScene; }) == Gone::MeGone && with([](Presence& p) { p.mine |= kWordMoving; }) == Gone::MeGone,
@@ -330,6 +330,8 @@ static void PairRehearsal() {
         QueryPerformanceFrequency(&f);
         g_echo.freq = f.QuadPart;
     }
+    g_echo.on_title = false, g_echo.world_since = Now() - g_echo.freq * 60;
+    if (!g_echo.sam_model) g_echo.sam_model = g_tsam.model;
     if (!g_pr_steam) PairFileRehearsal();
     if (!g_pr_steam) PresenceRehearsal();
     static PrPc host, guest, third, other;
@@ -654,6 +656,7 @@ static void PairGameRehearsal(void (*record)(void*, int), void* with) {
     constexpr uint32_t kPlaceBits = (1u << kWordEarsShift) - 1;
     const double first_apart = g_pair.apart;
     if (!(first_apart > 2 && first_apart < 6)) printf("      (apart %.2f)\n", first_apart);
+    if (g_pair.gone != Gone::No) printf("      (gone %d, my word %X, title %d, in for %lld, model %p)\n", static_cast<int>(g_pair.gone), g_pair.word, g_echo.on_title, (Now() - g_echo.world_since) / g_echo.freq, g_echo.sam_model);
     Check(called && mine_state() == LineState::Open && g_pair.gone == Gone::No && PairWants() && !PairAway() && g_looks.look.known && first_apart > 2 && first_apart < 6 && PairNear() && g_echo.ring_count >= 3 &&
               (g_pair.word & kPlaceBits) == (kWordHere | 200u) && g_net.meetings == 1 && his.shown > 10 && (PrHisWord(&his) & kPlaceBits) == (kWordHere | 200u) && PrHisWord(&his) >> kWordEarsShift,
           "two PCs: the other PC calls and says where its Sam is: a second later he may be made here, 5 m from my Sam, and the other PC has my Sam too");

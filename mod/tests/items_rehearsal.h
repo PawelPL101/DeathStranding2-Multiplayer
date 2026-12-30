@@ -141,6 +141,7 @@ static Thing* TItem(Thing* parent, int res, uint32_t vtable, bool visible) {
     Put(t->e, 0, U(g_img + vtable)), Put(t->e, 0x98, visible ? 0x8000003 : 0x8000001);
     TModel(t, g_r[res]), TArt(t, g_r[res + 1]);
     THang(parent, t);
+    memcpy(t->e + 0xE8, g_tsam.e + 0xE8, 24);
     return t;
 }
 static void SeenAt(const BYTE* e, double* at) {

@@ -124,12 +124,17 @@ inline void SetRoadTable(Tables* all, const TableSet& in);
 inline void SetLeadTable(Tables* all, const TableSet& in);
 inline void SetCrewTable(Tables* all, const TableSet& in);
 inline void SetVolleyTable(Tables* all, const TableSet& in);
+inline void SetMurmurTable(Tables* all, const TableSet& in);
+inline void SetSceneLampTable(Tables* all, const TableSet& in);
+inline void SetTrainTable(Tables* all, const TableSet& in);
 inline void SetGradeTable(Tables* all, const TableSet& in);
 inline void SetStrangerTable(Tables* all, const TableSet& in);
 inline void SetBtTable(Tables* all, const TableSet& in);
 inline void SetCraterTable(Tables* all, const TableSet& in);
+inline void SetCatcherTables(Tables* all, const TableSet& in);
+inline void SetTarTable(Tables* all, const TableSet& in);
 constexpr int kListsBuilt = 64;
-constexpr bool NobodysList(int i) { return (i >= 35 && i <= 37) || i == 41 || i == 42 || (i >= 47 && i <= 58); }
+constexpr bool NobodysList(int i) { return (i >= 35 && i <= 37) || i == 41 || i == 42 || (i >= 51 && i <= 58); }
 inline bool ListsAreReal(const TableSet& in);
 inline int ListsMissing(const Tables& all) {
     int missing = 0;
@@ -227,7 +232,7 @@ inline void SetTables(Tables* all, const TableSet& in) {
     t[5].begin = [](const Table&, BYTE* e) { memset(e + offsetof(Piece, source), 0, sizeof(Piece) - offsetof(Piece, source)); };
     t[5].good = [](const Table&, const BYTE* e) {
         const Piece& q = As<Piece>(e);
-        return !None(q.model_res) && q.id > 0 && q.variations >= 0 && q.variations <= 4 && q.parts > 0 && q.parts <= kPieceParts && q.joints >= 0 && q.joints <= kPieceJoints && q.mark >= -1 && q.mark <= 7 && q.loose >= 0 && (q.ride == 0 || q.ride == 1) &&
+        return !None(q.model_res) && q.id > 0 && q.variations >= 0 && q.variations <= 4 && q.parts > 0 && q.parts <= kPieceParts && q.joints >= 0 && q.joints <= kPieceJoints && q.mark >= -1 && (q.mark < 0 ? 0 : q.mark & ~kHoloMark) <= 7 && q.loose >= 0 && (q.ride == 0 || q.ride == 1) &&
                fabsf(q.size[0]) <= 20 && fabsf(q.size[1]) <= 20 && fabsf(q.size[2]) <= 20 && fabsf(q.size[3]) <= 20;
     };
     t[5].ready = [](const Table&, BYTE* e, uint64_t) { As<Piece>(e).used = true; };
@@ -351,6 +356,11 @@ inline void SetTables(Tables* all, const TableSet& in) {
     SetVolleyTable(all, in);
     SetBtTable(all, in);
     SetCraterTable(all, in);
+    SetCatcherTables(all, in);
+    SetTarTable(all, in);
+    SetMurmurTable(all, in);
+    SetSceneLampTable(all, in);
+    SetTrainTable(all, in);
     SetGradeTable(all, in);
     SetSpotTable(all, in);
     SetDoorTable(all, in);

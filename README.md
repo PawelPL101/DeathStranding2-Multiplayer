@@ -12,9 +12,9 @@ A fan-made co-op mod for **Death Stranding 2: On the Beach** on PC. It is unfini
 
 This is the source code only. **There is no download to play yet.**
 
-*As of December 29, 2026, build 70*
+*As of December 30, 2026, build 71*
 
-Build 70 is the newest code. **Nobody has played it with two PCs yet.** It was tried in two and three hidden games on one PC, and some of its automatic tests are out of date and fail. So this page says for every part how it was tested.
+Build 71 is the newest code. **Nobody has played it with two PCs yet.** It was tried in two and three hidden games on one PC, and some of its automatic tests are out of date and fail. So this page says for every part how it was tested.
 
 ## What you can do together
 
@@ -35,6 +35,8 @@ This worked in real sessions with two people, in older builds:
 - Same time of day and weather
 - Many of the other player's buildings, ladders and ropes, with their name on them, and likes both ways
 - Traveling together on the DHV Magellan, when both say yes
+- MULEs and other people in the same place, their gun sounds, and the other player's voice lines
+- Seeing each other from far away, also at facilities one of you has not reached yet
 
 ## Works in hidden test games, not played on two PCs yet
 
@@ -45,30 +47,39 @@ This was seen working in two or more real copies of the game on one PC. Between 
 - **MULEs and other people:** the same ones, in the same place, doing the same thing for everybody. Their shots and spears hit all players. Knocked out or tied up by one player counts for all. A kill is a kill only for the one who did it; for the others that enemy is knocked out
 - **MULE trucks:** the same truck with the same crew. Anybody can steal it, a second player can get in, and its mounted gun aims and fires the same for everybody
 - **BTs:** the floating ones are in the same place for up to three players tried so far, and hits add up. The hits came from a test command, not from a weapon
-- **Voidouts:** the crater of one player opens for the others too, at the same moment. It waits while you stand in it or have built something there, it stays out of your save, and it is gone when that player leaves
+- **Caught by a BT:** the others see the tar and the ones who drag you
+- **Catchers:** one fight for everybody. Anybody can start it, hits add up, and it is over for all when it dies. If it kills one player, the others fight on, and you are back in it when you return
+- **Voidouts:** the crater of one player opens for the others too, at the same moment, and the rain and the BTs around it are gone for everybody. It waits while you stand in it or have built something there, it stays out of your save, and it is gone when that player leaves
 
 **Vehicles**
 
 - Trucks and bikes are in the same place for everybody and drive smoothly, also when you drive one that belongs to another player
 - **Passenger seat:** get in next to the driver, and get off again, even while it drives. Trucks only, bikes have no second seat
+- Vehicles of online porters are there for everybody, with their name, grade and likes
 - **Coffin Board:** smooth, solid and parked in the same place. If your save is already full of boards from online porters, the one farthest away makes room
 
 **Cargo, tools and skills**
 
-- What one player puts down or throws, the others see and can take
-- Only one player can use a rope at a time, and everybody sees it in the same place
+- What one player puts down, throws or offloads, the others see and can take, with the name of the owner on it. Floating carriers too
+- When a player leaves, cargo of theirs in your hands is put down beside you
+- Only one player can use a rope at a time, and everybody sees it in the same place, also when it is thrown back
+- Many ladders and climbing anchors close together
 - Placing, climbing and folding up a ladder looks the same for everybody
 - Scan another player with the Odradek and they get a blue outline
 - Most APAS Enhancements only change your own Sam. The ones that others can notice, like Battery Discharger, Self-Driving and Cargo Grenades, were tried and work
 
 **Buildings**
 
-- A building that is being printed is seen by everybody, for as long as it takes
+- A building that is being printed is seen by everybody, for as long as it takes. So are its upgrades, its look and taking it down
+- **Safe houses:** the others can walk on one, go in and use its private room
+- **Roads and monorails:** you can use the ones the host has finished, and add materials together. Trains run at the same time for everybody, and a second rider gets a train of their own
 - Likes: everybody sees the same number on a building. After a restart the likes of the others are gone from it
 - Porter Grade: star, grade and numbers of the builder on the sign
 
 **DHV Magellan, facilities and rooms**
 
+- **Terminals:** one player at a time, the others read who is using it. They see the cargo lift and the hologram
+- Stars and orders are each player's own
 - "Land DHV Magellan" as a button in the game's own list, on keyboard and controller, only close to the ship
 - The ship's garage and private room: gate, vehicle lift, round door and lights move for everybody
 - The facility lift: the others see it go down and come back up with you, and can ride along
@@ -76,21 +87,22 @@ This was seen working in two or more real copies of the game on one PC. Between 
 
 **Joining and leaving**
 
-- Joining or hosting asks which save to use and loads it
+- Joining or hosting opens the game's own list of saves, with pictures, and loads the one you pick
+- A host shows up in the list once their world is loaded
+- **Pausing:** the game goes on while somebody is in a menu. It stands still only when everybody is in one
 - Leaving, coming back, and the host leaving, with up to 4 players
 
 ## Written, but never seen working
 
 - When the host leaves or the connection is lost, your progress should be saved, and a message should say why. In the last session on two PCs nothing was saved, and it was changed since
 - A player who joins should be taken to the closest facility, even one they have not reached
-- Hearing the other player's voice lines from up to 150 m away
+- Four players in build 71: it was tried with three
 
 ## Known bugs
 
 - The sound of the exoskeleton is wrong
-- Safe houses and some other buildings of the other player don't show up
-- Some roads have a different level for each player
-- When a player is caught by a BT, the others don't see the tar or the ones who drag them
+- Roads that only a joining player has built don't show up for the host
+- Floating carriers left by online players, and deliveries that each player's own story puts into the world, are not the same for everybody
 - When two players hit a BT and a third one arrives in the middle of it, some hits can count twice for them
 
 These were seen on two PCs in older builds. The code was changed since, but nobody has checked:
@@ -103,7 +115,7 @@ And more. This list is not complete.
 ## Not done
 
 - Playing over the internet with Steam
-- Catchers and boss fights together
+- The boss fights of the story together
 - Story missions together
 
 ## What it is made for

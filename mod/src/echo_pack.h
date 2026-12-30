@@ -353,33 +353,35 @@ template <class T> bool ToPlace(const T* at, int32_t* o) {
     }
     return true;
 }
+inline thread_local int g_refused_why = 0, g_refused_at = 0;
+inline bool Refused(int why, int at = 0) { return g_refused_why = why, g_refused_at = at, false; }
 inline bool ToMoment(const PoseRecord& r, const Frame& f, const GroundNote& g, int64_t time, const PackedMoment& was, PackedMoment* m) {
-    if (f.items < 0 || f.items > kPieces || f.joints < 0 || f.joints > kFrameJoints || f.faces < 0 || f.faces > kFaces || f.layers < 0 || f.layers > kLayers) return false;
+    if (f.items < 0 || f.items > kPieces || f.joints < 0 || f.joints > kFrameJoints || f.faces < 0 || f.faces > kFaces || f.layers < 0 || f.layers > kLayers) return Refused(1);
     m->time = time, m->items = f.items, m->joints = f.joints, m->faces = f.faces, m->layers = f.layers;
     double at[3];
     float rows[9], q[4];
     memcpy(at, r.transform, 24), memcpy(rows, r.transform + 24, 36);
     for (int i = 0; i < 3; ++i) {
-        if (!(fabs(at[i]) < 1e6)) return false;
+        if (!(fabs(at[i]) < 1e6)) return Refused(2);
         m->at[i] = llround(at[i] * kPlaceStep);
     }
     TurnToQuat(rows, q);
     m->stand = {};
-    if (!ToTurn(q, was.number ? was.stand.top : -1, &m->stand)) return false;
+    if (!ToTurn(q, was.number ? was.stand.top : -1, &m->stand)) return Refused(3);
     memset(m->word, 0, sizeof(m->word));
     static_assert(sizeof(PartList) == 40, "the list of parts changed");
     memcpy(m->word, &f.lights, 8), memcpy(m->word + 2, &f.parts.count, 4), memcpy(m->word + 3, f.parts.on, 32);
     memcpy(m->word + 11, &f.wet_seq, 4), memcpy(m->word + 12, f.glow, 16), memcpy(m->word + 16, f.strips, 32);
     memcpy(m->word + 24, &f.wet_age, 4), m->word[25] = f.wet_kind | f.wet_first << 8 | static_cast<uint32_t>(f.pace & 0x1FFF) << 16 | static_cast<uint32_t>(f.guitar & 7) << 29, memcpy(m->word + 26, &f.charger, 16);
-    if (!SaneWords(*m)) return false;
+    if (!SaneWords(*m)) return Refused(4);
     memset(m->ground, 0, sizeof(m->ground));
     m->doing = g.state << 4 | (g.known[0] ? 1 : 0) | (g.known[1] ? 2 : 0) | (g.kind[0] & 1) << 2 | (g.kind[1] & 1) << 3;
-    if (g.state < 0 || g.state > 255) return false;
+    if (g.state < 0 || g.state > 255) return Refused(5);
     for (int i = 0; i < 2; ++i) {
         if (!g.known[i]) continue;
         const float v[4] = {g.height[i], g.normal[i][0], g.normal[i][1], g.normal[i][2]};
         for (int k = 0; k < 4; ++k) {
-            if (!(fabsf(v[k]) < 500)) return false;
+            if (!(fabsf(v[k]) < 500)) return Refused(6);
             m->ground[i][k] = static_cast<int32_t>(lround(v[k] * (k ? kNormalStep : kPlaceStep)));
         }
     }
@@ -394,14 +396,14 @@ inline bool ToMoment(const PoseRecord& r, const Frame& f, const GroundNote& g, i
         for (int k = 0; k < was.items && like < 0; ++k)
             if (was.item[k].slot == t.slot) like = was.item[k].spot.top;
         TurnToQuat(t.turn, q);
-        if (t.joint_at < 0 || t.joint_at > f.joints || !ToPlace(t.at, o.spot.at) || !ToTurn(q, like, &o.spot)) return false;
+        if (t.joint_at < 0 || t.joint_at > f.joints || !ToPlace(t.at, o.spot.at) || !ToTurn(q, like, &o.spot)) return Refused(100 + i, 7);
     }
     for (int i = 0; i < f.faces; ++i) {
         const FaceNow& t = f.face[i];
-        if (t.count < 0 || t.count > kFaceValues) return false;
+        if (t.count < 0 || t.count > kFaceValues) return Refused(8);
         m->face[i].slot = t.slot, m->face[i].count = t.count, m->face[i].rest = t.rest;
         for (int k = 0; k < t.count; ++k) {
-            if (!(fabsf(t.value[k]) < 1000)) return false;
+            if (!(fabsf(t.value[k]) < 1000)) return Refused(9);
             m->face[i].value[k] = static_cast<int32_t>(lround(t.value[k] * kFaceStep));
         }
     }
@@ -429,7 +431,7 @@ inline bool ToJoints(const PoseRecord& r, const Frame& f, const PackedMoment& wa
         if (memcmp(p + 7, usual, 20)) {
             o->odd = true;
             for (int k = 7; k < 12; ++k)
-                if (!Finite(p[k])) return false;
+                if (!Finite(p[k])) return Refused(21, j);
         }
         const int b = m.joint[j];
         const uint32_t key = JointFinder::Key(p);
@@ -445,7 +447,7 @@ inline bool ToJoints(const PoseRecord& r, const Frame& f, const PackedMoment& wa
             o->joint[j] = o->joint[same];
             continue;
         }
-        if (!ToTurn(p, b >= 0 ? was.joint[b].top : -1, &o->joint[j]) || !ToPlace(p + 4, o->joint[j].at)) return false;
+        if (!ToTurn(p, b >= 0 ? was.joint[b].top : -1, &o->joint[j]) || !ToPlace(p + 4, o->joint[j].at)) return Refused(22, j);
     }
     return true;
 }
@@ -514,7 +516,7 @@ inline int Pack(Packer* p, const PoseRecord& r, const Frame& f, const GroundNote
     Match(*now, *was, &m);
     if (!ToJoints(r, f, *was, m, now)) return ++p->refused, 0;
     BitsOut s(out + 5, room - 5);
-    if (!Pass(s, *now, *was)) return ++p->refused, 0;
+    if (!Pass(s, *now, *was)) return Refused(50), ++p->refused, 0;
     memcpy(out, &p->next, 4), out[4] = static_cast<BYTE>(was->number ? p->next - was->number : 0);
     now->number = p->next++;
     return 5 + (s.at + 7) / 8;

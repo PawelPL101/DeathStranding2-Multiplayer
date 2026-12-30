@@ -44,7 +44,7 @@ inline bool Unpark(Ground& g, int i, Drop& d, BYTE* p, const double* place, cons
 }
 inline bool AtFeet(const double* place, uint16_t its_area, int i, const GroundIn& in, uint16_t area, double* to);
 inline bool BringBack(Ground& g, int i, Drop& d, BYTE* p, const GroundIn& in, uint16_t area) {
-    if (!in.sam || area == 0xFFFF) return false;
+    if (!in.sam || area == 0xFFFF || (g_items.my_ride && !(d.area == area && NearMe(d.place, in)))) return false;
     double place[3];
     const bool here = !AtFeet(d.place, d.area, i, in, area, place);
     float turn[9];
@@ -53,11 +53,39 @@ inline bool BringBack(Ground& g, int i, Drop& d, BYTE* p, const GroundIn& in, ui
     if (d.wears) PutState(p, d.worn, d.worn[2]), memcpy(d.wear, p + 0x84, 12), d.wears = false;
     return ++g.sum.back, ++(here ? g.sum.back_here : g.sum.back_feet), ++d.moves, true;
 }
+constexpr double kLaidOff = 1.9, kLaidMore = 0.9;
+constexpr int kLaidRing = 8, kLaidSpots = 24;
+struct LaidBeside { double at[3]; LONG64 when; };
+inline LaidBeside g_beside[kDrops] = {};
+inline int g_beside_n = 0;
+inline bool SpotBeside(const double* sam, int k, double* to) {
+    const int ring = k / kLaidRing;
+    const double turn = k * (2 * 3.14159265 / kLaidRing) + ring * 0.4, off = kLaidOff + kLaidMore * ring;
+    const double x = sam[0] + off * cos(turn), y = sam[1] + off * sin(turn);
+    to[0] = x, to[1] = y, to[2] = sam[2] + 0.3;
+    if (!g_feet.body_ray) return true;
+    double hit[3];
+    float n[3];
+    const double chest[3] = {sam[0], sam[1], sam[2] + 1}, there[3] = {x + 0.5 * cos(turn), y + 0.5 * sin(turn), sam[2] + 1};
+    if (g_feet.body_ray(chest, there, hit, n)) return false;
+    const double top[3] = {x, y, sam[2] + 1}, low[3] = {x, y, sam[2] - 1.5};
+    if (!g_feet.body_ray(top, low, hit, n) || !(n[2] > 0.75f) || !(fabs(hit[2] - sam[2]) < 0.8)) return false;
+    return to[2] = hit[2] + 0.25, true;
+}
 inline bool AtFeet(const double* place, uint16_t its_area, int i, const GroundIn& in, uint16_t area, double* to) {
     memcpy(to, place, 24);
     if (its_area == area && NearMe(place, in)) return false;
-    const double turn = i * 0.8, off = 0.8 + 0.1 * (i / 8);
-    return to[0] = in.sam[0] + off * cos(turn), to[1] = in.sam[1] + off * sin(turn), to[2] = in.sam[2] + 0.3, true;
+    const LONG64 lately = in.now - g_echo.freq * 20;
+    for (int k = 0; k < kLaidSpots; ++k) {
+        if (!SpotBeside(in.sam, k, to)) continue;
+        bool taken = false;
+        for (const LaidBeside& b : g_beside) taken = taken || (b.when > lately && Far2(b.at, to) < 0.95 * 0.95);
+        if (taken) continue;
+        LaidBeside& b = g_beside[g_beside_n++ % kDrops];
+        return memcpy(b.at, to, 24), b.when = in.now, true;
+    }
+    const double turn = i * 0.8, off = kLaidOff + 0.1 * (i / 8);
+    return to[0] = in.sam[0] + off * cos(turn), to[1] = in.sam[1] + off * sin(turn), to[2] = in.sam[2] + 0.4, true;
 }
 inline bool UsedUp(Ground& g, Ledger& l, BYTE* m, int i, Drop& d, BYTE* p, const GroundIn& in, uint16_t area) {
     DropUsed* free = nullptr;
@@ -82,7 +110,7 @@ inline void KeepUsed(Ground& g, BYTE* m, int k, const GroundIn& in, uint16_t are
     const int note = kParkDrops + kAsides + k;
     BYTE* const p = CargoPiece(m, u.id);
     if (!p || !InPark(p)) return ParkNote(note, 0, nullptr, nullptr), void(u = {});
-    if (in.on || in.now < u.at || !in.sam || area == 0xFFFF) return;
+    if (in.on || in.now < u.at || !in.sam || area == 0xFFFF || (g_items.my_ride && !(u.area == area && NearMe(u.place, in)))) return;
     if (!TakePieceOut(p)) return u.at = in.now + g_echo.freq, void(++g.sum.not_out);
     double place[3];
     AtFeet(u.place, u.area, k, in, area, place);
@@ -380,7 +408,7 @@ inline void LogGround() {
               g.on ? "" : " (OFF, DIFFERENT CODE)", g.dead ? " (OFF AFTER A FAULT)" : "", s.told, g.now_mine, g.most, kDrops, g.no_room, g.left_out, s.moved, g.now_here, s.asked, s.made, s.made ? static_cast<double>(s.steps) / s.made : 0.0, s.most_steps,
               s.refused, s.dropped, s.category, s.by_itself, s.unknown, s.not_safe, g.odd, s.removed, s.stuck, s.worlds);
     g_log_now("cargo hands: he has %d of mine, I have %d of his | his claims %ld, yes %ld, no %ld, too old %ld, I was faster %ld, laid down by him %ld | my answers after %.0f ms (worst %.0f), of an order and given back %ld, vanished in my hands %ld | "
-              "came back %ld (where it lay %ld, at my feet %ld), nothing heard %ld | parked now %d, could not park %ld, would not come out %ld, left by itself %ld, BODY STILL TO BE SEEN %ld | owners%s: with a name %ld, without %ld, name shown %ld, kept at a pick-up %ld",
+              "came back %ld (where it lay %ld, beside me %ld), nothing heard %ld | parked now %d, could not park %ld, would not come out %ld, left by itself %ld, BODY STILL TO BE SEEN %ld | owners%s: with a name %ld, without %ld, name shown %ld, kept at a pick-up %ld",
               g.now_his, g.now_hands, s.claims, s.yes, s.no, s.old, s.faster, s.laid, s.answers ? static_cast<double>(s.answer) * ms / s.answers : 0.0, static_cast<double>(s.worst) * ms, s.orders, s.lost, s.back, s.back_here, s.back_feet, s.silent,
               CargoParked(), s.no_park, s.not_out, s.left_park, s.body, o.on ? "" : o.no_room ? " (OFF, NO ROOM)" : " (OFF, DIFFERENT CODE)", o.named, o.no_account, o.shown, o.kept);
     g_log_now("cargo hands, more: used up by him %ld (kept away until we part %ld, back since %ld) | laid down far from me %ld (out of its slot since %ld) | pushed: by him %ld, mine put right %ld, UNEVEN GROUND %ld, put right as I came near %ld | far ones that gave way %ld | "

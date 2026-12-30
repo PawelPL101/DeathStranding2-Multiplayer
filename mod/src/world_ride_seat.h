@@ -14,6 +14,7 @@ constexpr uint32_t kGetOffNow = 0xD9B7C0;
 constexpr uint32_t kPlayerSystem = 0x623E9C8;
 constexpr double kSeatSlow = 1.5;
 constexpr float kSeatBeside = -0.8f;
+constexpr double kSeatClimbs = 2.6;
 constexpr double kSeatAlone = 0.4;
 
 struct SeatRow {
@@ -33,7 +34,11 @@ struct HisSeat {
 struct Seats {
     bool on = false;
     volatile LONG dead = 0;
-    Detour can, side_on, side_off, drives, off_step;
+    Detour can, side_on, side_off, drives, off_step, view;
+    double view_raw[3] = {}, view_truck[3] = {}, view_by[3] = {};
+    LONG64 view_of = 0;
+    int view_carried = 0;
+    float view_most = 0;
     SeatRow mine = {};
     BYTE* volatile truck = nullptr;
     BYTE *volatile mover = nullptr, *volatile wheel = nullptr;
@@ -54,7 +59,9 @@ struct Seats {
     bool leaps = false;
     volatile float climbed = 0;
     float side = 0;
-    int leapt = 0, freed = 0, tumbled = 0;
+    int leapt = 0, freed = 0, tumbled = 0, fronts = 0;
+    volatile bool front = false;
+    volatile LONG waits = 0, waited = 0;
 };
 inline HisSeat g_his_seat;
 inline Seats g_seats;
@@ -117,7 +124,9 @@ inline void SeatBegins(BYTE* state, BYTE* v) {
 inline uint64_t SideOnHook(BYTE* state, BYTE* v) {
     uint64_t side = reinterpret_cast<uint64_t (*)(BYTE*, BYTE*)>(g_seats.side_on.call_original)(state, v);
     if (SeatOn() && RideIsLed(v)) __try {
-            SeatBegins(state, v), side = 0;
+            SeatBegins(state, v), g_seats.front = (side & 0xFF) == 2;
+            if (!g_seats.front) side = 0;
+            else ++g_seats.fronts;
         } __except (FeatureFault(GetExceptionInformation(), &g_seats.dead, "the second seat")) {
         }
     return side;
@@ -173,6 +182,7 @@ inline void DrivesHook(BYTE* wheel, float dt) {
     }
     reinterpret_cast<void (*)(BYTE*, float)>(s.drives.call_original)(wheel, dt);
     AcquireSRWLockExclusive(&s.lock);
+    if (s.waits) WheelSays(wheel, kHandsOff), InterlockedIncrement(&s.waited);
     s.own = WheelHeard(wheel);
     ReleaseSRWLockExclusive(&s.lock);
 }
@@ -211,7 +221,7 @@ inline void SeatSits(void*) {}
 inline void SeatTidy() {
     Seats& s = g_seats;
     s.truck = nullptr, s.mover = s.wheel = nullptr, s.carrier = nullptr, s.mine = {};
-    InterlockedExchange(&s.hands, 0), InterlockedExchange(&s.company, 0);
+    InterlockedExchange(&s.hands, 0), InterlockedExchange(&s.company, 0), InterlockedExchange(&s.waits, 0);
 }
 inline float SeatEased(double since, double from, double to) {
     const double u = since <= from ? 0 : since >= to ? 1 : (since - from) / (to - from);
@@ -233,7 +243,7 @@ inline void SeatAlong(Seats& s, const BYTE* sam, bool stays, LONG64 now) {
         Relative(truck + 0xE8, sam + 0xE8, at, turn);
         const float now_beside = Rd<float>(m, 0x870), games = static_cast<float>(at[0]) - now_beside;
         if (!s.out_at) s.side = static_cast<float>(at[0]);
-        PutAt<float>(m, 0x870, !s.out_at ? kSeatBeside * SeatEased(in_for, 0.6, 1.8) : s.side - games < 0 ? s.side - games : 0);
+        PutAt<float>(m, 0x870, !s.out_at ? kSeatBeside * (s.front ? SeatEased(in_for, 0, 0.8) : SeatEased(in_for, 0.6, 1.8)) : s.side - games < 0 ? s.side - games : 0);
     }
     InterlockedExchange(&s.hands, static_cast<LONG>(1000 * (s.out_at ? 1 - SeatEased(out_for, 0, 0.3) : SeatEased(in_for, 1.5, 2.3))));
     if (stays && RideIsLed(truck)) s.alone = 0;
@@ -280,6 +290,7 @@ inline void SeatStep(bool world, BYTE* sam, bool) {
             s.carrier = const_cast<BYTE*>(his), s.others = his != riding, s.seen_at = now;
         }
         InterlockedExchange(&s.company, sits && !s.others);
+        InterlockedExchange(&s.waits, sits && !s.others && SeatSeconds(s.since, now) < kSeatClimbs);
     });
     if (s.dead) SeatTidy();
 }
@@ -294,6 +305,13 @@ inline bool SeatShowsHim(const BYTE* own) {
     memcpy(g_show.at, at, 24), memcpy(g_body.spot, at, 0x40);
     for (int i = 0; i < 3; ++i) g_show.push[i] = g_show.at[i] - Rd<double>(own, static_cast<size_t>(i) * 8);
     g_feet.standing = g_feet.leg_known = false;
+    return true;
+}
+inline bool SeatCarries(const BYTE* v) {
+    const Seats& s = g_seats;
+    if (!SeatOn() || !s.carrier || s.carrier != v || (s.others ? SeatNamed(g_his_seat.row.to) : Rd<BYTE*>(static_cast<const BYTE*>(g_echo.sam_entity), 0x80)) != s.carrier) return false;
+    alignas(16) BYTE truck[0x40] = {}, to[0x40];
+    memcpy(truck, v + 0xE8, 0x3C), SeatIn(truck, s.at, s.turn, to), HeGoes(g_body.spot, to);
     return true;
 }
 inline bool SeatAfter() {
@@ -311,6 +329,39 @@ inline bool SeatAfter() {
     HeGoes(g_body.spot, to), ++s.carried;
     return true;
 }
+constexpr uint32_t kViewNow = 0x25B490;
+inline void SeatView(BYTE* out) {
+    Seats& s = g_seats;
+    const BYTE* const truck = s.truck;
+    const LONG64 of = s.in_at;
+    if (!truck || s.out_at || !of || SeatSeconds(of, Clock()) > 8) return void(s.view_of = 0);
+    double raw[3], at[3];
+    memcpy(raw, out + 0x20, 24), memcpy(at, truck + 0xE8, 24);
+    if (s.view_of == -of) return;
+    if (s.view_of != of) {
+        s.view_of = of, memset(s.view_by, 0, sizeof(s.view_by));
+        memcpy(s.view_raw, raw, 24), memcpy(s.view_truck, at, 24);
+        return;
+    }
+    double jump2 = 0, went2 = 0, by2 = 0;
+    for (int i = 0; i < 3; ++i) jump2 += (raw[i] - s.view_raw[i]) * (raw[i] - s.view_raw[i]), went2 += (at[i] - s.view_truck[i]) * (at[i] - s.view_truck[i]);
+    if (went2 > 9) return void(s.view_of = -of);
+    const double by_now2 = s.view_by[0] * s.view_by[0] + s.view_by[1] * s.view_by[1] + s.view_by[2] * s.view_by[2];
+    if (jump2 > 1 && by_now2 > 0.0025) return void(s.view_of = -of);
+    for (int i = 0; i < 3; ++i) s.view_by[i] += at[i] - s.view_truck[i], by2 += s.view_by[i] * s.view_by[i], raw[i] += s.view_by[i];
+    memcpy(s.view_raw, out + 0x20, 24), memcpy(s.view_truck, at, 24);
+    if (!(by2 > 1e-8)) return;
+    memcpy(out + 0x20, raw, 24), ++s.view_carried;
+    if (by2 > static_cast<double>(s.view_most) * s.view_most) s.view_most = static_cast<float>(sqrt(by2));
+}
+inline void SeatViewHook(void* player, BYTE* out, void* c, void* d, void* e, void* f) {
+    reinterpret_cast<void (*)(void*, BYTE*, void*, void*, void*, void*)>(g_seats.view.call_original)(player, out, c, d, e, f);
+    if (!out || !g_seats.truck || g_seats.dead || g_echo.off) return;
+    __try {
+        SeatView(out);
+    } __except (FeatureFault(GetExceptionInformation(), &g_seats.dead, "the second seat's camera")) {
+    }
+}
 inline void PrepareSeats(NearPage& page) {
     static const struct { uint32_t at; BYTE n, bytes[24]; } known[] = {
         {kCanRide, 16, {0x48, 0x89, 0x74, 0x24, 0x10, 0x48, 0x89, 0x7C, 0x24, 0x18, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48}},
@@ -318,6 +369,7 @@ inline void PrepareSeats(NearPage& page) {
         {kSideOff, 16, {0x4C, 0x8B, 0xDC, 0x55, 0x41, 0x56, 0x49, 0x8D, 0x6B, 0xA1, 0x48, 0x81, 0xEC, 0x88, 0x00, 0x00}},
         {kDrives, 16, {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x10, 0x48, 0x89, 0x68, 0x18, 0x48, 0x89, 0x70, 0x20, 0x57}},
         {kOffStep, 9, {0x40, 0x53, 0x48, 0x83, 0xEC, 0x60, 0x48, 0x8B, 0x05}},
+        {kViewNow, 7, {0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x48, 0x20}},
         {kGetOffNow + 7, 7, {0xC6, 0x80, 0xBB, 0x64, 0x22, 0x00, 0x01}},
     };
     bool same = g_lead_ride.on;
@@ -325,18 +377,19 @@ inline void PrepareSeats(NearPage& page) {
     Seats& s = g_seats;
     s.on = same && s.can.Prepare(page, g_echo.base + kCanRide, reinterpret_cast<const void*>(&CanRideHook), 5) && s.side_on.Prepare(page, g_echo.base + kSideOn, reinterpret_cast<const void*>(&SideOnHook), 5) &&
            s.side_off.Prepare(page, g_echo.base + kSideOff, reinterpret_cast<const void*>(&SideOffHook), 6) && s.drives.Prepare(page, g_echo.base + kDrives, reinterpret_cast<const void*>(&DrivesHook), 7) &&
-           s.off_step.Prepare(page, g_echo.base + kOffStep, reinterpret_cast<const void*>(&OffStepHook), 6);
+           s.off_step.Prepare(page, g_echo.base + kOffStep, reinterpret_cast<const void*>(&OffStepHook), 6) &&
+           s.view.Prepare(page, g_echo.base + kViewNow, reinterpret_cast<const void*>(&SeatViewHook), 7);
 }
 inline void OpenSeats() {
     Seats& s = g_seats;
-    if (s.on) s.on = g_lead_ride.on && s.can.Enable() && s.side_on.Enable() && s.side_off.Enable() && s.drives.Enable() && s.off_step.Enable();
+    if (s.on) s.on = g_lead_ride.on && s.can.Enable() && s.side_on.Enable() && s.side_off.Enable() && s.drives.Enable() && s.off_step.Enable() && s.view.Enable();
 }
 inline void LogSeats() {
     const Seats& s = g_seats;
     if (!g_log_now || !g_two_pcs) return;
-    g_log_now("second seat: %s | now %s%s | the game asked about his %ld times, no %ld | got in %d times (longest %.0f s), sent out %d, jumped %d, let go of %d, tumbled %d | he sat with me: %d times, %d frames; refused rows %ld",
+    g_log_now("second seat: %s | now %s%s | the game asked about his %ld times, no %ld | got in %d times (longest %.0f s), sent out %d, jumped %d, let go of %d, tumbled %d, over the front %d | he sat with me: %d times, %d frames, my vehicle waited for him %ld steps; refused rows %ld",
               !s.on ? "OFF (the game's code differs)" : s.dead ? "OFF AFTER A FAULT" : "on", s.truck ? "my Sam sits beside him" : "my Sam does not", s.carrier ? ", he sits beside me" : "", s.asked, s.no, s.times, s.longest,
-              s.sent_out, s.leapt, s.freed, s.tumbled, s.given, s.carried, g_his_seat.refused);
+              s.sent_out, s.leapt, s.freed, s.tumbled, s.fronts, s.given, s.carried, s.waited, g_his_seat.refused);
 }
 
 }

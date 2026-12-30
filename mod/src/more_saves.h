@@ -61,7 +61,7 @@ inline void MoreOpens() {
     r.free = [](const void* v) { return RideSeatFree(static_cast<const BYTE*>(v)); };
     r.along = [](const void* v) { return v && g_seats.truck == v; };
     r.sits = [](const void* v) { return v && g_seats.carrier == v; };
-    if (kSeat > 1) s.holds = &MoreHolds, s.clears = &MoreClears, s.shows = &MoreShows, s.leaks = &MoreLeaks;
+    if (kSeat > 1) s.holds = &MoreHolds, s.clears = &MoreClears, s.shows = &MoreShows, s.leaks = &MoreLeaks, s.room = &RoomOfHis;
 }
 
 }

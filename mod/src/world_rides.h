@@ -39,8 +39,9 @@ struct RideRow {
     int wreck;
     float low;
     Id paint;
+    char whose[kNameRoom];
 };
-static_assert(sizeof(RideRow) == 176 && offsetof(RideRow, place) == 88 && offsetof(RideRow, paint) == 160, "sent as it lies here");
+static_assert(sizeof(RideRow) == 176 + kNameRoom && offsetof(RideRow, place) == 88 && offsetof(RideRow, paint) == 160, "sent as it lies here");
 constexpr Field kRideFieldsSent[] = {{0, static_cast<int>(sizeof(RideRow)), false}};
 
 struct RideWear {
@@ -201,7 +202,10 @@ inline RideCount CountRides(const BYTE* m, const BYTE* v) {
     }
     return c;
 }
+constexpr uint32_t kRideOwner = 0x1070;
 inline void ReadRide(const BYTE* v, RideRow* r) {
+    memset(r->whose, 0, sizeof(r->whose));
+    if (Rd<int>(v, 0x498) == 2 && Rd<int>(v, kRideOwner) && !NameOfOwner(Rd<int>(v, kRideOwner), r->whose)) memset(r->whose, 0, sizeof(r->whose));
     r->type = Rd<int>(v, 0x490), r->parts = Rd<int>(v, 0x494), r->colour = Rd<uint16_t>(v, 0x49C), r->colour2 = v[0x49E], r->area = Rd<uint16_t>(v, 0x510);
     r->life = floorf(Rd<float>(v, 0x910) + 0.5f), r->whole = Rd<float>(v, 0x91C), r->battery = floorf(Rd<float>(v, 0x968) + 0.5f);
     static constexpr int kWear[5] = {0xF1C, 0xF14, 0xF20, 0xF24, 0xF28};
@@ -332,7 +336,7 @@ inline void RidesNear(RidesMine& a, const RidesIn& in) {
         if (!v || v == in.my_ride) continue;
         const int type = Rd<int>(v, 0x490);
         const uint64_t flags = Rd<uint64_t>(v, 0x98);
-        if (!RideWeKnow(type) || Rd<int>(v, 0x498) != 1 || (flags & 6) != 2 || flags >> 29 & 1 || SomebodyRides(v) || BoardPulled(v)) continue;
+        if (!RideWeKnow(type) || (Rd<int>(v, 0x498) != 1 && Rd<int>(v, 0x498) != 2) || (flags & 6) != 2 || flags >> 29 & 1 || SomebodyRides(v) || BoardPulled(v)) continue;
         if ((Rd<uint32_t>(v, 0x4E8) & 0x20) || (Rd<uint32_t>(v, 0x4F4) & 0x400) || !(Rd<float>(v, 0x910) >= 1) || Rd<uint16_t>(v, 0x510) == 0xFFFF) continue;
         double at[3];
         memcpy(at, v + 0xE8, 24);
@@ -633,7 +637,7 @@ inline void RidesPlay(RidesHis& h, const RidesIn& in) {
             s.state = kRideStands, s.alone = false, s.astray = 0, s.right = in.now;
             if (up && since(s.made) > h.slowest) h.slowest = since(s.made);
         } else if (s.state == kRideStands) {
-            s.open = !seen && !held && r.type != kBoardRide;
+            s.open = !seen && !held;
             KeepRideShut(s.v, s.open);
             if (r.type == kBoardRide && since(s.right) < kBoardRests) BoardRests(s.v, r);
             if (!seen && !held) s.alone = true;
@@ -698,6 +702,29 @@ inline void RidesTidy() {
     g_rides.tidied = true, RideLeadStops();
     Guarded(&g_rides.tidy_dead, "his vehicles are taken out", [] { RidesTakenBack(g_my_rides, g_his_rides), RidesAllOut(g_his_rides); });
 }
+struct RideNames {
+    volatile LONG dead = 0;
+    LONG64 looked = 0;
+    int given = 0, none = 0;
+};
+inline RideNames g_ride_names;
+inline void RidesNamed(LONG64 now) {
+    RideNames& n = g_ride_names;
+    if (now - n.looked < g_echo.freq || !OwnersReady() || g_names.his[0].state != 2 || !g_names.his[0].text[0]) return;
+    n.looked = now;
+    for (const RideStand& s : g_his_rides.stand) {
+        if (s.state != kRideStands || !RideAlive(s.v, s.weak) || Rd<int>(s.v, 0x498) != kRideKind || Rd<int>(s.v, kRideOwner)) continue;
+        const RideRow* row = nullptr;
+        for (const RideRow& r : g_his_rides.row)
+            if (r.number && r.number == s.number) row = &r;
+        char whose[kNameRoom] = {};
+        const bool other = row && row->whose[0] && !row->whose[kNameRoom - 1] && CleanName(whose, row->whose);
+        int handle = AccountFor(g_owners, other ? whose : g_names.his[0].text);
+        if (!handle) { ++n.none; continue; }
+        Call<void>(kAccountGive, static_cast<BYTE*>(s.v + kRideOwner), static_cast<const int*>(&handle));
+        Call<void>(kAccountDrop, &handle), ++n.given;
+    }
+}
 inline void RidesStep(bool world) {
     if (!g_rides.on) return;
     if (!g_rides.dead) Guarded(&g_rides.dead, "the other player's vehicles", [&] {
@@ -720,7 +747,7 @@ inline void RidesStep(bool world) {
             if (in.my_ride && s.v == in.my_ride && s.state == kRideStands) in.his_ride = s.number;
         if (g_two_pcs) RidesTell(g_my_rides, in);
         RidesPlay(g_his_rides, in);
-        if (g_two_pcs && line.world) RidesLend(g_my_rides, g_his_rides, in);
+        if (g_two_pcs && line.world) RidesLend(g_my_rides, g_his_rides, in), Guarded(&g_ride_names.dead, "the name on his vehicle", [&] { RidesNamed(in.now); });
         if (g_two_pcs) RideLeadStep(in), RideLifeStep(in.my_ride);
     });
     if (g_rides.dead) RidesTidy();
@@ -775,6 +802,7 @@ inline void LogRides() {
               m.told, m.rolled, m.moved, m.special, m.pushed_out);
     g_log_now("  his: in the list %d, stand here %d; made %d, taken out %d, stood anew %d, lost %d, no room %d, not made %d, nothing to make it from %d, refused %ld | getting in refused %ld, kept out of the save %ld, boards kept off the cargo list %ld | this PC's own vehicles: %d before the first, %d now",
               rows, up, h.made, h.taken, h.remade, h.lost, h.no_room, h.not_made, h.no_recipe, h.refused, g_rides.no_board, g_rides.no_save, g_rides.no_cargo, h.before, h.after);
+    g_log_now("  whose: his name put on %d of his vehicles here, no account for it %d%s", g_ride_names.given, g_ride_names.none, g_ride_names.dead ? " (OFF AFTER A FAULT)" : "");
     g_log_now("  lending: my own ones near my Sam told %d | he drove off with one of mine %d times, it came back where he left it %d, where he was last seen on it %d, now %d; in use by me at that moment %d | I drove off with one of his %d times, his PC took it back %d, did not %d",
               m.near_ones, m.lent, m.back, m.back_seen, RidesLent(m), m.kept, h.borrowed, h.handed, h.not_taken);
     g_log_now("  the change: his picture held %d times, let go too early %d, he drove off without a picture %d, the picture came first %d, waited for my Sam %d and for a vehicle of this PC %d, moved here and put back %d; slowest to stand %.2f s, not awake in time %d, worst height off %.0f cm", h.held, h.held_long, h.no_copy, h.early, h.waited, h.blocked, h.put_back,

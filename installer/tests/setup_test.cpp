@@ -297,7 +297,7 @@ int wmain(int argc, wchar_t** argv) {
     Check(o.ok && o.title == L"INSTALLED" && dll_in && coop_in && steps == vector<int>({0, 1, 2, 3}) && a.waited == 2, "install: the mod file and coop.txt are in, the steps are told in order, the file is looked at again twice a little later");
     Check(o.backup.ok && !o.backup.none && o.backup.files == 5 && Lower(o.backup.dir) == Lower(backup) && Snap(Join(backup, kGameFolder)) == saves_before && Snap(a.saves) == saves_before,
           "install: every save file was copied first, byte for byte, and the saves themselves are untouched");
-    Check(PlainWords(o) && Says(o, L"joins the host") && Says(o, L"5 files") && !Exists(ModPath(a.game) + L".new") && !Exists(CoopPath(a.game) + L".new"), "install: said in plain sentences, no address in them, nothing left lying around");
+    Check(PlainWords(o) && Says(o, L"you choose in the game, under Multiplayer") && Says(o, L"5 files") && !Exists(ModPath(a.game) + L".new") && !Exists(CoopPath(a.game) + L".new"), "install: said in plain sentences, no address in them, nothing left lying around");
     Check(TextOf(Join(backup, kCopyDone)).find("5 files") != string::npos && Snap(backup).size() == saves_before.size() + 2, "install: the copy of the saves holds a note that it is complete, and nothing else beside the saves");
     {
         Pc s;
@@ -709,7 +709,7 @@ int wmain(int argc, wchar_t** argv) {
             for (const ButtonSpec& b : v.buttons) all += L"[" + b.label + L"]";
             return all;
         };
-        const wchar_t* const no_saving = L"TEST BUILD: the game only saves when you press Disconnect in a multiplayer game.";
+        const wchar_t* const no_saving = L"TEST BUILD: the game saves only when you press Disconnect in a multiplayer game.";
         State s;
         s.mode = Mode::Main, s.look.game = s.look.known = true, s.look.version = "1.10.89.0";
         const View ready = BuildView(s, p);
@@ -729,7 +729,7 @@ int wmain(int argc, wchar_t** argv) {
               "window: ALREADY INSTALLED says that the game does not save and that REMOVE ends it (the screen somebody sees who opens the file again later)");
         s.look.coop_fits = false;
         const View stale = BuildView(s, p);
-        Check(stale.headline == L"UPDATE READY" && stale.buttons.size() == 3 && stale.buttons[0].label == L"UPDATE" && stale.buttons[0].cmd == kInstall && says(stale, L"settings for this PC") && stale.lit == 1 && stale.tone != Tone::Good &&
+        Check(stale.headline == L"UPDATE READY" && stale.buttons.size() == 3 && stale.buttons[0].label == L"UPDATE" && stale.buttons[0].cmd == kInstall && says(stale, L"missing or old") && stale.lit == 1 && stale.tone != Tone::Good &&
                   stale.notice.find(no_saving) == 0,
               "window: this build with a coop.txt that does not fit is not called installed: the main button sets it right, and the strand is not lit to the end");
         State job = s;
@@ -742,8 +742,8 @@ int wmain(int argc, wchar_t** argv) {
         const View moved = BuildView(s, p);
         s.look.role = Role(), s.look.role.same_network = false;
         const View away = BuildView(s, p);
-        Check(says(moved, L"address has changed since this file was made") && moved.notice.find(no_saving) == 0 && says(away, L"does not seem to be on the host PC") && away.notice.find(no_saving) == 0,
-              "window: a note about the home network is still said, next to the note that the game does not save");
+        Check(!says(moved, L"address") && moved.notice.find(no_saving) == 0 && !says(away, L"host PC") && away.notice.find(no_saving) == 0,
+              "window: no address and no host PC is spoken of any more; the note that the game does not save stays");
         s.look.role = Role(), s.look.logs = true, s.look.mod.state = ModState::Foreign;
         const View foreign = BuildView(s, p);
         s.look.mod.state = ModState::Unreadable;
@@ -1035,7 +1035,7 @@ int wmain(int argc, wchar_t** argv) {
                 x.look.mod.build = mod == ModState::Older ? "echo-test-31" : mod == ModState::Same ? "echo-test-32" : mod == ModState::Newer ? "echo-test-34" : "";
                 return BuildView(x, p);
             };
-            const wchar_t* const there = L"TEST BUILD: the game only saves when you press Disconnect in a multiplayer game. To play normally, open uninstall.exe and press REMOVE.";
+            const wchar_t* const there = L"TEST BUILD: the game saves only when you press Disconnect in a multiplayer game. Before you play alone, open uninstall.exe and press REMOVE.";
             const ModState no_mod = ModState::None, same = ModState::Same, older = ModState::Older, newer = ModState::Newer;
 
             const View s_ready = view(Part::Setup, no_mod, true, true), s_update = view(Part::Setup, older, true, true), s_same = view(Part::Setup, same, true, true), s_newer = view(Part::Setup, newer, true, true);
@@ -1204,7 +1204,7 @@ int wmain(int argc, wchar_t** argv) {
         const View t = BuildView(shown, p);
         r.env.now.wSecond = 46;
         const Outcome again = Install(r.env, p, r.game, nullptr);
-        Check(first.ok && old_one.mod.state == ModState::Same && !old_one.coop_fits && t.headline == L"UPDATE READY" && t.tag == L"GUEST" && !of_alone(t) && again.ok && again.title == L"UPDATED" &&
+        Check(first.ok && old_one.mod.state == ModState::Same && !old_one.coop_fits && t.headline == L"UPDATE READY" && t.tag.empty() && !of_alone(t) && again.ok && again.title == L"UPDATED" &&
                   TextOf(CoopPath(r.game)) == CoopText(false, host_at),
               "one PC: an install that was made for one PC says that its settings are old, and UPDATE makes it one for two PCs");
     }

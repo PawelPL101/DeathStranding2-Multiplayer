@@ -66,5 +66,13 @@
   "magellan_course_not_now": {
     "en": "%s cannot answer right now.",
     "where": "The asker's PC: the other player is in a scene, a room or loading."
+  },
+  "disconnect_not_now": {
+    "en": "Your progress can't be saved right now. Get out of vehicles, water and danger first, or leave now and keep your last save.",
+    "where": "Pause menu, the question after Disconnect, when the game cannot save at this moment."
+  },
+  "disconnect_not_room": {
+    "en": "You're in another player's Private Room. Go to the surface to save your progress, or leave now and keep your last save.",
+    "where": "Pause menu, the question after Disconnect, while the player is in a private room that another player has built."
   }
 }

@@ -125,6 +125,10 @@ inline void ForgetLedger(Ledger& l) {
     memset(l.at_kind, 0, sizeof(l.at_kind)), memset(l.now_kind, 0, sizeof(l.now_kind));
 }
 
+inline bool CarrierOfMine(uint64_t id) {
+    const LedgerEntry* const e = g_ledger.entry ? EntryOf(g_ledger, id) : nullptr;
+    return e && !e->stand_in && e->owner == kCargoMine;
+}
 inline CargoAt CargoPlaceOf(const BYTE* slot) {
     const BYTE* const carrier = slot ? Rd<const BYTE*>(slot, 8) : nullptr;
     if (!carrier) return slot ? kElsewhere : kOnGround;
@@ -170,8 +174,8 @@ inline void LookAtPiece(Ledger& l, const BYTE* p, const BYTE* places, int count)
         if (kind != e.kind || slot != e.slot) ++l.sum.moved;
         else if (!slot && x * x + y * y + z * z > 0.05 * 0.05) ++l.sum.rolled;
         if (memcmp(wear, e.wear, 8)) ++l.sum.worn;
-        if (!e.owner && !e.stand_in && kind != e.kind && (kind == kOnPlayer || kind == kOnVehicle)) e.owner = kCargoMine, ++l.sum.taken;
-        if (kind != e.kind) e.put_down = kind == kOnGround && (e.kind == kOnPlayer || e.kind == kOnVehicle || e.kind == kCargoParked);
+        if (!e.owner && !e.stand_in && kind != e.kind && (kind == kOnPlayer || kind == kOnVehicle || e.kind == kOnShelf)) e.owner = kCargoMine, ++l.sum.taken;
+        if (kind != e.kind) e.put_down = kind == kOnGround && (e.kind == kOnPlayer || e.kind == kOnVehicle || e.kind == kCargoParked || e.kind == kOnShelf || (e.kind == kElsewhere && e.owner == kCargoMine));
     }
     e.slot = slot, e.kind = kind, e.pass = l.sum.passes + 1, e.missed = 0;
     memcpy(e.at, at, 24), memcpy(e.wear, wear, 8);

@@ -32,6 +32,7 @@ struct LanPage {
     Wish asks = Wish::None;
     SavePick save[kPicksMost] = {}, with = {};
     int saves = 0;
+    Wish on_page = Wish::None;
 };
 inline LanPage g_lan_page;
 template <class F> inline void LanLocked(F&& f) {
@@ -75,7 +76,7 @@ inline int LanRows(int tab, MscRow* out, int most, uint32_t* view) {
         r.Add(kRowTop, MscKind::Bar, false, kWordYourGame);
         if (p.chosen == PairRole::Alone) r.Add(kRowHost, MscKind::Line, false, kWordHost), r.Panel(kRowHost, kAboutHost, 0);
         else r.Add(kRowLeave, MscKind::Line, false, kDisconnect), r.Panel(kRowLeave, kAboutLeave, 0);
-        r.Add(kRowBack, MscKind::Line, false, kWordBack), r.Add(kRowBar, MscKind::Bar, false, kWordOpenGames);
+        r.Add(kRowBar, MscKind::Bar, false, kWordOpenGames);
         for (int i = 0; i < p.count; ++i) {
             const LanGame& g = p.seen[i];
             BYTE a[4];
@@ -107,7 +108,8 @@ inline bool LanPressed(int tab, uint32_t id) {
     LanLocked([&](LanPage& p) {
         const auto ask = [&](Wish w) {
             p.with = {};
-            if (p.saves) p.asks = w;
+            if (p.saves && SavePageMay()) p.on_page = w, done = true;
+            else if (p.saves) p.asks = w;
             else p.wish = w, done = true;
         };
         if (id == kRowLeave) p.with = {}, p.wish = Wish::Nobody, done = true;
@@ -169,12 +171,16 @@ inline void LanPageStep() {
     Guarded(&p.dead, "the search for games", [&] {
         LanNameStep(Clock());
         LanSearch(p, m.page && m.ours && m.now == &kLanSource, ToMicro(Now()));
+        SavePageStep();
         Wish wish = Wish::None;
         LanGame pick = {};
         SavePick with = {}, saves[kPicksMost];
         const bool open = m.page && m.ours && m.now == &kLanSource;
+        bool loads = false;
         const int found = open ? LookAtSaves(saves, kPicksMost) : 0;
         LanLocked([&](LanPage& s) {
+            if (s.on_page != Wish::None) SavePageAsk(s.on_page == Wish::Host), s.on_page = Wish::None;
+            if (InterlockedExchange(&g_save_page.picked, 0)) s.wish = g_save_page.hosts ? Wish::Host : Wish::Join, s.with = {g_save_page.sort, g_save_page.number, 0, {}}, loads = true;
             wish = s.wish, pick = s.pick, with = s.with, s.wish = Wish::None;
             if (!open) s.asks = Wish::None;
             else if (s.asks == Wish::None) memcpy(s.save, saves, sizeof(saves[0]) * static_cast<size_t>(found)), s.saves = found;
@@ -187,7 +193,8 @@ inline void LanPageStep() {
             g_lan.nobody = wish == Wish::Nobody;
             ++(wish == Wish::Host ? p.hosts : wish == Wish::Join ? p.joins : p.nobody);
             Event("multiplayer: chosen on the screen: %s", wish == Wish::Host ? "Host" : wish == Wish::Join ? "Join, one game of the list" : "nobody");
-            if (with.sort) Event("multiplayer: %s with a save: sort %d, number %d: %s", wish == Wish::Host ? "hosts" : "joins", with.sort, with.number, LoadPicked(with) ? "loading" : "no menu to load it with");
+            if (loads && !with.sort) Event("multiplayer: %s with the newest save, which is there already", wish == Wish::Host ? "hosts" : "joins");
+            if (with.sort) Event("multiplayer: %s with a save: sort %d, number %d: %s", wish == Wish::Host ? "hosts" : "joins", with.sort, with.number, loads || LoadPicked(with) ? "loading" : "no menu to load it with");
             InterlockedExchange(&g_msc.say, 1);
         }
         LanShows(p);

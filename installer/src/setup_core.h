@@ -577,7 +577,7 @@ inline Outcome Fail(Outcome o, const wstring& title, std::initializer_list<wstri
     o.ok = false, o.title = title, o.lines.assign(lines);
     return o;
 }
-inline wstring RoleLine(const Role& r) { return r.host ? L"This PC is the host: the other player joins you." : L"This PC joins the host PC."; }
+inline wstring RoleLine(const Role&) { return L"Any player can host or join: you choose in the game, under Multiplayer."; }
 
 inline wstring OutOfZip(const Env& e) {
     if (PartOf(e.self) != Part::Setup || !Inside(e.temp, e.self)) return L"";

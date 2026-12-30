@@ -266,8 +266,16 @@ inline bool GoodFindPacket(const BYTE* packet, int bytes, BYTE kind) {
     return check == CheckOf(p, bytes, kLineMagic, 0) && Rd<uint32_t>(p, 9) == kLineMagic && Rd<uint64_t>(p, 29);
 }
 inline bool SeatFree();
+inline volatile LONG g_host_loads = 0;
+constexpr LONG64 kSettles = 3;
+inline bool Settled() {
+    static bool settled = false;
+    if (g_echo.on_title || !g_echo.world_since) return settled = false;
+    return settled = settled || (g_echo.sam_model && Now() - g_echo.world_since > g_echo.freq * kSettles);
+}
 inline void PairAnswers(PairWire* w, const BYTE* packet, int n, const sockaddr_in& from, int64_t now) {
     if (w->pair.role != PairRole::Host || w->pair.partner || (w->line->state == LineState::Open && !SeatFree()) || !GoodFindPacket(packet, n, kWhoHosts)) return void(++w->strangers);
+    if (g_host_loads) return;
     if (const bool game = Rd<uint64_t>(packet, 13) != w->line->me.game; game || Rd<uint64_t>(packet, 21) != w->line->me.mod) ++w->misfits, w->misfit_game = game;
     if (now - w->answered < kAnswerEvery && w->answered) return;
     BYTE p[kHelloBytes];
@@ -425,7 +433,7 @@ struct Presence {
 inline Gone WhyGone(const Presence& p) {
     if (!p.open) return Gone::NoLine;
     if (!p.word_at || p.now - p.word_at > kWordFor) return Gone::NoNews;
-    if ((p.his & kWordNoSteps) || !(p.his & kWordHere)) return Gone::NoWorld;
+    if (!(p.his & kWordHere) || ((p.his & kWordNoSteps) && !(p.moment_at && p.now - p.moment_at <= kMomentFor))) return Gone::NoWorld;
     if (p.his & kWordScene) return Gone::Scene;
     if (p.his & kWordMoving) return Gone::Moving;
     if (!(p.mine & kWordHere) || (p.mine & (kWordScene | kWordMoving))) return Gone::MeGone;
@@ -581,10 +589,12 @@ inline void OpenPair() {
     Event("pair: this PC %s%s", g.wire.pair.role == PairRole::Host ? (g.wire.pair.partner ? "waits for the one PC named in coop.txt, and calls it" : "waits for the other PC to call") : "calls the PC named in coop.txt",
           g.wire.own_port ? "" : " (the usual port is taken on this PC: another one is used)");
 }
+inline void TerminalStep(bool world, bool open, uint32_t his);
+inline void TrainStep(bool world, bool open);
 inline void PairStep(bool world, BYTE* sam) {
     Apart& a = g_net;
     PairGlue& g = g_pair;
-    if (!g.open) return;
+    if (!g.open) return TerminalStep(false, false, 0), TrainStep(false, false), PauseSeat(false, 0);
     const LONG64 t0 = Now();
     const bool hidden = (g_echo.s.bits0 & kLeaveBits) != 0, scene = hidden && !g_arriving, mine = world && sam && !scene;
     NewMoment fresh = {};
@@ -611,8 +621,21 @@ inline void PairStep(bool world, BYTE* sam) {
         }
         if (mine && !has && now - g.moment_out > kStillEvery && StillMoment(&fresh, now)) has = true, ++g.stills;
         if (has) g.moment_out = now;
-        l->my_word = g.word = MyWord(world && sam, scene) | EarsWord(now);
+        l->my_word = g.word = MyWord(world && sam, scene) | PauseWord(EarsWord(now));
+        const int refused = l->packer.refused;
         StepLine(l, now, has ? &fresh : nullptr);
+        if (l->packer.refused != refused) {
+            static int told = 0;
+            if (static int last = 0; last != g_refused_why && told < 40) {
+                last = g_refused_why, ++told;
+                const Frame* const f = fresh.frame;
+                const int i = g_refused_why - 100, joint = g_refused_at - kJoints;
+                const float* const q = g_refused_why > 20 && g_refused_why < 100 ? joint < 0 ? reinterpret_cast<const float*>(fresh.pose->joints) + g_refused_at * 12 : f->joint + joint * 12 : nullptr;
+                Event("line: a moment of mine makes no sense and is not sent: reason %d, number %d of %d things and %d joints, %.2f %.2f %.2f %.2f", g_refused_why, g_refused_at, f->items, f->joints,
+                      i >= 0 && i < f->items ? f->item[i].at[0] : q ? q[4] : 0.0, i >= 0 && i < f->items ? f->item[i].at[1] : q ? q[5] : 0.0, i >= 0 && i < f->items ? f->item[i].at[2] : q ? q[6] : 0.0,
+                      i >= 0 && i < f->items ? f->item[i].turn[0] : q ? q[3] : 0.0);
+            }
+        }
         if (w.pair.steam) StepSteamDelay(w.pair.steam, l, now);
         else RosterOut(&w, now);
         ReadLine(l, now, [](const PackedMoment& m, int64_t when) { ShowMoment(m, when); });
@@ -636,6 +659,7 @@ inline void PairStep(bool world, BYTE* sam) {
         if (w.both_join && !g.both_told) g.both_told = true, Event("line: the other PC has chosen Join as well, so nobody would be the host: no line. One of the two has to choose Host");
         p.open = l->state == LineState::Open && l->ready, p.his = l->his_word, p.word_at = l->his_word_at, p.now = now;
         if (p.open) TakeEars(g_his_ears, l->his_word);
+        PauseSeat(p.open, p.his);
     } __finally {
         ReleaseSRWLockExclusive(&w.lock);
     }
@@ -649,6 +673,9 @@ inline void PairStep(bool world, BYTE* sam) {
         g.apart = sqrt(d2);
     }
     p.apart = g.apart, p.other_ship = ShipHidesHim();
+    const bool settled = Settled();
+    if (!settled) p.mine &= ~kWordHere;
+    if (kSeat == 1) InterlockedExchange(&g_host_loads, !settled && g_pair.wire.pair.role == PairRole::Host);
     const Gone gone = WhyGone(p);
     if (gone == Gone::Far) g.too_far = true;
     else if (gone == Gone::No || g.apart <= kBackNear) g.too_far = false;
@@ -660,6 +687,8 @@ inline void PairStep(bool world, BYTE* sam) {
     else if (!g.stands_seen) g.stands_seen = Clock();
     g_his_stands = stands && (g_show.event >= g.stands_seen || Clock() - g.stands_seen > g_echo.freq / 4);
     if (!g.told_any || g.told != gone) g.told_any = true, g.told = gone, Event("pair: %s", GoneText(gone));
+    TerminalStep(world && sam, p.open, p.his);
+    TrainStep(world && sam, p.open);
     const LONG64 took = Now() - t0;
     a.cost += took, a.most = took > a.most ? took : a.most, ++a.steps;
 }

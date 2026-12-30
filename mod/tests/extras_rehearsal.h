@@ -150,12 +150,14 @@ static void SKeep(int kind, BYTE* comp, BYTE* sound, uint32_t flags, int id, con
     if (shape) memcpy(k.shape, shape, 0x20);
 }
 static void SOnce(BYTE* comp, BYTE* sound, uint32_t flags, const BYTE* joint, const BYTE* shape) {
+    flags &= ~kOfMod;
     g_s_x = Rd<float>(joint, 0x10 + 48), g_s_flags = flags, ++g_s_onces;
     SKeep(0, comp, sound, flags, -1, joint, shape);
     const bool unit = Rd<float>(joint, 0x10) == 1 && Rd<float>(joint, 0x10 + 60) == 1;
     X(comp == Rd<BYTE*>(g_techo.e, 0x2008) && (flags & ~6u) == 0x11 && unit && shape ? (sound == Res(1) ? "step " : sound == Res(2) ? "buckle " : sound == Res(4) ? "grunt " : "once-WRONG ") : "once-WRONG ");
 }
 static int SMake(BYTE* comp, BYTE* sound, const BYTE* joint, const BYTE* shape, uint32_t flags) {
+    flags &= ~kOfMod;
     SKeep(1, comp, sound, flags, g_s_loops, joint, shape);
     return X(sound == Res(3) && (flags & ~6u) == 0x11 ? "loop " : "loop-WRONG "), g_s_loops++;
 }

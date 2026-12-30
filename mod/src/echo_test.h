@@ -17,7 +17,7 @@ namespace ds2coop {
 constexpr int kSeat = DS2COOP_SEAT;
 inline bool g_friend_link = false;
 #ifndef DS2COOP_RELEASE
-#define DS2COOP_ECHO_BUILD "echo-test-70"
+#define DS2COOP_ECHO_BUILD "echo-test-71"
 #endif
 constexpr char kEchoBuild[] = DS2COOP_ECHO_BUILD;
 constexpr char kBuiltAt[] = __DATE__ " " __TIME__;
@@ -232,6 +232,22 @@ void LogGuard();
 void PrepareCraters(NearPage& page);
 void OpenCraters();
 void LogCraters();
+void PrepareCatchers();
+void LogCatchers();
+void PrepareTar();
+void PreparePause(NearPage& page);
+void OpenPause();
+void LogPause();
+void PrepareTerminals(NearPage& page);
+void OpenTerminals();
+void PrepareSceneLamps(NearPage& page);
+void OpenSceneLamps();
+void LogSceneLamps();
+void PrepareTrains(NearPage& page);
+void OpenTrains();
+void LogTrains();
+void LogTerminals();
+void LogTar();
 void PrepareMaterials(NearPage& page);
 void OpenMaterials();
 bool SaveAskOpen(const void* options);
@@ -261,6 +277,9 @@ void LogRoads();
 void PrepareSame(NearPage& page);
 void OpenSame();
 void LogSame();
+void PrepareOldRoads(NearPage& page);
+void OpenOldRoads(bool two);
+void LogOldRoads();
 bool SameAside(const BYTE* o);
 bool CatapultReady();
 void SameOutOfSave(BYTE* m);
@@ -743,12 +762,19 @@ inline bool PrepareEcho(BYTE* base, size_t image_size) {
     PrepareFound(e.page);
     PrepareGround();
     PrepareSame(e.page);
+    if (kSeat == 1) PrepareOldRoads(e.page);
     PrepareSky(e.page);
     PrepareHarm(e.page);
     PrepareMap(e.page);
     PreparePresent(e.page);
     PrepareLead(e.page);
     PrepareBts();
+    PrepareCatchers();
+    PrepareTar();
+    PreparePause(e.page);
+    PrepareTerminals(e.page);
+    PrepareSceneLamps(e.page);
+    PrepareTrains(e.page);
     PrepareHappens(e.page);
     if (!e.save_queue.Prepare(e.page, base + kSaveQueue, reinterpret_cast<const void*>(&SaveQueueHook), 5) ||
         !e.unsave_mask.Prepare(e.page, base + kUnsaveMask, reinterpret_cast<const void*>(&UnsaveMaskHook), 6) ||
@@ -789,6 +815,7 @@ inline bool OpenEcho(BYTE* base) {
         OpenLost();
         OpenFound();
         OpenSame();
+        if (kSeat == 1) OpenOldRoads(g_want_apart);
         if (kSeat == 1) OpenTitleLook();
 #ifndef DS2COOP_HIDDEN
         if (kSeat == 1) OpenIntro(g_want_apart);
@@ -807,6 +834,10 @@ inline bool OpenEcho(BYTE* base) {
         OpenRides();
         OpenRideLife();
         OpenRideLead();
+        OpenPause();
+        OpenTerminals();
+        OpenSceneLamps();
+        OpenTrains();
         OpenSeats(), OpenRideNear();
         e.error = "none";
         return e.installed = true;
@@ -951,6 +982,7 @@ inline void EchoLogLoop(LogFn log) {
         LogFound();
         LogRoads();
         LogSame();
+        if (kSeat == 1) LogOldRoads();
         LogPeople();
         LogHarm();
         LogPuppets();
@@ -958,6 +990,15 @@ inline void EchoLogLoop(LogFn log) {
         LogLead();
         LogBts();
         LogCraters();
+        LogCatchers();
+        LogTar();
+        LogPause();
+        LogTerminals();
+        LogSceneLamps();
+        LogTrains();
+        LogTwins();
+        LogCrowd();
+        LogMurmurs();
         LogHurt();
         LogVolleys();
         LogHappens();

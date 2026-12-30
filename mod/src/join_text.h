@@ -97,7 +97,10 @@ inline void JoinStep(JoinText& j, const JoinIn& in) {
     in.hold(!in.fights), in.screen(!in.fights);
     if (!j.shows && ShowBig(kStillConnecting, kBigStays)) j.shows = true, ++j.shown, Event("join: he is told that he is still connecting");
 }
-inline bool StillJoining() { return g_two_pcs && g_join_on && !g_join_dead && g_pair.wire.pair.role == PairRole::Join && !g_join.done; }
+inline bool StillJoining() {
+    if (kSeat != 1) return ds2more::g_joining;
+    return ds2more::g_joining = g_two_pcs && g_join_on && !g_join_dead && g_pair.wire.pair.role == PairRole::Join && !g_join.done;
+}
 inline void JoinStep(bool world) {
     if (!g_join_on || !g_two_pcs) return;
     const SkyIn line = SkyInNow(world && g_echo.sam_model);

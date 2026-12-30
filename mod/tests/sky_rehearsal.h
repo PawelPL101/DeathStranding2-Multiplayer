@@ -772,12 +772,15 @@ static void SkyRehearsal(BYTE* img) {
             return !memcmp(g.clock, twin.clock, sizeof(g.clock)) && g.sky.n.why[why] == counted + 120 && g.sky.n.sets == sets;
         };
         Put(h.state, 0x160, static_cast<uint64_t>(kStandBits)), Put(hb.state, 0x160, static_cast<uint64_t>(kStandBits));
-        const bool paused = alone_while(kSkyHostStands) && alone_while(kSkyHostStands);
+        both(40);
+        const LONG hour_then = Rd<LONG>(g.clock, 0x20), rested = g.sky.n.why[kSkyHostStands];
+        both(240);
+        const bool paused = Rd<LONG>(g.clock, 0x20) == hour_then && g.sky.n.why[kSkyHostStands] == rested + 240;
         Put(h.state, 0x160, 0), Put(hb.state, 0x160, 0);
         const LONG sets = g.sky.n.sets;
         both(10);
-        Check(paused && g.sky.n.sets == sets + 1 && fabsf(SkApart(h, g)) < 3.0f && SkApart(h, g) > -3.0f,
-              "sky: while the host's game is paused the guest's clock goes on by itself; afterwards the guest is set to the host's time");
+        Check(paused && g.sky.n.sets == sets && fabsf(SkApart(h, g)) < 40.0f,
+              "sky: while the host's game is paused the guest's clock stands still with it; afterwards it goes on from there, with no jump");
         h.clock[0x39] = hb.clock[0x39] = 1;
         const bool held = alone_while(kSkyHostHeld);
         h.clock[0x39] = hb.clock[0x39] = 0, SkPutF(h.clock, 0x60, 0.0f), SkPutF(hb.clock, 0x60, 0.0f);
