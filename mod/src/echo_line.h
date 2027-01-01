@@ -91,7 +91,7 @@ struct Line {
     int samples = 0;
     bool ready = false;
     double later = 0;
-    int64_t steered = 0, trip = 0;
+    int64_t steered = 0, trip = 0, worst_trip = 0, uneven = 0;
     int64_t counted_at = 0;
     uint32_t counted_from = 0, counted = 0;
     int loss = 0, his_loss = 0;
@@ -250,6 +250,9 @@ inline void SteerClock(Line* l, int64_t now, int64_t sent, int64_t echo, uint32_
     for (const Bucket& one : l->bucket)
         if (one.when && now - one.when < kBuckets * kSecond / 2 && one.trip < best->trip) best = &one;
     ++l->samples;
+    if (trip > l->worst_trip) l->worst_trip = trip;
+    const int64_t off_by = trip > l->trip ? trip - l->trip : l->trip - trip;
+    if (l->trip) l->uneven += ((off_by < kSecond / 4 ? off_by : kSecond / 4) - l->uneven) / 32;
     l->trip = l->trip ? l->trip + (trip - l->trip) / 16 : trip;
     if (trip > best->trip + 200000 && l->trip > best->trip + 150000) l->weak_until = now + 10 * kSecond;
     if (!l->ready) {
@@ -374,9 +377,15 @@ inline bool TakePacket(Line* l, const BYTE* packet, int bytes, int64_t now) {
     if (p[45] & kHasParcels) GetParcels(&l->courier, p + at, bytes - at, answers, content);
     return true;
 }
+#ifdef DS2COOP_HIDDEN
+inline volatile size_t g_audit[4] = {};
+#endif
 constexpr int kParcelsAStep = 64;
 template <class Show>
 inline void ReadLine(Line* l, int64_t now, Show&& show) {
+#ifdef DS2COOP_HIDDEN
+    g_audit[0] = reinterpret_cast<size_t>(l->mine.after), g_audit[1] = reinterpret_cast<size_t>(l->his.after), g_audit[2] = reinterpret_cast<size_t>(&l->his.twice), g_audit[3] = reinterpret_cast<size_t>(&l->his.used);
+#endif
     if (l->start_over) {
         l->start_over = false;
         if (MayAskAgain(*l)) ++l->asked_for_senseless, StartOver(l, now);
@@ -387,7 +396,12 @@ inline void ReadLine(Line* l, int64_t now, Show&& show) {
     for (int opened = 0; opened < kParcelsAStep; ++opened) {
         const Parcel* p = NextParcel(&l->courier);
         if (!p) break;
-        if (!TakeParcel(&l->his, p->data, p->bytes, FromMicro(later))) return StartOver(l, now);
+        for (int go = 0; go < (BrokenOnPurpose(kBreakTwice) ? 2 : 1); ++go) {
+            if (p->number <= l->his.used) ++l->his.twice;
+            l->his.used = p->number;
+            if (!TakeParcel(&l->his, p->data, p->bytes, FromMicro(later))) return StartOver(l, now);
+        }
+        SumAfter(&l->his, p->number);
         Opened(&l->courier);
     }
     for (;;) {

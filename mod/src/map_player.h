@@ -121,12 +121,16 @@ inline void PutOnMap(MapPlayer& m, BYTE* c) {
         if (InterlockedIncrement(&m.drawn) == 1) Event("map: the other player is on the open map for the first time");
     }
 }
+inline void MarksShow(BYTE* c);
 inline void MapFillHook(BYTE* c) {
     reinterpret_cast<void (*)(BYTE*)>(g_map.fill.call_original)(c);
     Guarded(&g_map.dead, "the other player on the map", [&] { PutOnMap(g_map, c); });
+    MarksShow(c);
 }
+inline bool MarkNamed(uint64_t key, char* name, size_t room);
 inline bool NameWanted(MapPlayer& m, const BYTE* hud, BYTE* slot, MapMan* man) {
     const BYTE* const owner = Rd<const BYTE*>(slot, 0);
+    if (Rd<uint16_t>(slot, 8) == 0x110 && MapOpen(hud + 0x39B60) && MarkNamed(reinterpret_cast<uint64_t>(owner), man->name, sizeof(man->name))) return slot[0x72] = 1, true;
     int i = 0;
     while (i < kMapMen && owner != g_map_tag[i]) ++i;
     if (i == kMapMen || Rd<uint16_t>(slot, 8) != kMapIcon || !MapOpen(hud + 0x39B60) || !MapManNow(m, i, man)) return false;

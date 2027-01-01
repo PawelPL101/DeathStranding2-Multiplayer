@@ -150,6 +150,15 @@ inline int NumberName(const char* text) {
     return g.names++;
 }
 inline bool NumberKind(BYTE kind) { return kind == 1 || kind == 3 || kind == 5 || kind == 6; }
+#ifdef DS2COOP_HIDDEN
+inline LONG g_skel_told[2][5] = {};
+inline void NoteSkelNumber(int his, const Step& s) {
+    int at = 4;
+    for (int k = 0; k < s.numbers; ++k)
+        if (!strcmp(g_steps.name[s.name[k]], "SdParamIsUseActiveSkelton")) { const uint32_t v = static_cast<uint32_t>(s.value[k] >> 32); at = v < 3 ? static_cast<int>(v) : 3; }
+    InterlockedIncrement(&g_skel_told[his][at]);
+}
+#endif
 inline void ReadNumbers(const BYTE* d, Step* s) {
     const int n = Rd<int>(d, 0xC0);
     const BYTE* list = Rd<const BYTE*>(d, 0xC8);
@@ -232,6 +241,9 @@ inline void RecordStep(const BYTE* d, BYTE kind, void* key) {
         memcpy(s->marks, d + 0xA4, sizeof(s->marks));
         if (Rd<uint64_t>(d, 0xB0) || Rd<uint64_t>(d, 0xB8)) ++g_steps.more;
         ReadNumbers(d, s);
+#ifdef DS2COOP_HIDDEN
+        if (kind == kStep) NoteSkelNumber(0, *s);
+#endif
     });
 }
 
@@ -449,6 +461,9 @@ inline void StopWade(Wade* w) {
 inline void StartContact(const Step& s, LONG at, BYTE* manager, BYTE* d) {
     auto start = reinterpret_cast<BYTE* (*)(void*, const BYTE*)>(g_echo.base + kStartImpact);
     if (!Lasts(s.kind)) {
+#ifdef DS2COOP_HIDDEN
+        if (s.kind == kStep) NoteSkelNumber(1, s);
+#endif
         t_his_contact = true;
         BYTE* made = start(manager, d);
         t_his_contact = false;

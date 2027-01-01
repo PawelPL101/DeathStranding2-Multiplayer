@@ -12,7 +12,8 @@ constexpr int kTravelState = 9, kLifts = 64, kFacilities = 8192;
 constexpr double kLiftNear = 150;
 constexpr int kLiftWindow = 120, kLiftCalm = 1, kLiftTaken = 15, kLiftLimit = 120;
 constexpr double kLiftBeside = 300;
-constexpr int kLiftNoSpot = 15;
+constexpr double kLiftOwnWay = 60;
+constexpr int kLiftNoSpot = 5;
 constexpr uint32_t kTravelMove = 0x13C0390;
 constexpr int kLiftPatience = 900, kLiftWrong = 5;
 constexpr uint32_t kBaggage = 0x623EA48;
@@ -94,6 +95,20 @@ inline const BYTE* CargoRule(uint32_t region) {
     for (int i = 0, n = list ? Rd<int>(all, 0x370) : 0; i < n && i < 1024; ++i)
         if (const BYTE* const r = Rd<BYTE*>(list, static_cast<size_t>(i) * 8); r && r[0x20] == 1 && (Rd<uint16_t>(r, 0x22) == region || Rd<uint16_t>(r, 0x22) == 0xFFFF)) found = r;
     return found;
+}
+struct LeftLying { BYTE* rule = nullptr; BYTE was[4] = {}; int times = 0; };
+inline LeftLying g_left_lying;
+inline void CargoStaysBack() {
+    LeftLying& l = g_left_lying;
+    if (l.rule) memcpy(l.rule + 0x50, l.was, 4), l.rule = nullptr;
+}
+inline void CargoStays(const BYTE* rule) {
+    CargoStaysBack();
+    LeftLying& l = g_left_lying;
+    BYTE* const r = const_cast<BYTE*>(rule);
+    if (!r) return;
+    for (int i = 0; i < 4; ++i) if (r[0x50 + i] > 1) return;
+    memcpy(l.was, r + 0x50, 4), memset(r + 0x50, 0, 4), l.rule = r, ++l.times;
 }
 inline bool CarrierHangs(const BYTE* sam, bool before) {
     BYTE* const m = Global(kBaggage);
@@ -199,6 +214,7 @@ inline void Arrive(Lift& f, const LiftIn& in, const double* me, LONG64 step) {
             Event("lift: the game's rule for his cargo on this way: collected near him %d, carriers %d, vehicles %d, animals %d, bodies %d, only weapons and items %d, to his private box %d | deleted %d, lost if touched %d, lost if not %d, backpack on the ground lost %d",
                   r[0x48], r[0x49], r[0x4A], r[0x4B], r[0x4C], r[0x4D], r[0x4E], r[0x50], r[0x51], r[0x52], r[0x53]);
         f.phase = LiftPhase::Asked, f.since = in.now, f.why = "asked", ++f.times;
+        CargoStays(CargoRule(region));
         return Call<void>(kFastTravel, static_cast<int>(p.number), static_cast<int>(p.number), static_cast<uint8_t>(0), static_cast<uint8_t>(0));
     }
     Event("lift: no facility for him: %d big ones, %d of them in region %u (%d with a Private Room), of those closed to him %d, in another region %d", f.centres, f.found, region, f.lists, f.closed, f.other_region);
@@ -273,6 +289,11 @@ inline void LiftStep(Lift& f, const LiftIn& in) {
         Event("lift: arrived after %.1f s, %.1f m from the travel spot of facility %u", seconds(f.since), Metres(me, f.to), f.number);
         return LiftArrived(f, in, me, Metres(me, f.to) < 50 ? "the guest has arrived" : "THE GUEST IS NOT WHERE THE GAME SHOULD HAVE PUT HIM");
     }
+    if (f.again && in.sam) {
+        double now[3];
+        memcpy(now, in.sam + 0xE8, 24);
+        if (Metres(now, f.to) > kLiftOwnWay && !BrokenOnPurpose(kBreakOwnWay)) return LiftEnds(f, "the second try is off: he has gone his own way");
+    }
     const LONG64 step = f.last && in.now - f.last < g_echo.freq ? in.now - f.last : 0;
     f.last = in.now;
     const uint32_t nowhere = kWordScene | kWordMoving | kWordNoSteps;
@@ -331,6 +352,10 @@ inline void SpotStep(bool world) {
 inline void LiftStep(bool world) {
     if (g_lift_on && g_two_pcs) Guarded(&g_lift_dead, "which regions are open to him", [&] { const SkyIn line = SkyInNow(world && g_echo.sam_model); LookForRegion200(line.world, line.mine & 0xFFFF); });
     if (g_lift_on && g_two_pcs) Guarded(&g_lift_dead, "the guest's arrival", [&] { LiftStep(g_lift, LiftInNow(world)); });
+    if (g_left_lying.rule && ((g_lift.phase != LiftPhase::Asked && g_lift.phase != LiftPhase::Travels) || g_lift_dead)) {
+        CargoStaysBack();
+        Event("lift: his loose cargo stayed where it lay, and the game's own rule for it is back");
+    }
 }
 inline void PrepareLift(NearPage& page) {
     static const struct { uint32_t at; BYTE n, bytes[16]; } known[] = {

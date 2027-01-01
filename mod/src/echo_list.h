@@ -140,6 +140,9 @@ struct Tables {
     int odd_in[kTables] = {}, odds = 0;
     Odd odd[12] = {};
     LONG64 bytes = 0, bits[kTables] = {};
+    struct After { uint32_t number, sum; } after[256] = {};
+    uint32_t sum = 0, used = 0;
+    int twice = 0;
 };
 inline bool OpenTables(Tables* t) {
     for (int i = 0; i < t->tables; ++i) {
@@ -257,7 +260,19 @@ inline bool NewsOf(const Tables& all, int table, int slot, Change* c) {
     }
     return news && t.live(t, e, slot, &again) && again == key;
 }
-inline void Learn(Tables* all, const Change& c) {
+inline uint32_t SumOf(const Tables& all, const Change& c) {
+    const Told& t = all.told[c.table][c.slot];
+    if (!t.on) return 0;
+    uint32_t h = 2166136261u ^ (c.table << 16 | c.slot);
+    auto add = [&](uint32_t w) { h = (h ^ w) * 16777619u, h ^= h >> 15; };
+    add(static_cast<uint32_t>(t.key)), add(static_cast<uint32_t>(t.key >> 32)), add(static_cast<uint32_t>(t.count));
+    for (int i = 0, n = WordsOf(all.table[c.table]); i < n; ++i) add(t.word[i]);
+    return h;
+}
+inline void SumAfter(Tables* all, uint32_t number) { all->after[number % 256] = {number, all->sum}; }
+inline void Learnt(Tables* all, const Change& c);
+inline void Learn(Tables* all, const Change& c) { all->sum ^= SumOf(*all, c), Learnt(all, c), all->sum ^= SumOf(*all, c); }
+inline void Learnt(Tables* all, const Change& c) {
     Told& was = all->told[c.table][c.slot];
     if (c.what == kEnd) return void(was.on = false);
     const Table& t = all->table[c.table];
@@ -277,7 +292,7 @@ inline void SendTables(Tables* all, Courier* to) {
         uint32_t none = kNoMore;
         s.room = kParcelBytes * 8, s.Bits(none, 2);
         const int bytes = (s.at + 7) / 8;
-        Post(to, p, bytes), ++all->parcels, all->bytes += bytes, p = nullptr;
+        Post(to, p, bytes), SumAfter(all, p->number), ++all->parcels, all->bytes += bytes, p = nullptr;
     };
     auto tell = [&]() -> bool {
         for (int go = 0; go < 2; ++go) {
@@ -337,7 +352,7 @@ inline bool TakeParcel(Tables* all, const BYTE* data, int bytes, LONG64 later) {
         const bool known = all->told[c.table][c.slot].on;
         if (c.what == kEnd) {
             if (known) t.end(t, e), ++all->ended;
-            Learn(all, c);
+            if (!BrokenOnPurpose(kBreakSum)) Learn(all, c);
             continue;
         }
         if (c.what == kBegin) {
@@ -371,6 +386,7 @@ inline bool TakeParcel(Tables* all, const BYTE* data, int bytes, LONG64 later) {
     }
 }
 inline void ForgetTables(Tables* all, bool playing) {
+    all->sum = all->used = 0, memset(all->after, 0, sizeof(all->after));
     for (int i = 0; i < all->tables; ++i) {
         const Table& t = all->table[i];
         for (int k = 0; all->told[i] && k < t.slots; ++k) {

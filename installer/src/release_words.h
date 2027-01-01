@@ -7,12 +7,12 @@ namespace setup {
 struct ReleaseWord {
     const wchar_t *now, *then;
 };
-inline bool g_release_words = false;
+inline bool g_release_words = true;
 constexpr ReleaseWord kReleaseWords[] = {
-    {L"Ask PawelPL101 for a new file.", L"A new version of the mod is needed."},
-    {L"Ask PawelPL101 for the file again.", L"Download it again."},
-    {L"Do not switch your antivirus off. Tell PawelPL101 what it said.", L"Do not switch your antivirus off. Report what it said where you downloaded this file."},
-    {L"Send that file to PawelPL101.", L"Add that file when you report a problem."},
+    {L"A newer version of the mod is needed.", L"A newer version of the mod is needed."},
+    {L"Please download it again.", L"Please download it again."},
+    {L"Do not switch your antivirus off. Send what it said to contact.pawelpl101@gmail.com.", L"Do not switch your antivirus off. Send what it said to contact.pawelpl101@gmail.com."},
+    {L"Need help? Send that file to contact.pawelpl101@gmail.com.", L"Need help? Send that file to contact.pawelpl101@gmail.com."},
 };
 constexpr wchar_t kReleaseSaving[] = L"After you choose Host or Join, the game only saves when you press Disconnect in a multiplayer game.";
 inline bool g_release_together = ds2coop::kReleaseSavesTogether;

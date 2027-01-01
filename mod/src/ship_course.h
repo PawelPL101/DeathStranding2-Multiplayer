@@ -8,6 +8,7 @@ constexpr char kAskedWindow[] = "%s wants to set a course for the DHV Magellan."
 constexpr char kWaiting[] = "Waiting for %s to agree to the course.";
 constexpr char kNo[] = "%s did not agree to the course.";
 constexpr char kNotThere[] = "%s hasn't unlocked Australia yet, so you can't travel there together.";
+constexpr char kBeside[] = "%s is standing right next to the DHV Magellan. They have to get in or step away first.";
 constexpr char kNotNow[] = "%s cannot answer right now.";
 }
 
@@ -316,6 +317,7 @@ inline void MyCourseStep(Course& c, const CourseIn& in, bool there) {
         if (he.ask && !in.host) return CourseOff(c, me, &c.not_now, nullptr, "both asked: the host's stands");
         if (he.answer == me.ask && he.says) {
             if (he.says == 2) return CourseOff(c, me, &c.no, course_words::kNo, "he said no");
+            if (he.says == 4) return CourseOff(c, me, &c.not_now, course_words::kBeside, "he stands beside the ship");
             if (he.says != 1) return CourseOff(c, me, &c.not_now, course_words::kNotNow, "he cannot be asked now");
             const bool same = c.ways.same(), may = c.ways.may_ask(&why);
             if (same && !may && why == kShipListBusy && CourseSeconds(in, c.mine_at) < kCourseWait) return;
@@ -392,7 +394,7 @@ inline void HisCourseStep(Course& c, const CourseIn& in, bool there) {
         if (c.mine != CourseMine::None) return CourseAnswer(c, me, 3, in.host ? "both asked: the host's stands" : "my own flight is on");
         if (const BYTE* const to = c.ways.point_of(c.his_to); to && Rd<uint16_t>(to, 0x48) == 200 && in.region != 200 && !g_region200) return CourseAnswer(c, me, 3, "that region is not open to me yet");
         if (!c.ways.same()) return CourseAnswer(c, me, 3, "the two ships are not at one place");
-        if (!CourseMayGo(c, in, c.his_to, &why) && why != kShipListBusy) return CourseAnswer(c, me, 3, why);
+        if (!CourseMayGo(c, in, c.his_to, &why) && why != kShipListBusy) return CourseAnswer(c, me, why == kShipBeside ? 4 : 3, why);
     }
     if (c.his == CourseHis::Waits || c.his == CourseHis::Shown) {
         if (!in.world || in.never) return CourseAnswer(c, me, 3, "a scene, a room, travel, loading or death");
@@ -428,7 +430,7 @@ inline void HisCourseStep(Course& c, const CourseIn& in, bool there) {
             if (same && !may && why == kShipListBusy) return void(c.up = c.key_waits = true);
             c.holds_riding += in.riding, c.tips += in.tip;
             if (!same) return CourseAnswer(c, me, 3, "the two ships are not at one place any more");
-            if (!may) return CourseAnswer(c, me, 3, why);
+            if (!may) return CourseAnswer(c, me, why == kShipBeside ? 4 : 3, why);
             c.tip_until = in.now + static_cast<LONG64>(kCourseAfter * static_cast<double>(g_echo.freq));
             Event("course: %.1f s after the words%s", CourseSeconds(in, c.shown_at), in.tip ? "; a tip of the game waited for the same key" : "");
             return CourseAnswer(c, me, 1, yes);

@@ -128,6 +128,8 @@ def _ptr(g, at):
 
 
 def put(g, x, y, z, yaw=None, exact=False):
+    if "TerminalOperation" in str(ask(g,"status")["game_state"].get("bits")): raise SystemExit("%s is at a terminal, not moved"%g)
+    """This player to a place at once, onto the ground there; exact: into the air. Far jumps end in a hole in the world: use teleport()."""
     m = _scratch(g)
     player = _ptr(g, _ptr(g, _ptr(g, 0x14623DF40) + 0x40))
     c, s = (math.cos(yaw), math.sin(yaw)) if yaw is not None else (0.0, 1.0)

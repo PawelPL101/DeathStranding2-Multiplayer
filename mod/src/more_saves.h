@@ -18,6 +18,7 @@ inline const char* MoreClears(bool late) {
 }
 inline void MoreShows() { HideHisBuilds(g_builds, false); }
 inline long MoreLeaks() { return g_guard.leaks + g_materials.leaks + CargoLeaks(); }
+inline bool MoreSaving() { return g_guard.leaks = 0, CargoMayBeSaved(); }
 inline bool MoreRide(const void* v) { return IsHisRide(static_cast<const BYTE*>(v)); }
 inline void MoreOpens() {
     ds2more::Seat& s = ThisSeat();
@@ -59,9 +60,9 @@ inline void MoreOpens() {
     };
     r.led = [](const void* v) { return RideIsLed(static_cast<const BYTE*>(v)); };
     r.free = [](const void* v) { return RideSeatFree(static_cast<const BYTE*>(v)); };
-    r.along = [](const void* v) { return v && g_seats.truck == v; };
-    r.sits = [](const void* v) { return v && g_seats.carrier == v; };
-    if (kSeat > 1) s.holds = &MoreHolds, s.clears = &MoreClears, s.shows = &MoreShows, s.leaks = &MoreLeaks, s.room = &RoomOfHis;
+    r.along = [](const void* v) { return v && SeatTruck() == v; };
+    r.sits = [](const void* v) { return v && SeatCarrier() == v; };
+    if (kSeat > 1) s.holds = &MoreHolds, s.clears = &MoreClears, s.shows = &MoreShows, s.leaks = &MoreLeaks, s.saving = &MoreSaving, s.room = &RoomOfHis;
 }
 
 }

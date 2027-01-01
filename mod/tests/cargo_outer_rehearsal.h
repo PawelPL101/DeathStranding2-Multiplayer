@@ -211,7 +211,7 @@ static void CargoOuterRehearsal(BYTE* img) {
         {0x2C17958, reinterpret_cast<const void*>(&strncmp)}, {kCargoManager, g_ck_mgr}, {kAreaWorld, g_gr_world}, {0x623E540, g_gr_items}, {kAccounts, nullptr}, {0xA1D5CA0, nullptr}, {kMenuData, nullptr},
         {kLostSystem, g_lo_sys}, {kLostData, g_lo_table}, {kFoundManager, nullptr}};
     const struct { uint32_t at; const void* fn; } stands[] = {
-        {kCargoBusy, reinterpret_cast<const void*>(&CkBusy)}, {kAreaNow, reinterpret_cast<const void*>(&GrArea)}, {kCargoOut, reinterpret_cast<const void*>(&GrOut)}, {kCargoPut, reinterpret_cast<const void*>(&GrPut)},
+        {kCargoBusy, reinterpret_cast<const void*>(&CkBusy)}, {kAreaNow, reinterpret_cast<const void*>(&GrArea)}, {kCargoOut, reinterpret_cast<const void*>(&GrOut)}, {kCargoBody, reinterpret_cast<const void*>(&GrBody)}, {kCargoPut, reinterpret_cast<const void*>(&GrPut)},
         {kCargoSlotList, reinterpret_cast<const void*>(&GrList)}, {0x1193F30, reinterpret_cast<const void*>(&GrPark)}, {kCargoArea, reinterpret_cast<const void*>(&GrSetArea)}, {kSetText, reinterpret_cast<const void*>(&OwSetText)},
         {kFreeText, reinterpret_cast<const void*>(&OwFreeText)}, {kAccountMake, reinterpret_cast<const void*>(&OwMake)}, {kAccountDrop, reinterpret_cast<const void*>(&OwDrop)}, {kLostOf, reinterpret_cast<const void*>(&LoRecordOf)},
         {kFoundAway, reinterpret_cast<const void*>(&FoAway)}};

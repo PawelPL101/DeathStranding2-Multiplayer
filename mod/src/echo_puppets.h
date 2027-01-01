@@ -12,7 +12,7 @@ constexpr double kPorterAway = 120, kPorterApart = 3;
 constexpr double kPuppetNear = 60, kPuppetApart = 25, kPuppetMost = 400, kPuppetReach = 250, kPuppetUnseen = 50;
 constexpr double kOwnClear = 80, kOwnBack = 60, kOwnReach = 100, kOwnNearer = 15;
 constexpr double kOwnKeeps = 10, kOwnWakes = 2, kOwnWaits = 20, kOwnSame = 5;
-enum PuppetMarks : uint32_t { kMarkAwake = 1, kMarkYours = 2, kMarkBusy = 4, kMarkLeftOut = 8, kMarkThere = 16, kMarkOut = 32, kMarkAlarm = 64  , kMarksAll = 64 * 5 - 1, kMarkTied = 512, kMarkDrives = 1024 };
+enum PuppetMarks : uint32_t { kMarkAwake = 1, kMarkYours = 2, kMarkBusy = 4, kMarkLeftOut = 8, kMarkThere = 16, kMarkOut = 32, kMarkAlarm = 64  , kMarksAll = 64 * 5 - 1, kMarkTied = 512, kMarkDrives = 1024, kMarkRope = 2048  , kRopesAll = 2048 * 7 };
 constexpr uint32_t kWary = 2;
 inline uint32_t PresentMarks(const BYTE* low);
 constexpr double kElsewhereFar = 640, kElsewhereNear = 600;
@@ -55,10 +55,14 @@ struct Tied {
     uint64_t id;
     LONG64 asked;
     int asks;
+    uint32_t rope;
 };
+struct Broken { uint64_t id; LONG64 since, at; int hits; };
 struct Puppets {
+    Broken broken[kPeople] = {};
+    int broken_too = 0;
     Tied tied[kPeople] = {};
-    int tied_now = 0, tied_here = 0, freed_here = 0;
+    int tied_now = 0, tied_here = 0, ropes_here = 0, freed_here = 0;
     Puppet mine[kPeople] = {}, his[kPeople] = {};
     Followed follow[kPeople] = {};
     Owned owned[kPeople] = {};
@@ -95,7 +99,7 @@ inline int CrewGives(int i, int there, const BYTE* body, bool given, uint32_t hi
 inline bool GoodPuppet(const Puppet& p) {
     for (float v : p.at)
         if (!(fabsf(v) < 1e5f)) return false;
-    return p.life < kPuppetLives && (p.marks & ~(kMarkTied | kMarkDrives)) <= kMarksAll && (p.marks & (kMarkLeftOut | kMarkThere)) != (kMarkLeftOut | kMarkThere);
+    return p.life < kPuppetLives && (p.marks & ~(kMarkTied | kMarkDrives | kRopesAll)) <= kMarksAll && (p.marks & (kMarkLeftOut | kMarkThere)) != (kMarkLeftOut | kMarkThere);
 }
 constexpr Field kPuppetSent[] = {{offsetof(Puppet, name), sizeof(uint32_t) * 6, false}};
 inline void SetPuppetTableAt(Tables* all, Puppet* list, Puppets* with) {
@@ -130,22 +134,90 @@ inline BYTE* PuppetBody(uint64_t id) {
     return body && !(Rd<uint64_t>(body, 0x98) >> 29 & 1) ? body : nullptr;
 }
 inline BYTE* PuppetPart(BYTE* body, uint32_t type) { return static_cast<BYTE*>(Call<void*>(kFindComponent, static_cast<void*>(body + 0xA0), static_cast<const void*>(g_echo.base + type))); }
+struct OwnMover { uint32_t vtable, feet; };
+constexpr OwnMover kOwnMovers[] = {{0x337DDA8, 0x940}, {0x3360078, 0x960}};
+inline const OwnMover* OwnMoverOf(const BYTE* mover) {
+    for (const OwnMover& o : kOwnMovers)
+        if (mover && Rd<const BYTE*>(mover, 0) == g_echo.base + o.vtable) return &o;
+    return nullptr;
+}
+inline BYTE* MoverOf(BYTE* body) {
+    BYTE* const used = Rd<BYTE*>(body, 0xC0);
+    return OwnMoverOf(used) ? used : PuppetPart(body, kTypeGroundMover);
+}
+inline bool IsBandit(const BYTE* low) { return Rd<const BYTE*>(low, 0) == g_echo.base + kBanditLowVtable; }
 inline BYTE* PuppetLow(BYTE* body) {
     BYTE* const low = PuppetPart(body, kTypeNpcLow);
-    return low && Rd<const BYTE*>(low, 0) == g_echo.base + kBanditLowVtable ? low : nullptr;
+    return low && (IsBandit(low) || SneakOf(low)) ? low : nullptr;
 }
-inline bool IsTied(const BYTE* low) { return Rd<int>(low, 0x2D8) == 4 && Rd<uint32_t>(low, 0x2DC) & 0x80000; }
+inline BYTE* BanditLow(BYTE* body) {
+    BYTE* const low = PuppetPart(body, kTypeNpcLow);
+    return low && IsBandit(low) ? low : nullptr;
+}
+constexpr uint32_t kTypeAnyHarm = 0x4432850;
+inline int StandsOf(const BYTE* low) {
+    if (IsBandit(low)) return Rd<int>(low, 0x2D8);
+    const SneakKind* const k = SneakOf(low);
+    if (k && k->stands) return Rd<int>(low, k->stands);
+    BYTE* const body = Rd<BYTE*>(low, 0x48);
+    const BYTE* const part = body ? PuppetPart(body, kTypeAnyHarm) : nullptr;
+    const BYTE* const gauges = part ? Rd<const BYTE*>(part, 0x168) : nullptr;
+    if (!gauges) return 1;
+    const auto empty = [&](size_t at) { return Rd<BYTE>(gauges, at) & 1 && Rd<float>(gauges, at + 0x10) > 0 && !(Rd<float>(gauges, at + 0xC) > 0); };
+    return empty(0x28) ? 3 : empty(0x50) || empty(0x78) || empty(0xA0) ? 4 : 1;
+}
+inline void PlaceBody(BYTE* low, const BYTE* place) {
+    reinterpret_cast<void (*)(BYTE*, const BYTE*)>(Rd<void*>(Rd<BYTE*>(low, 0), 0x1D0))(low, place);
+}
+constexpr uint32_t kBanditDamageVtable = 0x33553C0, kShowRope = 0x1A40E60, kShowStrand = 0x1898D90;
+constexpr size_t kRopeOn = 0xA2B, kStrandOn = 0x590;
+constexpr uint32_t kRopeStrand = 4;
+inline BYTE* TiedRopePart(BYTE* body) {
+    BYTE* const part = PuppetPart(body, kTypeBanditDamage);
+    return part && Rd<const BYTE*>(part, 0) == g_echo.base + kBanditDamageVtable ? part : nullptr;
+}
+inline uint32_t RopeNow(const BYTE* part) { return !part ? 0 : part[kStrandOn] ? kRopeStrand : part[kRopeOn] < 3 ? part[kRopeOn] + 1u : 0; }
+inline uint32_t RopeTold(BYTE* body) {
+    const uint32_t rope = RopeNow(TiedRopePart(body));
+    const uint64_t id = Rd<uint64_t>(body, 0x320);
+    return !rope || ds2more::RopeOfAnother(id) ? 0 : rope * kMarkRope;
+}
+inline bool SetRope(BYTE* part, uint32_t rope, bool on) {
+    static const BYTE start[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20, 0x57}, strand[] = {0x48, 0x89, 0x6C, 0x24, 0x18, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x20};
+    if (rope == kRopeStrand) {
+        if (memcmp(g_echo.base + kShowStrand, strand, sizeof(strand))) return false;
+        return Call<void>(kShowStrand, part, on), part[kStrandOn] = on, true;
+    }
+    if (!rope || rope > 3 || memcmp(g_echo.base + kShowRope, start, sizeof(start))) return false;
+    const auto which = static_cast<BYTE>(rope - 1);
+    return Call<void>(kShowRope, part, which, on), part[kRopeOn] = on ? which : 3, true;
+}
+inline bool ShowRope(BYTE* body, uint32_t marks) {
+    BYTE* const part = marks & kRopesAll ? TiedRopePart(body) : nullptr;
+    return part && !RopeNow(part) && SetRope(part, (marks & kRopesAll) / kMarkRope, true) && ds2more::RopeFrom(Rd<uint64_t>(body, 0x320), true);
+}
+inline void HideRope(BYTE* body, uint32_t rope) {
+    if (BYTE* const part = TiedRopePart(body)) SetRope(part, rope, false);
+    ds2more::RopeFrom(Rd<uint64_t>(body, 0x320), false);
+}
+inline bool BoundByMe(BYTE* body) {
+    const BYTE* const part = TiedRopePart(body);
+    return part && part[kStrandOn] && !ds2more::RopeOfAnother(Rd<uint64_t>(body, 0x320));
+}
+inline bool IsTied(const BYTE* low) { return IsBandit(low) && Rd<int>(low, 0x2D8) == 4 && Rd<uint32_t>(low, 0x2DC) & 0x80000; }
 inline uint32_t PuppetState(const BYTE* low) {
-    const int state = Rd<int>(low, 0x2D8);
+    const int state = StandsOf(low);
     return state == 4 ? kPuppetDown : state == 3 ? kPuppetDead : state == 5 ? kPuppetTaken : kPuppetUp;
 }
 
 struct Alarm { int level; float sure, rises; };
 inline Alarm* AlarmOf(BYTE* low, uint32_t kind) {
-    Alarm* const a = low && kind >> 8 && kind >> 8 < 5 && kind >> 8 != kPorterType + 1 ? reinterpret_cast<Alarm*>(low + 0xF8) : nullptr;
+    const SneakKind* const k = low && kind >> 8 == kSneakType ? SneakOf(low) : nullptr;
+    const bool camp = low && ((kind >> 8 && kind >> 8 < 5 && kind >> 8 != kPorterType + 1) || (k && k->stands != 0x180 && k->vtable != kNeilLow));
+    Alarm* const a = camp ? reinterpret_cast<Alarm*>(low + 0xF8) : nullptr;
     return a && a->level >= 0 && a->level <= 4 && a->sure >= 0 && a->sure <= 100 ? a : nullptr;
 }
-inline uint32_t AlarmTold(uint32_t marks) { return (marks & kMarksAll) / kMarkAlarm; }
+inline uint32_t AlarmTold(uint32_t marks) { return (marks & (kMarkTied - 1)) / kMarkAlarm; }
 inline void TakeAlarm(Puppets& p, BYTE* low, uint32_t kind, uint32_t level) {
     Alarm* const a = AlarmOf(low, kind);
     if (!a || level > 4 || a->level >= static_cast<int>(level)) return;
@@ -184,9 +256,9 @@ inline void TellPuppets(Puppets& p, const People& people, const PuppetIn& in) {
             }
             now.life = PuppetState(low), now.name = who.name, now.state = 2;
             if (!GoodPuppet(now)) { e = {}; continue; }
-            const BYTE* const mover = PuppetPart(body, kTypeGroundMover);
+            const BYTE* const mover = MoverOf(body);
             now.marks = (Rd<uint64_t>(body, 0x98) >> 9 & 1 ? 0 : kMarkAwake) | (Rd<uint32_t>(low, 0x68) & 0x14 || (now.life == kPuppetUp && (!mover || !mover[0x68])) ? kMarkBusy : 0) |
-                        (given ? kMarkYours : 0) | (IsTied(low) ? kMarkTied : 0) | (CrewSeat(body) & 1 ? kMarkDrives : 0) | PresentMarks(low);
+                        (given ? kMarkYours : 0) | (IsTied(low) ? kMarkTied : 0) | (now.life == kPuppetDown ? RopeTold(body) : 0) | (CrewSeat(body) & 1 ? kMarkDrives : 0) | PresentMarks(low);
             if (const Alarm* const a = AlarmOf(low, who.kind)) now.marks += static_cast<uint32_t>(a->level) * kMarkAlarm;
             if (e.state != 2 || moved >= 0.25 || now.life != e.life || now.marks != e.marks) e = now;
             e.at_time = in.now;
@@ -231,7 +303,7 @@ inline void DecideOwners(Puppets& p, const People& people, const PuppetIn& in) {
         const Person& who = people.mine[i];
         Owned& o = p.owned[i];
         if (o.id != who.id || who.state != 2) o = {}, o.id = who.state == 2 ? who.id : 0;
-        const int there = o.id && who.kind >> 8 && who.kind >> 8 != 5 ? PuppetThere(p, people, i) : -1;
+        const int there = o.id && who.kind >> 8 ? PuppetThere(p, people, i) : -1;
         BYTE *const body = there >= 0 ? PuppetBody(who.id) : nullptr, *const low = body ? PuppetLow(body) : nullptr;
         if (!low) { o.given = false, o.wanted = 0, p.theirs[i] = 0; continue; }
         const Puppet& his = p.his[there];
@@ -248,7 +320,7 @@ inline void DecideOwners(Puppets& p, const People& people, const PuppetIn& in) {
         const uint32_t alarm = o.given ? AlarmTold(his.marks) : own ? static_cast<uint32_t>(own->level) : 0;
         if (sleeps) give = there_awake;
         else if (here_awake) give = o.given ? me > kOwnBack && him < me + kOwnNearer : me > kOwnClear && him < kOwnReach && him + kOwnNearer < me;
-        if (own && here_awake && there_awake && his.life == kPuppetUp && Rd<int>(low, 0x2D8) == 1 && !(Rd<uint32_t>(low, 0x68) & 0x14) && !(his.marks & kMarkBusy)) {
+        if (own && here_awake && there_awake && his.life == kPuppetUp && StandsOf(low) == 1 && !(Rd<uint32_t>(low, 0x68) & 0x14) && !(his.marks & kMarkBusy)) {
             const bool sees_me = BeforeHisEyes(body, in.me, me), sees_him = BeforeHisEyes(body, in.him, him);
             turns = o.given ? TurnsTo(him, sees_him, me, sees_me, alarm) : TurnsTo(me, sees_me, him, sees_him, alarm);
             if (turns) give = !o.given;
@@ -307,12 +379,22 @@ inline void PlacePuppet(BYTE* body, BYTE* low, const float* at) {
     alignas(32) BYTE place[0x40];
     memcpy(place, body + 0xE8, sizeof(place));
     for (int k = 0; k < 3; ++k) { const double v = at[k]; memcpy(place + k * 8, &v, 8); }
-    Call<void>(kPlacePerson, low, static_cast<const BYTE*>(place));
+    PlaceBody(low, place);
 }
 struct SleepAsk { volatile LONG64 id; volatile LONG attack; LONG64 at; };
 inline SleepAsk g_sleep[8];
 inline volatile LONG g_sleep_runs = 0;
-constexpr LONG kTieAsk = -1;
+constexpr LONG kTieAsk = -1, kFellAsk = -2;
+inline void FellNow(BYTE* part) {
+    BYTE* const gauges = Rd<BYTE*>(part, 0x168);
+    if (!gauges || !(Rd<float>(gauges, 0x34) > 0)) return;
+    const float all = Rd<float>(gauges, 0x38) * 2 + 1;
+    alignas(32) BYTE r[0x100] = {};
+    Call<void*>(kHarmNew, static_cast<void*>(r));
+    r[0xFA] = r[0xFB] = 1;
+    memcpy(r, &all, 4);
+    Call<void>(kHarmAdd, static_cast<void*>(part + 0x60), static_cast<const void*>(r));
+}
 inline void TieNow(BYTE* part) {
     BYTE* const gauges = Rd<BYTE*>(part, 0x168);
     if (!gauges || !(Rd<BYTE>(gauges, 0xA0) & 1)) return;
@@ -329,8 +411,12 @@ inline void SleepHere(BYTE* part) {
     for (SleepAsk& a : g_sleep) {
         const LONG64 id = a.id;
         if (!id || (!body && !(body = Rd<const BYTE*>(part, 0x48))) || Rd<LONG64>(body, 0x320) != id) continue;
-        if (Rd<const BYTE*>(Rd<const BYTE*>(part, 0), 0x90) != g_echo.base + kHitPerson) continue;
         const LONG attack = a.attack;
+        if (attack == kFellAsk) {
+            if (InterlockedCompareExchange64(&a.id, 0, id) == id) FellNow(part);
+            continue;
+        }
+        if (Rd<const BYTE*>(Rd<const BYTE*>(part, 0), 0x90) != g_echo.base + kHitPerson) continue;
         if (InterlockedCompareExchange64(&a.id, 0, id) == id) attack == kTieAsk ? TieNow(part) : Call<void>(kHitPerson, part, static_cast<uint32_t>(attack), false, false);
     }
 }
@@ -349,6 +435,7 @@ inline bool TiePuppet(BYTE* body, LONG64 now) {
 }
 inline bool HitPuppet(BYTE* body, LONG64 now) {
     if (!g_sleep_runs) return false;
+    if (const BYTE* const low = PuppetLow(body); low && !IsBandit(low)) return PuppetPart(body, kTypeAnyHarm) && AskHit(Rd<LONG64>(body, 0x320), kFellAsk, now);
     BYTE* const part = PuppetPart(body, kTypeBanditDamage);
     if (!part || Rd<const BYTE*>(Rd<const BYTE*>(part, 0), 0x90) != g_echo.base + kHitPerson) return false;
     const BYTE* const known = Global(kWeaponSettings);
@@ -363,7 +450,7 @@ inline bool HitPuppet(BYTE* body, LONG64 now) {
 
 inline bool Leads(uint64_t id);
 inline void SleepsAsThere(Puppets& p, Followed& f, BYTE* body, const BYTE* low, uint32_t there, LONG64 now) {
-    if (Rd<int>(low, 0x2D8) != 4) { f.lies_since = f.up_since = 0, f.woken = 0; return; }
+    if (StandsOf(low) != 4) { f.lies_since = f.up_since = 0, f.woken = 0; return; }
     if (!f.lies_since) f.lies_since = now;
     if (there != kPuppetUp) f.up_since = 0;
     else if (!f.up_since) f.up_since = now;
@@ -384,19 +471,39 @@ inline void SleepsAsThere(Puppets& p, Followed& f, BYTE* body, const BYTE* low, 
 inline void TiedAsThere(Puppets& p, int mine, const Person& here, const Puppet& told, LONG64 now) {
     Tied& t = p.tied[mine];
     if (t.id != here.id) t = {}, t.id = here.id;
+    if (t.rope && !(told.marks & kRopesAll)) {
+        if (BYTE* const body = PuppetBody(here.id)) HideRope(body, t.rope);
+        t.rope = 0;
+    }
+    if (told.marks & kRopesAll && told.life == kPuppetDown && !t.rope)
+        if (BYTE *const body = PuppetBody(here.id), *const low = body ? PuppetLow(body) : nullptr; low && IsBandit(low) && Rd<int>(low, 0x2D8) == 4 && (IsTied(low) || (told.marks & kRopesAll) / kMarkRope == kRopeStrand) && ShowRope(body, told.marks)) t.rope = (told.marks & kRopesAll) / kMarkRope, ++p.ropes_here;
     if (!(told.marks & kMarkTied) || told.life != kPuppetDown) { t.asks = 0, t.asked = 0; return; }
     ++p.tied_now;
-    if (t.asks >= 3) return;
     BYTE *const body = PuppetBody(here.id), *const low = body ? PuppetLow(body) : nullptr;
     if (!low) return;
-    if (IsTied(low)) { p.tied_here += t.asks > 0, t.asks = 9; return; }
+    if (IsTied(low)) { p.tied_here += t.asks > 0 && t.asks < 9, t.asks = 9; return; }
+    if (t.asks >= 3) return;
     const uint32_t life = PuppetState(low);
     if ((life != kPuppetUp && life != kPuppetDown) || Rd<uint32_t>(low, 0x68) & 0x14 || Rd<uint64_t>(body, 0x98) >> 9 & 1) return;
     if (t.asked && now - t.asked < g_echo.freq * 3 / 2) return;
     if (TiePuppet(body, now)) t.asked = now, ++t.asks;
 }
+inline void BrokenAsThere(Puppets& p, int mine, const Person& here, const Puppet& told, LONG64 now) {
+    Broken& b = p.broken[mine];
+    BYTE *const body = here.kind >> 8 == kSneakType && told.life == kPuppetDead ? PuppetBody(here.id) : nullptr, *const low = body ? PuppetLow(body) : nullptr;
+    if (!low || StandsOf(low) == 3 || SneakOf(low)->vtable == kNeilLow || Rd<uint32_t>(low, 0x68) & 0x14 || Rd<uint64_t>(body, 0x98) >> 9 & 1) { b = {}; return; }
+    if (b.id != here.id) b = {here.id, now, 0, 0};
+    if (now - b.since < g_echo.freq * 2 || b.hits >= 5 || (b.at && now - b.at < g_echo.freq * 3)) return;
+    ++b.hits, b.at = now, p.broken_too += HitPuppet(body, now);
+}
 inline void FollowPuppets(Puppets& p, const People& people, const PuppetIn& in) {
     p.same = p.twice = p.alone = p.other_kind = p.asleep = p.bound = p.not_walking = p.apart = p.in_sight = p.too_far = p.only_here_down = p.held_down = p.tied_now = 0, p.farthest = 0;
+    for (int i = 0; i < kPeople; ++i) {
+        Tied& t = p.tied[i];
+        if (!t.rope || people.mine[i].id != t.id) continue;
+        BYTE *const body = PuppetBody(t.id), *const low = body ? PuppetLow(body) : nullptr;
+        if (low && StandsOf(low) != 4) HideRope(body, t.rope), t.rope = 0;
+    }
     static bool met[kPeople];
     memset(met, 0, sizeof(met));
     int room = 2;
@@ -412,14 +519,15 @@ inline void FollowPuppets(Puppets& p, const People& people, const PuppetIn& in) 
         if (!found) { ++p.alone; continue; }
         if (found > 1 || of_them > 1) { ++p.twice; continue; }
         const Person& here = people.mine[mine];
-        if (here.kind == there.kind && here.kind >> 8 != 5) TiedAsThere(p, mine, here, told, in.now);
+        if (here.kind == there.kind) TiedAsThere(p, mine, here, told, in.now);
+        BrokenAsThere(p, mine, here, told, in.now);
         if (!Theirs(in, mine, here.id)) continue;
-        if (here.kind != there.kind || here.kind >> 8 == 5) { ++p.other_kind; continue; }
+        if (here.kind != there.kind) { ++p.other_kind; continue; }
         ++p.same;
         Followed& f = p.follow[mine];
         if (f.id != here.id) f = {}, f.id = here.id;
         met[mine] = true;
-        BYTE *const body = PuppetBody(here.id), *const low = body ? PuppetLow(body) : nullptr, *const mover = low ? PuppetPart(body, kTypeGroundMover) : nullptr;
+        BYTE *const body = PuppetBody(here.id), *const low = body ? PuppetLow(body) : nullptr, *const mover = low ? MoverOf(body) : nullptr;
         if (!low) { f = {}; continue; }
         const uint32_t life = PuppetState(low);
         double at[3], to[3], far2 = 0, me2 = 0;
@@ -431,7 +539,7 @@ inline void FollowPuppets(Puppets& p, const People& people, const PuppetIn& in) 
         if (f.hits > 0 && f.hits < 9 && life == kPuppetDown) f.hits = 9, ++p.fell;
         p.only_here_down += told.life == kPuppetUp && life != kPuppetUp;
         SleepsAsThere(p, f, body, low, told.life, in.now);
-        if (Rd<int>(low, 0x2D8) != 1 || told.life == kPuppetTaken) { f.apart_since = f.down_since = 0; continue; }
+        if (StandsOf(low) != 1 || told.life == kPuppetTaken) { f.apart_since = f.down_since = 0; continue; }
         const bool aside = Rd<uint64_t>(body, 0x98) >> 9 & 1;
         if (aside && (here.kind >> 8 == kPorterType + 1 || !Rd<const BYTE*>(body, 0x80))) {
             ++p.asleep, f.down_since = 0;
@@ -477,7 +585,7 @@ inline void RememberFallen(Puppets& p, const People& people, const PuppetIn& in)
     for (int k = 0; k < kPeople; ++k) {
         const Person& there = people.his[k];
         const Puppet& told = p.his[k];
-        if (there.state != 2 || told.state != 2 || told.name != there.name || !there.name || None(there.spot) || there.kind >> 8 == 5) continue;
+        if (there.state != 2 || told.state != 2 || told.name != there.name || !there.name || None(there.spot)) continue;
         int mine = -1;
         for (int i = 0; i < kPeople; ++i)
             if (SamePerson(there, people.mine[i])) mine = i;
@@ -506,11 +614,11 @@ inline void RememberFallen(Puppets& p, const People& people, const PuppetIn& in)
             told = told || (people.his[i].state == 2 && SameFell(m, people.his[i]));
         }
         if (found != 1 || told) continue;
-        BYTE *const body = PuppetBody(people.mine[mine].id), *const low = body ? PuppetLow(body) : nullptr, *const mover = low ? PuppetPart(body, kTypeGroundMover) : nullptr;
+        BYTE *const body = PuppetBody(people.mine[mine].id), *const low = body ? PuppetLow(body) : nullptr, *const mover = low ? MoverOf(body) : nullptr;
         if (!low) continue;
         const uint32_t life = PuppetState(low);
         if (life != kPuppetUp) { p.fell_later += m.hits > 0, m = {}; continue; }
-        if (Rd<uint64_t>(body, 0x98) >> 9 & 1 || Rd<uint32_t>(low, 0x68) & 0x14 || !mover || !mover[0x68] || Rd<int>(low, 0x2D8) != 1) continue;
+        if (Rd<uint64_t>(body, 0x98) >> 9 & 1 || Rd<uint32_t>(low, 0x68) & 0x14 || !mover || !mover[0x68] || StandsOf(low) != 1) continue;
         if (m.hits && in.now - m.hit_at < g_echo.freq * 3) continue;
         if (m.hits >= 3) { m = {}; continue; }
         ++m.hits, m.hit_at = in.now;
@@ -588,8 +696,8 @@ inline void LogPuppets() {
               p.same, p.most_same, p.alone, p.twice, p.other_kind, p.refused, p.farthest, p.farthest_ever, p.apart, p.in_sight, p.too_far, p.placed, p.hit, p.fell, p.would_not_fall, p.no_hit, p.only_here_down, p.woken,
               p.asleep, p.bound, p.not_walking, p.porters_moved);
     if (g_two_pcs)
-        g_log_now("people, one owner each: the guest owns %d now (most %d), %d times one turned to the other player, %d came alarmed | given to him %d times, %d of them asleep at the host; taken back %d; should change but cannot yet %d (busy here %d, there %d, not in the same place or state %d; bits of the last %X) | lay there when last heard of %d, laid down here later %d | tied up there %d, tied here for it %d, freed here %d", p.given, p.given_most, p.turned, p.alarmed, p.gave, p.gave_asleep,
-                  p.took, p.waited, p.busy_here, p.busy_there, p.not_agreed, p.busy_bits, p.kept_fell, p.fell_later, p.tied_now, p.tied_here, p.freed_here);
+        g_log_now("people, one owner each: the guest owns %d now (most %d), %d times one turned to the other player, %d came alarmed | given to him %d times, %d of them asleep at the host; taken back %d; should change but cannot yet %d (busy here %d, there %d, not in the same place or state %d; bits of the last %X) | lay there when last heard of %d, laid down here later %d | ropes shown here %d | tied up there %d, tied here for it %d, freed here %d | machines broken there, so here too %d", p.given, p.given_most, p.turned, p.alarmed, p.gave, p.gave_asleep,
+                  p.took, p.waited, p.busy_here, p.busy_there, p.not_agreed, p.busy_bits, p.kept_fell, p.fell_later, p.ropes_here, p.tied_now, p.tied_here, p.freed_here, p.broken_too);
 }
 
 }

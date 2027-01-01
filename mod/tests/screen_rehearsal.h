@@ -176,7 +176,7 @@ static void MsrMove(int to) { g_msr_light = to, memcpy(g_msr_control + 0x60, &to
 static void MsrTab(int to) { g_msr_control[0x38] = static_cast<BYTE>(to), MsrMove(0); }
 
 struct MsrGame { uint32_t id; const char* name; };
-static MsrGame g_msr_games[40];
+static MsrGame g_msr_games[60];
 static int g_msr_many = 0, g_msr_pressed = 0, g_msr_pressed_tab = 0;
 static bool g_msr_shut = false, g_msr_breaks = false;
 static uint32_t g_msr_pressed_id = 0, g_msr_view = 0;
@@ -232,11 +232,14 @@ static void ScreenRehearsal(BYTE* img) {
     fresh();
     const bool ready = g_msc.ready;
     OpenScreen();
-    bool in = g_msc.on && g_msc_page.used == 12 * 64;
+    const bool was_on = g_msc.on;
+    const size_t used = g_msc_page.used;
+    bool in = g_msc.on && g_msc_page.used == 13 * 64;
     for (const MscSlot& p : kMscSlots) in = in && Rd<void*>(img, p.at) == reinterpret_cast<void*>(p.hook);
     for (int i = 0; i < 12; ++i) in = in && img[kMscKnown[i].at] == 0xE9;
     CloseScreen();
-    Check(ready && in && all_out(), "screen: its five pointers and twelve hooks go in and out again");
+    if (!(ready && in)) printf("      (ready %d, in %d, on %d, page %u of %d)\n", ready, in, was_on, static_cast<unsigned>(used), 12 * 64);
+    Check(ready && in && all_out(), "screen: its five pointers and thirteen hooks go in and out again");
     int refused = 0;
     for (const MscKnown& k : kMscKnown) {
         DWORD old;
@@ -316,6 +319,7 @@ static void ScreenRehearsal(BYTE* img) {
     Check(not_from_pause && wrote && only_once, "screen: what Options is made of is written to a file once, when it opens from the title");
 
     press_line();
+    printf("      (open again %d, prepared %d, button %d %d, made %d, opens %d, old lines %d, dead %ld)\n", open_again, g_msc.ready, g_mp.on, g_mp.ready, made != nullptr, g_msr_opens, 0, g_msc.dead);
     Check(open_again && g_mp.ready && made && !g_msr_opens && old_lines(), "screen: as long as nobody fills it the button opens the old lines");
 
     for (int i = 0; i < 40; ++i) Put(g_msr_lines[i], 0, reinterpret_cast<uint64_t>(img) + 0x3404C00), Put(g_msr_lines[i], 0x30, reinterpret_cast<uint64_t>(tabs_at)), g_msr_lines[i][0xC0] = 1;
@@ -378,8 +382,8 @@ static void ScreenRehearsal(BYTE* img) {
     Check(stays && MsrSays(0, {"=Bar", "A"}), "screen: the line under the light turns grey and goes only when the light has left it");
     MsrMove(9), MsrFrame();
     const bool last = g_msr_light == 1 && g_msr_selects == 1;
-    for (int i = 0; i < 40; ++i) g_msr_games[i] = {100u + static_cast<uint32_t>(i), "Many"};
-    g_msr_many = 40, MsrTab(3), MsrFrame(), MsrTab(0), MsrFrame();
+    for (int i = 0; i < 60; ++i) g_msr_games[i] = {100u + static_cast<uint32_t>(i), "Many"};
+    g_msr_many = 60, MsrTab(3), MsrFrame(), MsrTab(0), MsrFrame();
     const bool most = MsrMany(MsrTabList(0), 0x1232950C) == kMscMost;
     MsrGames({}), MsrTab(1), MsrFrame(), MsrTab(0), MsrFrame();
     Check(last && most && MsrSays(0, {"=Bar", "-Nothing"}), "screen: a light below the end goes to the last line; no list is longer than there is room for; a tab entered again is laid out anew");

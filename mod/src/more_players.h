@@ -90,7 +90,13 @@ struct Order {
     uint16_t port = 0, his_port = 0;
     bool home_only = true;
     int player = 0;
+    int steam = 0;
 };
+struct Online {
+    volatile LONG me = 0;
+    volatile LONG64 id[kPlayers + 1] = {};
+};
+inline Online g_online;
 struct State {
     volatile LONG open = 0, shown = 0;
     volatile uint32_t address = 0;
@@ -118,6 +124,7 @@ struct Seat {
     const char* (*clears)(bool late) = nullptr;
     void (*shows)() = nullptr;
     long (*leaks)() = nullptr;
+    bool (*saving)() = nullptr;
     bool (*room)() = nullptr;
     bool (*cargo)(uint64_t id) = nullptr;
     bool (*person)(uint64_t id) = nullptr;
@@ -142,7 +149,7 @@ struct Table {
 inline Table g_table;
 
 inline bool SameOrder(const Order& a, const Order& b) {
-    return a.part == b.part && a.calls == b.calls && a.partner == b.partner && a.local == b.local && a.port == b.port && a.his_port == b.his_port && a.home_only == b.home_only && a.player == b.player;
+    return a.part == b.part && a.calls == b.calls && a.partner == b.partner && a.local == b.local && a.port == b.port && a.his_port == b.his_port && a.home_only == b.home_only && a.player == b.player && a.steam == b.steam;
 }
 inline void Tell(int seat, const Order& order) {
     Seat& s = g_table.seat[seat];
@@ -192,6 +199,31 @@ inline bool RideKnown(const void* v) {
     }
     return false;
 }
+inline thread_local float g_bt_given = 0, g_bt_asked = 0;
+inline thread_local int g_bt_runs = 0;
+inline void BtRunBegins() { if (!g_bt_runs++) g_bt_given = g_bt_asked = 0; }
+inline float BtRunEnds() { return --g_bt_runs, g_bt_given; }
+inline uint64_t g_ropes_of_others[32] = {};
+struct LineIs { volatile LONG open = 0, bad = 0; };
+struct ManOf { uint64_t steam = 0; uint32_t id = 0; bool host = false; char name[64] = {}; };
+inline ManOf g_man[kSeats];
+inline uint32_t g_kick_him[kSeats] = {};
+inline LineIs g_line_is[kSeats];
+inline volatile LONG g_router_wanted = 0, g_router_runs = 0, g_router_says = 0;
+inline volatile LONG g_host_is_bad = 0;
+inline bool RopeOfAnother(uint64_t id) {
+    for (uint64_t r : g_ropes_of_others)
+        if (r == id && id) return true;
+    return false;
+}
+inline bool RopeFrom(uint64_t id, bool on) {
+    if (on && RopeOfAnother(id)) return true;
+    for (uint64_t& r : g_ropes_of_others)
+        if (r == (on ? 0 : id)) return r = on ? id : 0, true;
+    if (on) g_ropes_of_others[id % 32] = id;
+    return true;
+}
+
 struct BtClaim {
     uint64_t id;
     int seat;
@@ -249,6 +281,46 @@ struct Fight {
     LONG64 done_at = 0, asked_at = 0, hit_at = 0, turn_since = 0, had[kPlayers + 1] = {};
 };
 inline Fight g_fight = {};
+struct StoryOut {
+    BYTE* data[2] = {};
+    uint32_t bytes[2] = {};
+    LONG base[2] = {};
+    volatile LONG id = 0;
+};
+inline volatile LONG g_story_falls[kSeats] = {};
+inline volatile LONG g_story_has[kSeats] = {};
+inline StoryOut g_story_out;
+inline volatile LONG g_story_saves = 0;
+inline volatile LONG g_story_leave = 0;
+inline const void* volatile g_storm_place = nullptr;
+inline volatile LONG64 g_storm_at = 0;
+inline volatile LONG g_story_visits = 0;
+struct StoryScene {
+    BYTE net[16], node[16], seq[16];
+};
+struct StoryCall {
+    volatile LONG serial = 0;
+    volatile LONG phase = 0;
+    volatile LONG block = 0;
+    volatile LONG scenes = 0;
+    StoryScene scene = {};
+    volatile LONG into = 0, skips = 0, over = 0;
+    volatile LONG wants = 0, of = 0;
+    char who[32] = {};
+    volatile LONG loads = 0;
+    volatile LONG stands = 0;
+    volatile LONG frame = 0, framed = 0;
+    volatile LONG chose = 0;
+    bool needs_host = false;
+};
+inline StoryCall g_story_call;
+inline volatile LONG64 g_answered_at = 0;
+inline volatile LONG g_scene_part = 0;
+inline volatile LONG64 g_scene_part_at = 0;
+struct StoryWish { BYTE seq[16] = {}; char name[32] = {}; };
+inline StoryWish g_story_wish[kSeats];
+inline volatile LONG g_story_answer[kSeats] = {}, g_story_heard[kSeats] = {};
+inline volatile LONG g_story_busy[kSeats] = {};
 inline volatile LONG g_pause_seat[kSeats] = {}, g_pause_wish = 0;
 struct TerminalUser {
     double place[3];
@@ -305,6 +377,14 @@ struct Trains {
     bool on = false;
 };
 inline Trains g_trains;
+constexpr int kLoosePieces = 128;
+inline const void* volatile g_loose_piece[kSeats][kLoosePieces] = {};
+inline bool LooseOfAnother(int seat, const void* e) {
+    for (int i = 0; i < kSeats; ++i)
+        for (int k = 0; i != seat && k < kLoosePieces; ++k)
+            if (g_loose_piece[i][k] == e) return true;
+    return false;
+}
 inline bool g_joining = false;
 inline bool g_alights = false;
 inline bool RidesTrain(const double* at, LONG64 now, LONG64 second) {
@@ -327,6 +407,16 @@ struct NotedLamp {
 inline NotedLamp g_noted_lamps[kNotedLamps] = {};
 inline volatile LONG g_lamps_noted = 0;
 inline bool g_lamps_on = false;
+struct RoadLevel { uint32_t number; int level; };
+inline bool g_road_open[kSeats] = {};
+inline RoadLevel g_road_level[kSeats][512] = {};
+inline int RoadLevelOf(uint32_t number, int but = 0) {
+    int most = 0;
+    for (int s = 0; s < kSeats; ++s)
+        for (int i = 1; s != but - 1 && i < 512; ++i)
+            if (g_road_level[s][i].number == number && g_road_level[s][i].level > most) most = g_road_level[s][i].level;
+    return most;
+}
 inline int g_tar_here[kSeats * 2] = {};
 inline int BtLead(const void* name, uint32_t area) {
     int lead = g_table.me;
@@ -378,6 +468,12 @@ inline long OthersLeak(int seat) {
     for (int i = 1; i <= kSeats; ++i)
         if (i != seat && g_table.seat[i].leaks) n += g_table.seat[i].leaks();
     return n;
+}
+inline bool OthersSaving(int seat) {
+    bool may = true;
+    for (int i = 1; i <= kSeats; ++i)
+        if (i != seat && g_table.seat[i].saving && !g_table.seat[i].saving()) may = false;
+    return may;
 }
 inline bool OthersRoom(int seat) {
     for (int i = 1; i <= kSeats; ++i)

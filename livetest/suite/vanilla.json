@@ -1,0 +1,19 @@
+{
+ "about": "The game alone, nothing of the mod in it (tools/plain.sh vanilla), the usual start save, 31 December 2026. Measured, never made up. Again with tools/menu3.py, menu4.py, menu5.py.",
+ "in_after_s": 26,
+ "walk_pad_1200ms_m": 3.7,
+ "walk_W_1200ms_m": 4.7,
+ "camera_pad_0.9_1200ms_deg": 109.5,
+ "camera_mouse_12_700ms_deg": 16.81,
+ "camera_behind_Esc_deg": 0.0,
+ "camera_behind_TAB_deg": 0.0,
+ "Esc_bits": ["PauseMenu", "SystemPause"],
+ "TAB_bits": ["SystemPause", "b49", "b5", "b9"],
+ "Esc_again_closes": true,
+ "TAB_again_closes": true,
+ "stones": 25,
+ "truck_off_s": 2.2,
+ "truck_off_stick_left_s": 6.9,
+ "truck_off_stick_right_s": 5.7,
+ "truck_in_again_s": 5.3
+}

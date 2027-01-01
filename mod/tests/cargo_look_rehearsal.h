@@ -230,20 +230,20 @@ static void CargoLookRehearsal(BYTE* img) {
     frame(), CleanMyItems(true);
     put_on(0), put_on(1, 1), put_on(2, 2), put_on(3, 3, kCkMoving, 2, 10), put_on(4, 3), put_on(5, 0, kCkNoModel);
     frame();
-    Check(CkInFrame(body(0)) && !CkInFrame(body(1)) && !CkInFrame(body(2)) && s.left_out == 2, "cargo look: a body bag and an animal stay out, and are counted");
-    Check(CkInFrame(body(3)) && CkInFrame(body(4)) && s.on_him == 3 && s.shown == 2, "cargo look: a weapon at its own place on him is gear as before; the same weapon packed on the stack is cargo");
+    Check(CkInFrame(body(0)) && CkInFrame(body(1)) && !CkInFrame(body(2)) && s.left_out == 1, "cargo look: a carried body bag is in the picture; an animal stays out, and is counted");
+    Check(CkInFrame(body(3)) && CkInFrame(body(4)) && s.on_him == 4 && s.shown == 3, "cargo look: a weapon at its own place on him is gear as before; the same weapon packed on the stack is cargo");
     Check(s.unseen == 1, "cargo look: a piece without a model is counted as not to be seen");
     Put(g_ck_place[0], 0xF8, U(body(4)) + 0x20);
     frame();
-    const bool other = CkInFrame(body(0)) && s.on_him == 2;
+    const bool other = CkInFrame(body(0)) && s.on_him == 3;
     Put(g_ck[10].comp, 0x50, U(g_ck_mgr));
     frame();
-    Check(other && CkInFrame(body(0)) && s.on_him == 2 && !s.dead, "cargo look: a body whose piece cannot be told is treated as gear, as before");
+    Check(other && CkInFrame(body(0)) && s.on_him == 3 && !s.dead, "cargo look: a body whose piece cannot be told is treated as gear, as before");
     Put(g_ck[10].comp, 0x50, U(g_ck_place[0])), Put(g_ck_place[0], 0xF8, U(body(0)) + 0x20);
 
     CkInSlot(0, 3, 0);
     frame();
-    Check(s.on_him == 2 && s.on_ride == 1 && s.shown == 2, "cargo look: what lies on a vehicle is counted apart");
+    Check(s.on_him == 3 && s.on_ride == 1 && s.shown == 3, "cargo look: what lies on a vehicle is counted apart");
     CkInSlot(0, 1, 1);
 
     for (int k = 6; k < 20; ++k) put_on(k);
@@ -253,7 +253,7 @@ static void CargoLookRehearsal(BYTE* img) {
     g_ck_hide_at = -1;
     MtParent(body(19), nullptr);
     frame();
-    Check(gone && s.on_him == 16 && !CkInFrame(body(19)), "cargo look: a case taken off him in the middle of a step is not shown, and nothing breaks");
+    Check(gone && s.on_him == 17 && !CkInFrame(body(19)), "cargo look: a case taken off him in the middle of a step is not shown, and nothing breaks");
 
     {
         for (int k = 3; k < 20; ++k) MtParent(body(k), nullptr);

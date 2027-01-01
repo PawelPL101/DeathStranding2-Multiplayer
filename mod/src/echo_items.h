@@ -146,6 +146,7 @@ struct Items {
     int skeleton_tries = 0;
     LayerPlay layer[kLayers] = {};
     volatile LONG layers = 0;
+    int lent = 0;
     int ahead = 0, bridged = 0, part_changes = 0, other_parts = 0, layers_seen = 0, fades = 0;
     uint64_t left_out[48] = {};
     int left_outs = 0;
@@ -812,7 +813,56 @@ inline bool FrameRoom(Frame** ring) {
     return *ring != nullptr;
 }
 inline const Frame* NewestFrame() { return *g_my_framed ? &(*g_my_frames)[(*g_my_framed - 1) % kFrames] : nullptr; }
-inline void RecordItems(BYTE* sam, BYTE* shoes, LONG64 stamp) {
+inline void KeepLent(Frame* f, const Frame* was) {
+    if (!was) return;
+    int now[kPieces];
+    for (int i = 0; i < was->items; ++i) {
+        now[i] = kNobody;
+        for (int k = 0; k < f->items; ++k)
+            if (f->item[k].slot == was->item[i].slot && f->item[k].id == was->item[i].id) now[i] = k;
+    }
+    for (int i = 0; i < was->items && f->items < kPieces; ++i) {
+        const ItemNow& p = was->item[i];
+        Piece& q = g_my_piece[p.slot];
+        if (now[i] != kNobody || !q.used || q.id != p.id || q.loose || q.ride || f->joints + q.joints > kFrameJoints) continue;
+        const auto far2 = [&](const double* a) { return (a[0] - p.at[0]) * (a[0] - p.at[0]) + (a[1] - p.at[1]) * (a[1] - p.at[1]) + (a[2] - p.at[2]) * (a[2] - p.at[2]); };
+        const double none[3] = {};
+        int by = kNobody;
+        for (int k = 0; k < was->items; ++k) {
+            const ItemNow& a = was->item[k];
+            const Piece& o = g_my_piece[a.slot];
+            if (now[k] == kNobody || o.loose || o.ride || a.at[0] * a.at[0] + a.at[1] * a.at[1] + a.at[2] * a.at[2] < 0.01) continue;
+            if (by == kNobody || far2(a.at) < far2(was->item[by].at)) by = k;
+        }
+        ItemNow& n = f->item[f->items++];
+        n = p, n.joint_at = f->joints, q.seen = f->qpc;
+        if (by != kNobody && far2(none) >= 0.01) {
+            const ItemNow &a = was->item[by], &b = f->item[now[by]];
+            double d[3], own[3], side[9];
+            for (int k = 0; k < 3; ++k) d[k] = p.at[k] - a.at[k];
+            for (int k = 0; k < 3; ++k) {
+                own[k] = d[0] * a.turn[k * 3] + d[1] * a.turn[k * 3 + 1] + d[2] * a.turn[k * 3 + 2];
+                for (int j = 0; j < 3; ++j) side[k * 3 + j] = 1.0 * p.turn[k * 3] * a.turn[j * 3] + 1.0 * p.turn[k * 3 + 1] * a.turn[j * 3 + 1] + 1.0 * p.turn[k * 3 + 2] * a.turn[j * 3 + 2];
+            }
+            for (int k = 0; k < 3; ++k) {
+                n.at[k] = b.at[k] + own[0] * b.turn[k] + own[1] * b.turn[3 + k] + own[2] * b.turn[6 + k];
+                for (int j = 0; j < 3; ++j) n.turn[k * 3 + j] = static_cast<float>(side[k * 3] * b.turn[j] + side[k * 3 + 1] * b.turn[3 + j] + side[k * 3 + 2] * b.turn[6 + j]);
+            }
+        }
+        memcpy(f->joint + f->joints * 12, was->joint + p.joint_at * 12, static_cast<size_t>(q.joints) * kJointBytes);
+        f->joints += q.joints;
+        for (int k = 0; k < was->faces && f->faces < kFaces; ++k)
+            if (was->face[k].slot == p.slot) f->face[f->faces++] = was->face[k];
+        for (int k = 0; k < was->layers && f->layers < kLayers; ++k) {
+            const LayerNow& w = was->layer[k];
+            if (w.slot != p.slot || f->joints + w.joints > kFrameJoints) continue;
+            memcpy(f->joint + f->joints * 12, was->joint + w.joint_at * 12, static_cast<size_t>(w.joints) * kJointBytes);
+            f->layer[f->layers] = w, f->layer[f->layers++].joint_at = f->joints, f->joints += w.joints;
+        }
+        ++g_items.lent;
+    }
+}
+inline void RecordItems(BYTE* sam, BYTE* shoes, LONG64 stamp, bool lends = false) {
     if (!FrameRoom(g_my_frames)) return;
     if (*g_my_framed && stamp - NewestFrame()->qpc < g_echo.freq / 400) return;
     Frame* f = &(*g_my_frames)[*g_my_framed % kFrames];
@@ -851,6 +901,7 @@ inline void RecordItems(BYTE* sam, BYTE* shoes, LONG64 stamp) {
     RecordUnheld(f, sam, &left);
     RecordProps(f, sam, &left);
     RecordFallen(f, sam, &left);
+    if (lends) KeepLent(f, NewestFrame());
     RecordCargo(f, sam);
     Guarded(&g_items.effects_dead, "effects", [&] { RecordEffects(sam, f); });
     CheckSent(f, offsetof(Frame, joint), "frames");
@@ -1205,6 +1256,7 @@ inline void PiecesAhead(const bool* in, const BYTE* body_place, int* made, LONG6
         WearParts(q.entity, n.parts);
     }
 }
+inline bool CarrierStandsHere(const BYTE* place, int joints);
 inline void PlayItems(LONG64 main_time, LONG64 other_time, float w, const BYTE* body_place, const BYTE* was = nullptr) {
     Moment main, second;
     const bool have = g_items.frames > 1 && FindFrames(main_time, &main);
@@ -1280,7 +1332,7 @@ inline void PlayItems(LONG64 main_time, LONG64 other_time, float w, const BYTE* 
         if (still) StillPiece(q);
         if (in[i]) q.over = 0;
         const bool show = (in[i] && q.runs >= 2) || RideHeld(q) || (!in[i] && StaysForNext(&q, in, clock));
-        const bool covered = q.ride && RideCovered(q.id), draw = show && !covered;
+        const bool covered = q.ride && RideCovered(q.id), draw = show && !covered && !(q.joints && !q.ride && CarrierStandsHere(q.place, q.joints));
         if (draw != q.drawn) reinterpret_cast<void (*)(void*, uint8_t)>(g_echo.base + kShowEntity)(q.entity, draw), q.drawn = draw;
         q.shown = show;
         if (covered && !BoardInstead(q.id)) in[i] = false;

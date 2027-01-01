@@ -202,6 +202,7 @@ template <class F> inline void LogApart(F log) {
 #include "versions_meet.h"
 #include "steam_calls.h"
 #include "steam_wire.h"
+#include "online_rules.h"
 #include "steam_lobby.h"
 namespace ds2coop {
 inline void ChooseLine(PairFile file, const Pair& pair) {
@@ -292,6 +293,11 @@ inline void LineStep(bool world, BYTE* sam, bool title = false) {
     if (g_lan.button && title && OnlineChanged()) LeaveMenuLine();
     if (g_lan.button && title && (g_lan.played || LanChanged())) {
         if (g_two_pcs && g_pair.open) Event("multiplayer: this PC leaves the game");
+        if (g_lan.played && g_lan.wants != PairRole::Alone && !LanChanged() && !BrokenOnPurpose(kBreakDisconnect)) {
+            LeavesChoice();
+            g_lan.wants = PairRole::Alone, g_lan.picked = false, g_lan.nobody = true, InterlockedExchange(&g_lan.say, 1);
+            Event("multiplayer: disconnected: nothing stays chosen");
+        }
         LeaveMenuLine();
     }
     OnlineStep(world, title);

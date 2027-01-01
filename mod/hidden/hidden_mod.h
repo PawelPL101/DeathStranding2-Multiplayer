@@ -114,12 +114,12 @@ inline void HiddenPeople(HiddenText& t, float metres) {
         const double* const at = reinterpret_cast<const double*>(body + 0xE8);
         if (Metres(at, reinterpret_cast<const double*>(sam + 0xE8)) > metres) continue;
         const BYTE *const low = PuppetPart(body, kTypeNpcLow), *const bandit = PuppetLow(body);
-        const BYTE* const set = bandit ? Rd<const BYTE*>(bandit, 0x4E8) : nullptr;
+        const BYTE* const set = bandit && IsBandit(bandit) ? Rd<const BYTE*>(bandit, 0x4E8) : nullptr;
         const Person* const known = PersonOfId(g_people.mine, id);
         const BYTE* const hurt = bandit ? PuppetPart(body, kTypeBanditDamage) : nullptr;
         const Gauge life = hurt ? LifeOf(hurt) : Gauge{}, mind = hurt ? MindOf(hurt) : Gauge{};
         t.Put("%s[\"%llx\",\"%08X\",\"%08X\",%d,%d,%.1f,%.1f,%.1f,%d,%d,%d,%d,%d,\"%p\",%.0f,%.0f]", any ? "," : "", id, low ? Rd<uint32_t>(low, 0x5C) : 0, known ? Short(known->spot) : 0, static_cast<int>(id >> 56),
-              set ? static_cast<int>(Rd<uint32_t>(set, 0x40)) : -1, at[0], at[1], at[2], bandit ? Rd<int>(bandit, 0x2D8) : -1, static_cast<int>(Rd<uint64_t>(body, 0x98) >> 9 & 1), known ? 1 : 0, OtherOwns(id) ? 1 : 0, Leads(id) ? 1 : 0, bandit, life.there ? life.now : -1, mind.there ? mind.now : -1);
+              set ? static_cast<int>(Rd<uint32_t>(set, 0x40)) : -1, at[0], at[1], at[2], bandit ? IsBandit(bandit) ? Rd<int>(bandit, 0x2D8) : StandsOf(bandit) : -1, static_cast<int>(Rd<uint64_t>(body, 0x98) >> 9 & 1), known ? 1 : 0, OtherOwns(id) ? 1 : 0, Leads(id) ? 1 : 0, bandit, life.there ? life.now : -1, mind.there ? mind.now : -1);
         any = true;
     }
     BYTE* const sam_now = static_cast<BYTE*>(g_echo.sam_entity);

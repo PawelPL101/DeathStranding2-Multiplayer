@@ -58,10 +58,8 @@ inline int RestLit(const Look& l) {
     if (!l.game || !l.known || l.running) return 0;
     return (l.mod.state == ModState::Same && l.coop_fits) || l.mod.state == ModState::Newer ? 5 : 1;
 }
-static_assert(!ds2coop::kTestSavesAlone && !ds2coop::kTestSavesTogether, "the test build saves by itself now: these three lines and the first line of its log say it does not");
-constexpr wchar_t kNoSaving[] = L"TEST BUILD: the game saves only when you press Disconnect in a multiplayer game. Before you play alone, open this file again and press REMOVE.";
-constexpr wchar_t kNoSavingHere[] = L"TEST BUILD: the game saves only when you press Disconnect in a multiplayer game. Before you play alone, press REMOVE.";
-constexpr wchar_t kNoSavingThere[] = L"TEST BUILD: the game saves only when you press Disconnect in a multiplayer game. Before you play alone, open uninstall.exe and press REMOVE.";
+static_assert(ds2coop::kTestSavesAlone && ds2coop::kTestSavesTogether && ds2coop::kReleaseSavesAlone && ds2coop::kReleaseSavesTogether, "a build that holds back saves has to say so on these screens");
+constexpr wchar_t kNoSaving[] = L"", kNoSavingHere[] = L"", kNoSavingThere[] = L"";
 inline wstring NetworkNote(const Role&) { return L""; }
 
 inline View WholeView(const State& s, const Payload& p) {
@@ -77,7 +75,7 @@ inline View WholeView(const State& s, const Payload& p) {
 
     if (s.mode == Mode::Broken) {
         v.headline = L"THIS FILE IS DAMAGED", v.tone = Tone::Bad, v.lit = 0, v.tag.clear();
-        v.lines = {L"It did not arrive complete. Nothing was changed on this PC.", L"Ask PawelPL101 for the file again."};
+        v.lines = {L"It did not arrive complete. Nothing was changed on this PC.", L"Please download it again."};
         v.buttons = {{L"CLOSE", kClose}};
         return v;
     }
@@ -121,7 +119,7 @@ inline View WholeView(const State& s, const Payload& p) {
     }
     if (!l.known) {
         v.kicker = game, v.headline = L"ANOTHER GAME VERSION", v.tone = Tone::Bad, v.failed = 0;
-        v.lines = {L"This mod is made for game version " + made_for + L". Your game has another version, so nothing was changed.", L"Ask PawelPL101 for a new file."};
+        v.lines = {L"This mod is made for game version " + made_for + L". Your game has another version, so nothing was changed.", L"A newer version of the mod is needed."};
         if (OurMod(l)) {
             v.lines.push_back(L"The mod that is installed switches itself off in this game version.");
             v.buttons = {{L"REMOVE", kRemove}, {L"GET LOG", kGetLog}};

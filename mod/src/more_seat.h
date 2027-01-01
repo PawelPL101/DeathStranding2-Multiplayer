@@ -49,9 +49,12 @@ inline void SeatLine(bool world, BYTE* sam) {
             Pair p;
             p.role = o.calls ? PairRole::Join : PairRole::Host, p.partner = o.partner, p.local = o.local, p.home_only = o.home_only;
             p.port = o.port, p.his_port = o.his_port;
+            if (o.steam) p.steam = &g_steam_wire, g_steam_wire.channel = SteamChannel(o.steam, o.player), g_steam_wire.only = o.player;
+            if (o.steam) SeatSteam(g_steam_wire, o.player, static_cast<uint64_t>(ds2more::g_online.id[o.player]), ToMicro(Now()));
             ChooseLine(PairFile::Good, p);
         }
     }
+    if (g_pair.wire.pair.steam) SeatSteam(g_steam_wire, m.player, static_cast<uint64_t>(ds2more::g_online.id[m.player]), ToMicro(Now()));
     if (m.part != ds2more::Part::None && !g_pair.open) {
         const int64_t now = ToMicro(Now());
         if (!m.again) m.again = now + 5 * kSecond;
@@ -163,7 +166,7 @@ inline void MoreStep() {
     InterlockedExchange(&ds2more::g_table.leaving, static_cast<LONG>(g_leave.phase));
     const PairWire& w = g_pair.wire;
     const bool open = g_pair.open && g_pair.seen == LineState::Open, home = g_two_pcs && g_pair.open && !w.pair.steam && !g_echo.off;
-    ds2more::g_table.me = !g_two_pcs || !g_pair.open ? 0 : w.pair.role == PairRole::Host ? 1 : static_cast<int>(g_roster.me);
+    ds2more::g_table.me = !g_two_pcs || !g_pair.open ? 0 : w.pair.role == PairRole::Host ? 1 : w.pair.steam ? static_cast<int>(ds2more::g_online.me) : static_cast<int>(g_roster.me);
     ds2more::Order order[ds2more::kSeats + 1];
     const int64_t now = ToMicro(Now());
     if (home && w.pair.role == PairRole::Host && !w.pair.partner && w.own_port)
@@ -180,6 +183,14 @@ inline void MoreStep() {
             if (!address) continue;
             o.part = ds2more::Part::Friend, o.calls = me > p, o.partner = address, o.local = w.pair.local, o.home_only = w.pair.home_only, o.player = p;
             o.port = static_cast<uint16_t>(w.pair.his_port + FriendPort(me, p)), o.his_port = static_cast<uint16_t>(w.pair.his_port + FriendPort(p, me));
+        }
+    const int number = static_cast<int>(ds2more::g_online.me);
+    if (g_two_pcs && g_pair.open && w.pair.steam && !g_echo.off && number)
+        for (int p = 2, seat = 2; p <= ds2more::kPlayers && seat <= ds2more::kSeats; ++p) {
+            if (p == number || (number == 1 && p == 2)) continue;
+            ds2more::Order& o = order[seat++];
+            if (!ds2more::g_online.id[p]) continue;
+            o.part = number == 1 ? ds2more::Part::Host : ds2more::Part::Friend, o.calls = number > p, o.partner = SteamLabel(p), o.player = p, o.steam = number;
         }
     for (int i = 2; i <= ds2more::kSeats; ++i) ds2more::Tell(i, order[i]);
     SeatTellsState();

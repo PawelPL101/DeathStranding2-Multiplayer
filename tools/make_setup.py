@@ -40,6 +40,7 @@ NO_SUCH_CALLS = ('CreateProcess', 'ShellExecute', 'WinExec', 'OpenProcess', 'Wri
 M64 = (1 << 64) - 1
 SHIPS_AS = 'setup.exe'
 CREDITS_AS = 'credits.txt'
+README_AS = 'README.txt'
 CREDITS = '''Death Stranding 2: Multiplayer
 Source code: https://github.com/PawelPL101/DeathStranding2-Multiplayer
 
@@ -91,9 +92,10 @@ def make_zip(exe, made_zip):
         os.remove(made_zip)
     with zipfile.ZipFile(made_zip, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(exe, SHIPS_AS)
+        z.writestr(README_AS, open(os.path.join(INST, 'README.txt'), 'rb').read())
         z.writestr(CREDITS_AS, CREDITS)
     with zipfile.ZipFile(made_zip) as z:
-        if z.namelist() != [SHIPS_AS, CREDITS_AS] or z.read(SHIPS_AS) != data:
+        if z.namelist() != [SHIPS_AS, README_AS, CREDITS_AS] or z.read(SHIPS_AS) != data:
             sys.exit('The zip does not hold the file as it was built.')
     return open(made_zip, 'rb').read()
 
@@ -245,9 +247,9 @@ def logs_agree(dll):
         said = run([os.path.join(BUILD, 'setup_test.exe'), '--getlog', game, desk]).strip()
         made = [n for n in os.listdir(desk) if n.startswith('Death Stranding 2 Multiplayer log ')]
         text = open(os.path.join(desk, made[0]), 'rb').read() if len(made) == 1 else b''
-        if said != 'log 1, parts 6' or text.count(b'loaded (' + MARKER + b')') != 6:
+        if said != 'log 1, parts 4' or text.count(b'loaded (' + MARKER + b')') != 4:
             sys.exit('The installer does not find the logs this mod writes (%s).' % said)
-    print('the logs this mod writes (7 starts of the pretend game) are the ones Get log fetches: 6 of 6')
+    print('the logs this mod writes (7 starts of the pretend game) are the ones Get log fetches: 4 of 4')
 
 
 def main():

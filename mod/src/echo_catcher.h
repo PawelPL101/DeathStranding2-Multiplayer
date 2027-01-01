@@ -16,6 +16,7 @@ struct FightRow {
     Id area;
     uint32_t map, fight, says;
     int32_t at[3];
+    int32_t life;
 };
 struct Catching {
     FightRow mine = {}, his = {};
@@ -33,11 +34,14 @@ struct Catching {
     int parts = 0, begun = 0, jumped = 0, told = 0, joints = 0;
     const char* why = "";
     LONG64 last = 0, sent = 0;
+    LONG64 differs = 0;
+    uint32_t even_in = 0;
+    int evened = 0;
 };
 inline Catching g_catching;
 inline ds2more::Fight& TheFight() { return ds2more::g_fight; }
 
-constexpr Field kFightSent[] = {{offsetof(FightRow, area), 16, false}, {offsetof(FightRow, map), 24, false}};
+constexpr Field kFightSent[] = {{offsetof(FightRow, area), 16, false}, {offsetof(FightRow, map), 28, false}};
 inline void SetCatcherTables(Tables* all, const TableSet& in) {
     Catching& c = g_catching;
     const bool his = in.shells == g_shots.his, mine = !his && g_net.mine.shells && in.shells == g_net.mine.shells;
@@ -96,6 +100,23 @@ inline BYTE* CatcherOf(const BYTE* area) {
     }
     return many == 1 ? only : nullptr;
 }
+constexpr uint64_t kStoryFight = 0x53544F5259ull;
+inline BYTE* StoryBoss(bool had) {
+    const BYTE* const w = Global(kBtWorld);
+    if (!w) return nullptr;
+    for (const uint64_t kind : {53ull, 38ull, 49ull, 30ull}) {
+        if (Rd<int>(w, 0x5570) <= static_cast<int>(kind)) continue;
+        const BYTE* const t = w + 0x20E0 + kind * 0xE8;
+        const int n = Rd<int>(t, 0xD8);
+        BYTE* const* const list = Rd<BYTE* const*>(t, 0xE0);
+        for (int i = 0; list && i < n && n <= 0x8000; ++i) {
+            BYTE* const body = list[i];
+            if (!body || !StoryBossId(Rd<uint64_t>(body, 0x320)) || !Rd<const void*>(body, 0xC0)) continue;
+            if (BtAwake(body) || (had && BtDead(body))) return body;
+        }
+    }
+    return nullptr;
+}
 inline bool CatcherHere(BYTE** body, Id* name) {
     const ds2more::Fight& f = TheFight();
     if (!g_catching.on || g_catching.dead || !f.me.runs || !f.me.fight || !f.boss) return false;
@@ -142,14 +163,18 @@ inline void FightStep(bool world) {
     double at[3];
     memcpy(at, sam + 0xE8, 24);
     BYTE* const area = Rd<BYTE*>(m, 0x20);
-    if (f.me.runs && (!area || memcmp(area + 0x10, f.me.area, 16))) {
+    BYTE* const lone = area ? nullptr : StoryBoss(f.me.runs && f.me.area[1] == kStoryFight);
+    uint64_t name[2] = {};
+    if (area) memcpy(name, area + 0x10, 16);
+    else if (lone) name[0] = Rd<uint64_t>(lone, 0x320) >> 56, name[1] = kStoryFight;
+    if (f.me.runs && memcmp(name, f.me.area, 16)) {
         f.done = f.me.fight, f.done_won = f.me.won, f.done_at = now;
         Event("boss area: over here%s", f.me.won ? ", the catcher is dead" : "");
         f.me = {}, f.boss = 0;
     }
-    if (area) {
+    if (area || lone) {
         const bool fresh = !f.me.runs;
-        if (fresh) f.me = {}, memcpy(f.me.area, area + 0x10, 16), f.me.map = map, memcpy(f.me.at, area + 0x20, 24), f.me.runs = true;
+        if (fresh) f.me = {}, memcpy(f.me.area, name, 16), f.me.map = map, memcpy(f.me.at, area ? area + 0x20 : lone + 0xE8, 24), f.me.runs = true;
         for (int p = 1; p <= ds2more::kPlayers; ++p) {
             const ds2more::Fighter& o = f.other[p];
             if (p == me || !SameArea(o, f.me) || o.won || (!fresh && p > me) || o.fight == f.me.fight || (f.me.fight && p > me)) continue;
@@ -158,7 +183,7 @@ inline void FightStep(bool world) {
         }
         if (!f.me.fight) f.me.fight = static_cast<uint32_t>(me) << 28 | (static_cast<uint32_t>(now / (g_echo.freq / 16)) & 0xFFFFFFF);
         if (fresh) Event("boss area: runs here, fight %X, its middle %.0f m from my Sam", f.me.fight, FightFar(at, f.me.at)), f.turn_since = now;
-        BYTE* const body = CatcherOf(area);
+        BYTE* const body = area ? CatcherOf(area) : lone;
         f.boss = body ? Rd<uint64_t>(body, 0x320) : 0;
         if (body && BtDead(body)) f.me.won = true;
         f.me.can = can, f.me.far_off = body ? FightFar(at, reinterpret_cast<const double*>(body + 0xE8)) : 999;
@@ -182,7 +207,7 @@ inline void FightStep(bool world) {
     if (area || !can || (f.asked_at && now - f.asked_at < g_echo.freq * 3)) return;
     for (int p = 1; p <= ds2more::kPlayers; ++p) {
         const ds2more::Fighter& o = f.other[p];
-        if (p == me || !o.runs || o.won || o.map != map || FightFar(at, o.at) > kFightReach) continue;
+        if (p == me || !o.runs || o.won || o.area[1] == kStoryFight || o.map != map || FightFar(at, o.at) > kFightReach) continue;
         if (o.fight == f.done && (f.done_won || static_cast<double>(now - f.done_at) < kFightAgain * static_cast<double>(g_echo.freq))) continue;
         if (o.fight == f.done && FightFar(at, o.at) > kFightBack) continue;
         Id id;
@@ -275,6 +300,22 @@ inline const char* CatcherFollow(Catching& c, BYTE* body, uint64_t id, uint32_t 
     for (int k = 0; k < parts; ++k) c.led[k].led = c.led[k].wrote = true;
     return nullptr;
 }
+inline void CatcherLife(Catching& c, BYTE* body, const ds2more::Fighter& me, const ds2more::Fighter* o, int partner, LONG64 now) {
+    BYTE* const part = PuppetPart(body, kTypeNpcHarm);
+    const Gauge life = part ? LifeOf(part) : Gauge{};
+    c.mine.life = life.there && life.now >= 1 ? static_cast<int32_t>(life.now) : 0;
+    const int32_t his = c.his.state == 2 ? c.his.life : 0;
+    if (!o || !SameArea(*o, me) || o->fight != me.fight || !c.mine.life || !his || abs(c.mine.life - his) <= 2) {
+        if (o && o->fight == me.fight && c.mine.life && his) c.even_in = me.fight;
+        return void(c.differs = 0);
+    }
+    if (!c.differs) c.differs = now;
+    if (static_cast<double>(now - c.differs) < 1.5 * static_cast<double>(g_echo.freq)) return;
+    if (c.even_in == me.fight ? partner > ds2more::g_table.me : his > c.mine.life) return;
+    if (his > life.most) return;
+    Event("boss: he has %d left there and %d here: the same from now on", his, c.mine.life);
+    As<float>(Rd<BYTE*>(part, 0x168) + 0x34) = static_cast<float>(his), c.mine.life = his, c.differs = 0, ++c.evened;
+}
 inline void CatcherStep(Catching& c, bool world) {
     ds2more::Fight& f = TheFight();
     const LeadIn in = LeadInNow(world);
@@ -303,13 +344,16 @@ inline void CatcherStep(Catching& c, bool world) {
     r.state = 2, memcpy(&r.area, me.area, 16), r.map = me.map, r.fight = me.fight;
     r.says = (me.won ? kFightWon : 0) | (me.can ? kFightCan : 0) | (me.hits ? kFightHit : 0) | static_cast<uint32_t>(me.turn & 15) << 4 | static_cast<uint32_t>((me.far_off < 999 ? me.far_off : 999) * 10) << 8;
     for (int k = 0; k < 3; ++k) r.at[k] = static_cast<int32_t>(floor(me.at[k] * 1000 + 0.5));
+    r.life = c.mine.life;
     if (c.mine.state == 2 && (c.mine.says ^ r.says) >> 8 && !((c.mine.says ^ r.says) & 0xFF) && abs(static_cast<int>(c.mine.says >> 8) - static_cast<int>(r.says >> 8)) < 20) r.says = c.mine.says;
     c.mine = r;
     BYTE* const body = f.boss ? PuppetBody(f.boss) : nullptr;
     const bool lives = body && !BtDead(body) && BtAwake(body);
     if (!lives || f.lead != ds2more::g_table.me)
         for (int k = 0; k < kCatchParts; ++k) c.my_pose[k] = {}, c.my_bones[k] = {};
+    if (!lives) c.mine.life = 0;
     if (!lives || dt <= 0) return CatcherLetGo(c), void(c.why = "");
+    CatcherLife(c, body, me, partner >= 1 ? &f.other[partner] : nullptr, partner, in.now);
     if (f.lead == ds2more::g_table.me) {
         CatcherLetGo(c), c.why = "";
         const ds2more::Fighter* const o = partner >= 1 ? &f.other[partner] : nullptr;
@@ -370,9 +414,9 @@ inline void LogCatchers() {
     const ds2more::Fight& f = TheFight();
     if (!g_log_now || !(g_two_pcs || c.dead)) return;
     if (!c.on || c.dead || c.his.state || c.begun || (kSeat == 1 && f.me.runs))
-        g_log_now("catcher%s%s: fight here %X, there %X, its turn is on player %d (I am %d), turns %d | led here %s%s, begun %d, jumped %d, %.2f m from his place on average, %.2f at most, poses shown %lld, told %d, joints %d, refused %ld | areas started for others %d",
+        g_log_now("catcher%s%s: fight here %X, there %X, its turn is on player %d (I am %d), turns %d | led here %s%s, begun %d, jumped %d, %.2f m from his place on average, %.2f at most, poses shown %lld, told %d, joints %d, refused %ld | his life made the same %d | areas started for others %d",
                   c.on ? "" : " (OFF: the game's code differs)", c.dead ? " (OFF AFTER A FAULT)" : "", f.me.fight, c.his.state == 2 ? c.his.fight : 0, f.lead, ds2more::g_table.me, f.turns, c.holds ? "yes" : "no: ", c.holds || !c.why ? "" : c.why,
-                  c.begun, c.jumped, c.apart.Mean(), c.apart.most, c.shown, c.told, c.joints, c.refused, f.asked);
+                  c.begun, c.jumped, c.apart.Mean(), c.apart.most, c.shown, c.told, c.joints, c.refused, c.evened, f.asked);
     c.apart = c.wait = {};
 }
 

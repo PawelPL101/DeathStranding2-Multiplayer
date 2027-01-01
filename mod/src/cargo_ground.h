@@ -8,6 +8,7 @@ constexpr uint32_t kCargoDefaults = 0xABD190;
 constexpr uint32_t kCargoFind = 0x11D6D10;
 constexpr uint32_t kCargoRemove = 0x11C6030;
 constexpr uint32_t kCargoItem = 0xB6F010;
+constexpr uint32_t kCargoBody = 0x11DCB00;
 constexpr uint32_t kCargoOut = 0x1191DB0;
 constexpr uint32_t kCargoPut = 0x1231FC0;
 constexpr uint32_t kCargoArea = 0x122FE80;
@@ -49,6 +50,7 @@ struct Drop {
     BYTE held;
     int order;
     uint32_t uid;
+    uint32_t box;
 };
 struct Hand {
     BYTE state;
@@ -59,6 +61,7 @@ struct Hand {
     uint16_t area;
     BYTE what;
     BYTE to;
+    uint32_t box;
 };
 struct DropGone { uint64_t id; LONG64 at; int tries; };
 struct DropUsed {
@@ -84,7 +87,7 @@ struct GroundHis {
     Hand hand[kDrops] = {};
 };
 struct GroundSums {
-    LONG told = 0, asked = 0, made = 0, refused = 0, dropped = 0, category = 0, removed = 0, by_itself = 0, unknown = 0, not_safe = 0, stuck = 0, worlds = 0, moved = 0, steps = 0, most_steps = 0;
+    LONG told = 0, asked = 0, made = 0, refused = 0, dropped = 0, category = 0, removed = 0, by_itself = 0, unknown = 0, bodiless = 0, not_safe = 0, stuck = 0, worlds = 0, moved = 0, steps = 0, most_steps = 0;
     LONG claims = 0, yes = 0, no = 0, old = 0, laid = 0, orders = 0, faster = 0, lost = 0, silent = 0, no_park = 0, left_park = 0, not_out = 0, body = 0;
     LONG back = 0, back_here = 0, back_feet = 0, worn = 0;
     LONG used = 0, used_kept = 0, used_back = 0, far_laid = 0, far_out = 0, gave_way = 0;
@@ -126,10 +129,14 @@ inline bool GoodSpot(const double* place, const float* turn) {
     return true;
 }
 inline bool GoodState(const float* wear, float amount) { return wear[0] >= 0 && wear[0] < 1e7f && wear[1] >= 0 && wear[1] < 1e7f && amount >= 0 && amount < 1e7f; }
+inline bool GoodBox(uint32_t box);
+inline BYTE* BoxAt(BYTE* m, uint32_t box, const double* place);
+inline bool InBox(const BYTE* p, uint32_t box, const double* place);
+inline bool PutInBox(BYTE* m, BYTE* p, uint32_t box, const double* place);
 inline bool GoodDrop(const Drop& d) {
-    return GoodSpot(d.place, d.turn) && GoodState(d.wear, d.amount) && d.number && d.born && d.change && d.hash && d.hash != ~0u && !OwnWay(d.hash) && d.owner <= kDropOfHearer && (!d.held || d.held == 2) && (d.order == 0 || d.order == 1);
+    return GoodBox(d.box) && GoodSpot(d.place, d.turn) && GoodState(d.wear, d.amount) && d.number && d.born && d.change && d.hash && d.hash != ~0u && !OwnWay(d.hash) && d.owner <= kDropOfHearer && (!d.held || d.held == 2) && (d.order == 0 || d.order == 1) && (d.hash != kBodyBag || d.variation);
 }
-inline bool GoodHand(const Hand& h) { return GoodSpot(h.place, h.turn) && GoodState(h.wear, h.amount) && h.number && h.change && h.what >= 1 && h.what <= 4 && !h.to; }
+inline bool GoodHand(const Hand& h) { return GoodSpot(h.place, h.turn) && GoodState(h.wear, h.amount) && h.number && h.change && h.what >= 1 && h.what <= 5 && (h.what == 5) == (h.box != 0) && GoodBox(h.box) && !h.to; }
 inline void Discard(Ground& g, uint64_t id) {
     if (!id) return;
     for (DropGone& x : g.gone)
@@ -138,9 +145,9 @@ inline void Discard(Ground& g, uint64_t id) {
 }
 inline void DropEnds(Ground& g, Drop& d) { Discard(g, d.id), d = {}; }
 
-constexpr Field kDropSent[] = {{offsetof(Drop, place), 112, false}};
-constexpr Field kHandSent[] = {{offsetof(Hand, place), 84, false}};
-static_assert(offsetof(Drop, uid) + sizeof(Drop::uid) - offsetof(Drop, place) == 112 && offsetof(Hand, to) + 1 - offsetof(Hand, place) == 84);
+constexpr Field kDropSent[] = {{offsetof(Drop, place), 116, false}};
+constexpr Field kHandSent[] = {{offsetof(Hand, place), 88, false}};
+static_assert(offsetof(Drop, box) + 4 - offsetof(Drop, place) == 116 && offsetof(Hand, box) + 4 - offsetof(Hand, place) == 88);
 inline void SetCargoTablesAt(Tables* all, Drop* rows, Hand* hands, Ground* with) {
     if (!rows || !hands || all->tables < 19 || all->tables > kGroundTable) return;
     FillTables(all, kGroundTable);
@@ -205,15 +212,17 @@ inline void PutState(BYTE* p, const float* wear, float amount) {
 
 inline bool MayBeTold(const BYTE* p) {
     const BYTE* const item = Rd<const BYTE*>(p, 0x38);
-    if (!item || item[0x48] == 3 || item[0x49] == 6 || item[0x49] == 18   || item[0x49] == 8   || item[0x7C] || OwnWay(Rd<uint32_t>(item, 0x44)) || p[0x82] == 0x16) return false;
+    if (!item || item[0x48] == 3 || (item[0x49] == 6 && !IsBag(p)) || item[0x49] == 18   || item[0x49] == 8   || item[0x7C] || OwnWay(Rd<uint32_t>(item, 0x44)) || p[0x82] == 0x16) return false;
     if ((Rd<uint32_t>(p, 0xE8) & 0x1020) == 0x1020) return false;
     return !(Rd<uint32_t>(p, 0xEC) & 0x40000);
 }
 inline void ReadDrop(Drop& d, const BYTE* p) {
     const BYTE* const item = Rd<const BYTE*>(p, 0x38);
     memcpy(d.place, p + 0x40, 24), memcpy(d.turn, p + 0x58, 36);
-    d.hash = Rd<uint32_t>(item, 0x44), d.variation = Rd<int>(p, 0x90), d.area = Rd<uint16_t>(p, 0x80);
+    d.hash = Rd<uint32_t>(item, 0x44), d.area = Rd<uint16_t>(p, 0x80);
     memcpy(d.wear, p + 0x84, 8), memcpy(&d.amount, p + 0x8C, 4);
+    if (d.hash != kBodyBag) d.variation = Rd<int>(p, 0x90);
+    else if (const uint32_t man = ManInBag(p)) d.variation = static_cast<int>(man);
 }
 inline uint32_t NextChange(Ground& g) { return ++g.changes ? g.changes : ++g.changes; }
 inline bool Rests(Drop& d, const BYTE* p, LONG64 now) {
@@ -240,7 +249,8 @@ inline void FindDrops(Ground& g, Ledger& l, BYTE* m, const GroundIn& in) {
     g.looked = in.now, g.no_room = g.left_out = 0;
     for (int i = 0; i < l.knowns; ++i) {
         const LedgerEntry& e = l.entry[l.known[i]];
-        if (!e.id || !e.put_down || e.kind != kOnGround || e.stand_in || e.used || !e.name.number || GateHolds(e.id)) continue;
+        const bool bag = e.hash == kBodyBag;
+        if (!e.id || (!e.put_down && !bag) || e.kind != kOnGround || e.stand_in || e.used || !e.name.number || (GateHolds(e.id) && !bag)) continue;
         Drop* free = nullptr;
         bool known = false;
         for (Drop& x : g.mine) {
@@ -274,12 +284,14 @@ inline bool WaitsToBeMade(BYTE* m, uint64_t id) {
     }
     return waits;
 }
-inline uint64_t AskForPiece(BYTE* m, const Drop& d, const char* his_name) {
+inline uint64_t AskForPiece(BYTE* m, const Drop& d, const char* his_name, uint64_t man) {
     alignas(32) BYTE want[0x100] = {};
     uint64_t id = ~0ull;
     Call<BYTE*>(kCargoDefaults, static_cast<BYTE*>(want));
-    memcpy(want + 0x10, &d.hash, 4), memcpy(want + 0x14, &d.variation, 4), memcpy(want + 0x18, d.place, 24), memcpy(want + 0x30, d.turn, 36), memcpy(want + 0x58, &d.area, 2);
+    memcpy(want + 0x10, &d.hash, 4), memcpy(want + 0x18, d.place, 24), memcpy(want + 0x30, d.turn, 36), memcpy(want + 0x58, &d.area, 2);
     want[0x69] = 0;
+    if (d.hash == kBodyBag) want[0x69] = 0xA, memcpy(want + 0x98, &man, 8);
+    else memcpy(want + 0x14, &d.variation, 4);
     memcpy(want + 0xB4, &d.wear[0], 4), memcpy(want + 0xBC, &d.wear[1], 4), memcpy(want + 0xC4, &d.amount, 4);
     if (d.owner == kDropOfTeller) OwnerIntoAsk(want, his_name);
     Call<BYTE*>(kCargoAsk, m, &id, static_cast<BYTE*>(want));
@@ -291,12 +303,17 @@ inline void MakeStandIn(Ground& g, BYTE* m, Drop& d, const GroundIn& in, uint16_
     if (!d.heard) d.heard = in.now;
     if (in.now < d.at || d.held || d.area != area || !*room) return;
     if (d.owner == kDropOfTeller && !in.his_name && in.now - d.heard < kOwnerWait * g_echo.freq) return;
+    uint64_t man = 0;
+    if (d.hash == kBodyBag && !BagMayBeMade(static_cast<uint32_t>(d.variation), &man)) return void(d.at = in.now + g_echo.freq / 4);
     if (!LostMayStand(g, d, in)) return;
+    if (d.box && !BoxAt(m, d.box, d.place)) return void(d.at = in.now + g_echo.freq);
     --*room;
-    if (!Call<BYTE*>(kCargoItem, nullptr, d.hash)) return void((++g.sum.unknown, d.stage = kLeftOut));
+    BYTE* const item = Call<BYTE*>(kCargoItem, nullptr, d.hash);
+    if (!item) return void((++g.sum.unknown, d.stage = kLeftOut));
+    if (!Call<BYTE*>(kCargoBody, m, item)) return void((++g.sum.bodiless, d.at = in.now + 5 * g_echo.freq));
     d.at = in.now + g_echo.freq;
     if (!CargoGateReady()) return void(++g.sum.not_safe);
-    const uint64_t id = AskForPiece(m, d, in.his_name);
+    const uint64_t id = AskForPiece(m, d, in.his_name, man);
     ++g.sum.asked;
     if (!id || id == ~0ull) return void(++g.sum.refused);
     if (!CargoGateToo(id, d.hash)) return void((++g.sum.not_safe, Discard(g, id)));
@@ -305,9 +322,10 @@ inline void MakeStandIn(Ground& g, BYTE* m, Drop& d, const GroundIn& in, uint16_
 inline void AwaitStandIn(Ground& g, BYTE* m, Drop& d, const GroundIn& in) {
     ++d.steps;
     if (WaitsToBeMade(m, d.id)) return;
-    if (const BYTE* const p = CargoPiece(m, d.id)) {
+    if (BYTE* const p = CargoPiece(m, d.id)) {
+        if (d.box && !PutInBox(m, p, d.box, d.place)) return void((Discard(g, d.id), d.id = 0, d.stage = kNotMade, d.at = in.now + 10 * g_echo.freq));
         d.stage = kLies, ++g.sum.made, g.sum.steps += d.steps, g.sum.most_steps = d.steps > g.sum.most_steps ? d.steps : g.sum.most_steps;
-        if (p[0x82] && ++g.sum.category <= 8) Event("cargo ground: a stand-in (item %08X) came out in category %d", d.hash, p[0x82]);
+        if (p[0x82] && d.hash != kBodyBag && ++g.sum.category <= 8) Event("cargo ground: a stand-in (item %08X) came out in category %d", d.hash, p[0x82]);
         return;
     }
     if (StillInPlace(m, d.id)) return;

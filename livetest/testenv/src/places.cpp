@@ -155,7 +155,10 @@ std::string WhyNot(const Places& p, const Scenario& s) {
     GlobalMemoryStatusEx(&m);
     char text[200];
     const double gb = 1024.0 * 1024 * 1024, need = s.ram_gb * static_cast<double>(s.games.size());
-    const double ram = static_cast<double>(m.ullAvailPhys) / gb, commit = static_cast<double>(m.ullAvailPageFile) / gb;
+    ULARGE_INTEGER room = {};
+    GetDiskFreeSpaceExW(L"C:\\", &room, nullptr, nullptr);
+    const double grows = std::clamp(static_cast<double>(room.QuadPart) / gb - 15, 0.0, 3.0);
+    const double ram = static_cast<double>(m.ullAvailPhys) / gb, commit = static_cast<double>(m.ullAvailPageFile) / gb + grows;
     if (ram < need) return std::snprintf(text, sizeof(text), "not enough free memory: %.1f GB, %.1f needed for %zu game(s): close programs", ram, need, s.games.size()), text;
     if (commit < need * kCommitPerRam)
         return std::snprintf(text, sizeof(text), "not enough memory with the page file: %.1f GB left, %.1f needed for %zu game(s): close programs or enlarge the page file", commit, need * kCommitPerRam, s.games.size()), text;

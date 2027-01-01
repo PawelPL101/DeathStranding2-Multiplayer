@@ -240,7 +240,7 @@ template <class F> inline void MpPressed(BYTE* title, F&& f) {
         f(s);
     });
 }
-inline bool MscOpen(BYTE* title);
+inline bool MscOpen(BYTE* title, int tab);
 inline void MscTitleOpened();
 constexpr uint32_t kGreyElement = 0x23078B0;
 inline void MpGreyOnline(MpState& s) {
@@ -248,7 +248,7 @@ inline void MpGreyOnline(MpState& s) {
     if (!g_steam_online || memcmp(g_echo.base + kGreyElement + 0x10, writes, sizeof(writes))) return;
     Call<void>(kGreyElement, s.line[kMpOnline], !OnlineOpens());
 }
-inline void MpOpen(BYTE* title) { MpPressed(title, [&](MpState& s) { if (!MscOpen(title)) MpGreyOnline(s), MpShowPage(s, MpPage::Multiplayer, kMpLan); }); }
+inline void MpOpen(BYTE* title) { MpPressed(title, [&](MpState& s) { if (!MscOpen(title, 0)) MpGreyOnline(s), MpShowPage(s, MpPage::Multiplayer, kMpLan); }); }
 inline void MpLan(BYTE* title) { MpPressed(title, [](MpState& s) { g_lan.online_page = false, MpShowPage(s, MpPage::Lan, kMpHost); }); }
 inline void MpOnline(BYTE* title) {
     if (OnlineOpens()) MpPressed(title, [](MpState& s) { g_lan.online_page = true, MpShowPage(s, MpPage::Lan, kMpHost); });

@@ -8,6 +8,8 @@ constexpr int kSkyCells = 64, kSkyThreads = 16;
 constexpr LONG kSkyProof = 600;
 constexpr size_t kSkyRowsAt = 0x8C0, kSkyRowBytes = 0x60, kSkyMgrBytes = 0x76E0;
 constexpr double kSkySetApart = 120.0;
+constexpr uint64_t kClockMenus = 1ull << 2 | 1ull << 5 | 1ull << 9;
+inline Patch8 g_clock_menus;
 constexpr uint64_t kClockStands = 0x82100F108167Full;
 constexpr uint32_t kClockStandsToo = 0x14A0;
 
@@ -446,7 +448,7 @@ inline void SkyStep(Sky& s, const SkyIn& in) {
 inline uint32_t SkyClockBefore(Sky& s, BYTE* clock, uint32_t ticks, const SkyAsk* ask, bool* did_set) {
     SkyCount& n = s.n;
     const BYTE* gs = Global(kGameState);
-    const bool stands = gs && ((Rd<uint64_t>(gs, 0x160) & kClockStands) || (Rd<uint32_t>(gs, 0x168) & kClockStandsToo));
+    const bool stands = gs && ((Rd<uint64_t>(gs, 0x160) & (g_clock_menus.written ? kClockStands & ~kClockMenus : kClockStands)) || (Rd<uint32_t>(gs, 0x168) & kClockStandsToo));
     const int held = stands ? kHeldPause : clock[0x39] ? kHeldScript : Rd<float>(clock, 0x3C) > 0.0f ? kHeldTimed : !clock[0x38] ? kHeldCycleOff : clock[0x7D] ? kHeldSwitch : kHeldNot;
     if (held) ++n.held[held];
     if (s.in.mine & kWordScene) ++n.scene_steps, n.scene_held += held != kHeldNot;
@@ -615,6 +617,9 @@ inline SkyIn SkyInNow(bool world) {
 }
 inline void SkyTickBegins() { SkyTickBegins(g_sky); }
 inline void SkyStep(bool world) {
+#ifdef DS2COOP_HIDDEN
+    if (g_sky.on && BrokenOnPurpose(kBreakClock) == g_clock_menus.written) BrokenOnPurpose(kBreakClock) ? g_clock_menus.Disable() : static_cast<void>(g_clock_menus.Enable());
+#endif
     if (g_sky.on) SkyStep(g_sky, SkyInNow(world && g_echo.sam_model));
 }
 
@@ -743,13 +748,17 @@ inline void PrepareSky(NearPage& page) {
     s.on = s.clock.Prepare(page, b + kClockStep, reinterpret_cast<const void*>(&SkyClockHook), sizeof(clock_step)) &&
            s.weather.Prepare(page, b + kWeatherStep, reinterpret_cast<const void*>(&SkyWeatherHook), sizeof(weather_step));
     if (!s.on) s.no_room = true, page.used = used, s.clock = {}, s.weather = {};
+    static const BYTE rule[8] = {0xC9, 0x74, 0x2B, 0x48, 0xB8, 0x7F, 0x16, 0x08}, without[8] = {0xC9, 0x74, 0x2B, 0x48, 0xB8, 0x5B, 0x14, 0x08};
+    if (s.on && !g_clock_menus.Prepare(b + 0x6EAAA8, rule, without)) Event("sky: the clock's rule differs: it stands while a menu is open");
 }
 inline void OpenSky() {
     Sky& s = g_sky;
-    if (!s.on || (s.clock.Enable() && s.weather.Enable())) return;
+    if (!s.on) return;
+    if (s.clock.Enable() && s.weather.Enable()) return void(g_clock_menus.Enable());
     s.weather.Disable(), s.clock.Disable(), s.on = false, s.no_room = true;
 }
 inline void CloseSky() {
+    g_clock_menus.Disable();
     if (g_sky.on) g_sky.weather.Disable(), g_sky.clock.Disable();
 }
 

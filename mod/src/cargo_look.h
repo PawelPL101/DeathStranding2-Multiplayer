@@ -49,7 +49,7 @@ inline bool NoteCargo(const BYTE* sam, BYTE* item) {
         const BYTE *const slot = piece ? Rd<const BYTE*>(piece, 0x98) : nullptr, *const what = piece ? Rd<const BYTE*>(piece, 0x38) : nullptr;
         if (!slot || !what || !CargoSlot(slot[0])) return;
         is = true;
-        if (what[0x49] == 6 || what[0x7C]) return void(++s.left_out);
+        if (what[0x7C]) return void(++s.left_out);
         const BYTE* const carrier = Rd<const BYTE*>(slot, 8);
         const bool ride = carrier && carrier[0x10] >= 4 && carrier[0x10] <= 6;
         ++(ride ? s.on_ride : s.on_him);

@@ -1,0 +1,28 @@
+{
+ "text": "the game alone, the usual start save, nobody chose Host (vanilla comparison: with --bin plain-bin nothing of the mod is in it)",
+ "user_settings": true,
+ "timeout": 5400,
+ "hang": 150,
+ "stagger": 5,
+ "leave_cpus": 6,
+ "ram_gb": 7.5,
+ "games": [
+  {
+   "name": "host",
+   "save": "start",
+   "set": {
+    "game": {
+     "start": "continue"
+    },
+    "session": {
+     "role": "off"
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "sleep": 5000
+  }
+ ]
+}

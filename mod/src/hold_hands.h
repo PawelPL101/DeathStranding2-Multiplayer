@@ -16,6 +16,7 @@ struct CourseHands {
 };
 inline CourseHands g_course_hands = {{3}, "while the window is open"};
 inline CourseHands g_join_hands = {{7}, "while he comes in"};
+inline CourseHands g_menu_hands = {{3}, "while his pause menu is open and the others go on"};
 inline void FreeHands(CourseHands& h) {
     if (!h.sam) return;
     h.sam = nullptr;
@@ -35,7 +36,12 @@ inline void HoldHands(CourseHands& h, bool on) {
     });
 }
 inline void CourseHold(bool on) { HoldHands(g_course_hands, on); }
-inline void CourseFree() { FreeHands(g_course_hands), FreeHands(g_join_hands); }
+inline void CourseFree() { FreeHands(g_course_hands), FreeHands(g_join_hands), FreeHands(g_menu_hands); }
+inline void MenuHold() {
+    LONG held = 0;
+    for (const LONG h : g_pauses.held) held += h;
+    HoldHands(g_menu_hands, held > 0 && !BrokenOnPurpose(kBreakMenuHold) && (g_echo.s.bits0 & 1ll << 2) && !g_echo.off && !g_echo.on_title && !g_join_hands.sam && !g_course_hands.sam);
+}
 inline void PrepareHands() {
     static const struct { uint32_t at; BYTE n, bytes[16]; } hands[] = {
         {0x6EB500, 16, {0x40, 0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x02, 0x48, 0x8B, 0xF1, 0x48, 0x8B, 0xCA, 0xFF}},
@@ -53,7 +59,7 @@ inline void PrepareHands() {
     bool same = true;
     for (const auto& k : hands)
         if (memcmp(g_echo.base + k.at, k.bytes, k.n)) same = false, Event("hands: the game's code differs at %X: the flight question holds his whole game, and nothing holds him while he comes in", k.at);
-    g_course_hands.ready = g_join_hands.ready = same;
+    g_course_hands.ready = g_join_hands.ready = g_menu_hands.ready = same;
 }
 
 }

@@ -1,0 +1,28 @@
+{
+ "text": "one game alone, nobody chose Host",
+ "user_settings": true,
+ "timeout": 5400,
+ "hang": 150,
+ "stagger": 5,
+ "leave_cpus": 6,
+ "ram_gb": 7.5,
+ "games": [
+  {
+   "name": "host",
+   "save": "story",
+   "set": {
+    "game": {
+     "start": "continue"
+    },
+    "session": {
+     "role": "off"
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "sleep": 5000
+  }
+ ]
+}

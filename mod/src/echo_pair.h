@@ -1,4 +1,7 @@
 #pragma once
+#ifdef DS2COOP_HIDDEN
+#include "bad_on_purpose.h"
+#endif
 
 namespace ds2coop {
 
@@ -199,7 +202,7 @@ inline const char* LoadSockets(PairSockets* to_fill) {
     return f.start(MAKEWORD(2, 2), &data) ? "Windows sockets do not start" : nullptr;
 }
 const char* LoadSteamSockets(PairSockets* f, SteamWire* w);
-void StepSteamDelay(SteamWire* w, Line* l, int64_t now);
+void StepDelay(SteamWire* w, Line* l, int64_t now);
 inline bool OpenPairWire(PairWire* w, const Pair& pair) {
     PairSockets& f = w->f;
     InitializeSRWLock(&w->lock);
@@ -238,6 +241,9 @@ inline bool OpenPairWire(PairWire* w, const Pair& pair) {
 inline void PairOut(void* with, const BYTE* packet, int bytes) {
     PairWire& w = *static_cast<PairWire*>(with);
     if (!w.peer.sin_family) return void(++w.nobody);
+#ifdef DS2COOP_HIDDEN
+    if (ds2bad::g_on) return void(ds2bad::Send(w.f.out, w.s, reinterpret_cast<const char*>(packet), bytes, w.peer));
+#endif
     if (w.f.out(w.s, reinterpret_cast<const char*>(packet), bytes, 0, reinterpret_cast<const sockaddr*>(&w.peer), sizeof(w.peer)) != bytes) InterlockedIncrement(&w.unsent);
 }
 inline void PairMeets(PairWire* w) {
@@ -636,8 +642,8 @@ inline void PairStep(bool world, BYTE* sam) {
                       i >= 0 && i < f->items ? f->item[i].turn[0] : q ? q[3] : 0.0);
             }
         }
-        if (w.pair.steam) StepSteamDelay(w.pair.steam, l, now);
-        else RosterOut(&w, now);
+        StepDelay(w.pair.steam, l, now);
+        if (!w.pair.steam) RosterOut(&w, now);
         ReadLine(l, now, [](const PackedMoment& m, int64_t when) { ShowMoment(m, when); });
         if (g.seen != LineState::Open && l->state == LineState::Open) g_his_ears = {};
         if (g.seen != LineState::Open && l->state == LineState::Open) g.version_told = false, Event("line: open with the other PC (meeting %d)", a.meetings);
@@ -711,9 +717,9 @@ template <class F> inline void LogPair(F log) {
         a.meetings, l.started_over, l.unpacker.bad, l.asked_for_senseless,
         mine & 0xFFFF, mine & kWordHere ? ", here" : ", not in the world", mine & kWordScene ? ", scene" : "", mine & kWordMoving ? ", changing region" : "", mine & kWordStands ? ", paused" : "",
         his & 0xFFFF, his & kWordHere ? ", here" : ", not in the world", his & kWordScene ? ", scene" : "", his & kWordMoving ? ", changing region" : "", his & kWordStands ? ", paused" : "", his & kWordNoSteps ? ", loading" : "", g.apart, g.made, g.hidden, g.stills, g_show.starved);
-    log("line: %.1f KB/s, packets in %d, out %d (nobody to send to: %ld), refused %d, twice %d, loss %d%% (his %d%%) | moments out %d, shown %d, missing %d, late %d, off time %d | there and back %.1f ms | step %.0f us, worst %.0f us | "
+    log("line: %.1f KB/s, packets in %d, out %d (nobody to send to: %ld), refused %d, twice %d, loss %d%% (his %d%%) | moments out %d, shown %d, missing %d, late %d, off time %d | there and back %.1f ms (uneven %.0f, shown %.0f behind) | step %.0f us, worst %.0f us | "
         "dropped unread: %ld from somebody else, %ld from outside a home network, %ld calls with another version | not sent %ld%s",
-        static_cast<double>(l.bytes_out - bytes) / 1024 / s, l.packets_in, l.packets_out, g.wire.nobody, l.refused, l.twice, l.loss, l.his_loss, l.moments_out, a.shown, l.skipped, l.late, l.off_time, static_cast<double>(l.trip) / 1000,
+        static_cast<double>(l.bytes_out - bytes) / 1024 / s, l.packets_in, l.packets_out, g.wire.nobody, l.refused, l.twice, l.loss, l.his_loss, l.moments_out, a.shown, l.skipped, l.late, l.off_time, static_cast<double>(l.trip) / 1000, static_cast<double>(l.uneven) / 1000, static_cast<double>(l.delay) / 1000,
         a.steps != steps ? static_cast<double>(a.cost - cost) * us / (a.steps - steps) : 0.0, static_cast<double>(a.most) * us, g.wire.strangers, g.wire.outside, g.wire.misfits, g.wire.unsent,
         g.wire.dead ? ", THE THREAD HAS STOPPED" : a.dead ? ", SWITCHED OFF" : "");
     if (turns_away)

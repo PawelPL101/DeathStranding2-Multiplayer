@@ -56,6 +56,16 @@ inline RideLead g_lead_ride;
 inline RideWheel g_ride_wheel = {nullptr, {}, SRWLOCK_INIT, {}};
 
 inline bool RideLeadOn() { return g_lead_ride.on && !g_lead_ride.dead; }
+constexpr double kTwinNear = 0.75;
+struct RideTwin { BYTE* volatile e; WeakPtr weak; };
+inline RideTwin g_ride_twins[12] = {};
+inline int g_twins_hidden = 0;
+inline bool RideTwinHidden(const BYTE* e) {
+    for (int i = 0; e && i < 4; ++i, e = Rd<const BYTE*>(e, 0x80))
+        for (const RideTwin& t : g_ride_twins)
+            if (t.e == e) return true;
+    return false;
+}
 inline bool RideCovered(int piece) { return g_lead_ride.cover == piece && RideLeadOn(); }
 inline BYTE* BoardInstead(int piece) {
     const RideLead& l = g_lead_ride;
@@ -221,6 +231,7 @@ inline void BoardRests(BYTE* v, const RideRow& r) {
     memcpy(at, r.place, 24), memcpy(at + 24, r.turn, 36);
     Call<void>(kBodyPlace, body, static_cast<BYTE*>(at), static_cast<float*>(speed), static_cast<float*>(spin));
 }
+constexpr size_t kRideOut = 0xB34;
 inline void LeadSet(RideLead& l, BYTE* v, const LeadOrder& o) {
     if (!RideAwake(v)) return;
     LARGE_INTEGER now;
@@ -276,7 +287,47 @@ inline void LeadShow(RideLead& l, bool real) {
     SetBits(l.v, 0x4E8, real ? 0 : 0x20, real ? 0x20 : 0);
     Call<void>(kShowEntity, l.v, static_cast<uint8_t>(real));
 }
+inline void TwinBack(RideTwin& t) {
+    if (!t.e) return;
+    if (RideAlive(t.e, t.weak)) Call<void>(kKeepHidden, static_cast<BYTE*>(t.e), static_cast<uint8_t>(0));
+    t.e = nullptr, SetWeak(&t.weak, nullptr);
+}
+inline void TwinsOf(RideLead& l, BYTE* parent, int depth, bool (&kept)[ARRAYSIZE(g_ride_twins)]) {
+    BYTE* c = Rd<BYTE*>(parent, 0x88);
+    for (int i = 0; c && i < 64; ++i, c = Rd<BYTE*>(c, 0x90)) {
+        if (c == g_echo.sam_entity || c == g_body.entity) continue;
+        if (depth < 3) TwinsOf(l, c, depth + 1, kept);
+        BYTE *const m = ModelOf(c), *const res = m ? Rd<BYTE*>(m, 0x30) : nullptr;
+        if (!res) continue;
+        int has = -1, room = -1;
+        for (int k = 0; k < static_cast<int>(ARRAYSIZE(g_ride_twins)); ++k)
+            if (g_ride_twins[k].e == c) has = k;
+            else if (!g_ride_twins[k].e && room < 0) room = k;
+        const bool visible = (Rd<uint64_t>(c, 0x98) & 6) == 2;
+        if (has < 0 && (!visible || room < 0)) continue;
+        const Id id = IdOf(res);
+        double at[3], his[3];
+        float turn[9];
+        Relative(l.v + 0xE8, c + 0xE8, at, turn);
+        for (const Piece& q : g_items.piece) {
+            if (!q.used || !q.entity || q.ride || q.loose || !q.drawn || !q.set || !(q.model_res == id) || !PieceAlive(q)) continue;
+            Relative(l.at, q.place, his, turn);
+            if (!(Metres(at, his) < kTwinNear)) continue;
+            if (has < 0) has = room, SetWeak(&g_ride_twins[has].weak, c), g_ride_twins[has].e = c, ++g_twins_hidden;
+            if (visible) Call<void>(kKeepHidden, c, static_cast<uint8_t>(1));
+            kept[has] = true;
+            break;
+        }
+    }
+}
+inline void RideTwinsStep(RideLead& l) {
+    bool kept[ARRAYSIZE(g_ride_twins)] = {};
+    if (l.v && l.shown && !BrokenOnPurpose(kBreakTwins)) TwinsOf(l, l.v, 0, kept);
+    for (int k = 0; k < static_cast<int>(ARRAYSIZE(g_ride_twins)); ++k)
+        if (!kept[k]) TwinBack(g_ride_twins[k]);
+}
 inline void RideLeadEnds(RideLead& l) {
+    for (RideTwin& t : g_ride_twins) TwinBack(t);
     if (!l.v) return;
     AcquireSRWLockExclusive(&l.lock);
     l.want = nullptr;
@@ -354,6 +405,7 @@ inline void RideLeadStep(const RidesIn& in) {
         Call<void>(kRideMove, v, static_cast<BYTE*>(to), 0, static_cast<uint16_t>(0xFFFF));
     }
     LeadShow(l, awake && l.off < kLeadShows);
+    RideTwinsStep(l);
     if (l.shown && l.off > l.worst) l.worst = l.off;
     AcquireSRWLockExclusive(&g_ride_wheel.lock);
     g_ride_wheel.says = RideControlsOfHis();
@@ -455,8 +507,8 @@ inline void LogRideLead() {
     const RideLead& l = g_lead_ride;
     if (!g_log_now || !g_two_pcs) return;
     LogCrew();
-    g_log_now("his vehicle, a real one here: %s | now %s%s, %.2f m from the picture (worst %.2f) | begun %d, put there anew %d, engines %d, steps %ld (put %ld), set %ld, asleep %ld, busy %ld | he went with it %d frames%s",
-              !l.on ? "OFF (the game's code differs)" : l.dead ? "OFF AFTER A FAULT" : "on", !l.v ? "none" : l.shown ? "led and seen" : "led, the picture is seen", l.mine ? ", one of mine" : "", l.off, l.worst, l.began,
+    g_log_now("his vehicle, a real one here: %s | now %s%s, %.2f m from the picture (worst %.2f) | parts of it hidden for his %d, silent %ld | begun %d, put there anew %d, engines %d, steps %ld (put %ld), set %ld, asleep %ld, busy %ld | he went with it %d frames%s",
+              !l.on ? "OFF (the game's code differs)" : l.dead ? "OFF AFTER A FAULT" : "on", !l.v ? "none" : l.shown ? "led and seen" : "led, the picture is seen", l.mine ? ", one of mine" : "", l.off, l.worst, g_twins_hidden, g_twins_silent, l.began,
               l.puts, l.engines, l.steps, l.hard, l.sets, l.sleeps, l.busy, l.moved, l.after_dead ? ", OFF AFTER A FAULT" : "");
 }
 

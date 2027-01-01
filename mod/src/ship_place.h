@@ -25,9 +25,10 @@ constexpr double kFromFar = 200;
 constexpr double kToFar = 60;
 constexpr double kInShip = 60, kParked = 40;
 constexpr double kAwake = 700;
-constexpr double kHull = 25, kHullHigh = 15;
+constexpr double kHull = 32, kHullHigh = 15;
 constexpr double kOnShip = 40;
 constexpr double kMaybeShip = 120;
+inline constexpr char kShipBeside[] = "he stands beside the ship, and not in it";
 inline constexpr char kShipListBusy[] = "the game is busy with its list of cargo";
 constexpr int kShipCalm = 3, kShipBack = 60, kShipSettles = 2, kShipPause = 10, kShipHolds = 300;
 
@@ -324,7 +325,7 @@ inline const char* ShipHeldByHim(ShipPlace& s, const BYTE* m, const BYTE* target
     if (const char* const held = ShipHeld(s, m)) return held;
     if (!s.in.sam) return "his place is not known";
     const double limit = agreed ? ShipTooNear(m) : 0;
-    if (s.one->mine[0].aboard || s.from_ship < kOnShip || (agreed ? s.from_ship <= limit : s.loaded && s.from_ship < kFromFar)) return "he is aboard or near the ship";
+    if (s.one->mine[0].aboard || s.from_ship < kOnShip || (agreed ? s.from_ship <= limit : s.loaded && s.from_ship < kFromFar)) return agreed ? kShipBeside : "he is aboard or near the ship";
     if (s.in.region == Rd<uint16_t>(target, 0x48) && Metres(reinterpret_cast<const double*>(s.in.sam), reinterpret_cast<const double*>(target + 0x50)) < (limit > kToFar ? limit : kToFar)) return "he stands where it would come";
     return nullptr;
 }
@@ -486,6 +487,14 @@ inline bool ShipMayFollow(const BYTE guid[16], const char** why) {
     const BYTE *const m = Global(kShipManager), *const target = ShipPointOf(guid);
     *why = "this game does not have that place";
     if (!m || !target) return false;
+    if ((s.one->mine[0].aboard & 7) == 1 && !BrokenOnPurpose(kBreakBeside)) {
+        alignas(16) BYTE ask[0x80] = {};
+        const BYTE* const kind = g_echo.base + kShipCanVtable;
+        memcpy(ask, &kind, 8);
+        Call<uint8_t>(kShipCan, Global(kShipManager), static_cast<BYTE*>(ask), const_cast<BYTE*>(target));
+        *why = kShipBeside;
+        if (!m[0xD0]) return false;
+    }
     if (s.one->mine[0].aboard) {
         const BYTE* const own = s.away ? nullptr : ShipPointOf(s.at);
         const int in_it = own ? ShipThings(own, kInShip, true) : 0;

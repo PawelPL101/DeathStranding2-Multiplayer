@@ -205,20 +205,20 @@ template <class W> static void CargoMendedRehearsal(BYTE* img, W new_world) {
     GrRun(5), GrTurn(0), GrLay(g_ck_place[20], 130), GrRun(60), GrTurn(1);
     if (BYTE* const p = GrTwin(20)) PutD(p, 0x40, 134);
     GrRun(60), GrTurn(1);
-    const bool put_back = GrAt(GrTwin(20), 130) && b.g.sum.put_back == 1;
+    const bool stays = GrAt(GrTwin(20), 134) && !b.g.sum.put_back;
     GrTurn(0);
-    Check(put_back && GrAt(g_ck_place[20], 130) && a.g.sum.pushed == pushed + 1, "cargo ground: an order piece that is pushed goes back to its place, and mine is not moved");
+    Check(stays && GrAt(g_ck_place[20], 134) && a.g.sum.pushed == pushed + 2 && Rd<uint64_t>(g_ck_place[20], 0x28) == 0x500001234ull, "cargo ground: an order piece that he pushes is moved here too, and stays of my order");
     GrTurn(0), GrOnSam(45, 0, 155), GrRun(4), GrTurn(0), GrLay(g_ck_place[45], 155);
     for (int i = 0; i < 500; ++i) {
         GrRun(1), GrTurn(1);
         if (BYTE* const p = GrTwin(45)) PutD(p, 0x50, -4);
     }
     GrTurn(0);
-    Check(GrAt(g_ck_place[45], 155) && Rd<double>(g_ck_place[45], 0x50) == 3.25 && b.g.sum.uneven == 1 && a.g.sum.pushed == pushed + 1, "cargo ground: his ground is not as mine: his picture of it lies lower, mine stays, counted once");
+    Check(GrAt(g_ck_place[45], 155) && Rd<double>(g_ck_place[45], 0x50) == 3.25 && b.g.sum.uneven == 1 && a.g.sum.pushed == pushed + 2, "cargo ground: his ground is not as mine: his picture of it lies lower, mine stays, counted once");
     b.sam[0] = 3000, lay(46, 156), GrTurn(1);
     if (BYTE* const p = GrTwin(46)) PutD(p, 0x50, -90);
     GrRun(60);
-    const bool still = a.g.sum.pushed == pushed + 1;
+    const bool still = a.g.sum.pushed == pushed + 2;
     b.sam[0] = 100, GrRun(60), GrTurn(1);
     Check(still && GrTwin(46) && Rd<double>(GrTwin(46), 0x50) == 3.25 && b.g.sum.came_near >= 1, "cargo ground: what fell through while he was far away lies right when he comes near");
 

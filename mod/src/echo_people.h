@@ -1,11 +1,47 @@
 #pragma once
 
+namespace ds2more {
+
+struct Called { const void* body; uint64_t id, name[2]; ULONGLONG at; };
+inline Called g_called[64] = {};
+inline SRWLOCK g_called_lock = SRWLOCK_INIT;
+inline int g_called_next = 0;
+inline void NameCalled(const void* body, const uint64_t* name) {
+    AcquireSRWLockExclusive(&g_called_lock);
+    for (Called& c : g_called)
+        if (c.body == body) c = {};
+    g_called[g_called_next++ & 63] = {body, 0, {name[0], name[1]}, GetTickCount64()};
+    ReleaseSRWLockExclusive(&g_called_lock);
+}
+inline bool CalledName(const void* body, uint64_t id, uint64_t* name) {
+    bool found = false;
+    AcquireSRWLockExclusive(&g_called_lock);
+    for (Called& c : g_called) {
+        if (!id || c.body != body || (c.id ? c.id != id : GetTickCount64() - c.at > 60000)) continue;
+        c.id = id, name[0] = c.name[0], name[1] = c.name[1], found = true;
+    }
+    ReleaseSRWLockExclusive(&g_called_lock);
+    return found;
+}
+
+}
+
 namespace ds2coop {
 
 constexpr uint32_t kNpcManager = 0x623EC28;
 constexpr uint32_t kEntityOfId = 0x1783C0;
 constexpr uint32_t kTypeNpcLow = 0x443F3E0;
 constexpr uint32_t kBanditLowVtable = 0x3363AC8;
+constexpr uint32_t kSneakType = 8;
+constexpr uint32_t kNeilLow = 0x33719F8;
+struct SneakKind { uint32_t vtable, stands; };
+constexpr SneakKind kSneakKinds[] = {{0x334E188, 0x380}, {0x3364068, 0x380}, {0x334EB60, 0x380}, {0x3359930, 0x380}, {0x335FD08, 0x180}, {0x3364F10, 0}, {kNeilLow, 0}};
+inline const SneakKind* SneakOf(const BYTE* low) {
+    const BYTE* const vtable = low ? Rd<const BYTE*>(low, 0) : nullptr;
+    for (const SneakKind& k : kSneakKinds)
+        if (vtable == g_echo.base + k.vtable) return &k;
+    return nullptr;
+}
 constexpr int kPeople = 128, kNpcPlaces = 525;
 constexpr uint32_t kPorterType = 3;
 constexpr double kPeopleNear = 300, kPeopleGone = 340;
@@ -61,7 +97,7 @@ inline Id SpotId(const BYTE* spot) {
 inline bool GoodPerson(const Person& p) {
     for (float v : p.at)
         if (!(fabsf(v) < 1e5f)) return false;
-    return p.kind && (p.kind & 0xFF) < 0x40 && (p.kind >> 8) <= 6;
+    return p.kind && (p.kind & 0xFF) < 0x40 && ((p.kind >> 8) <= 6 || p.kind >> 8 == kSneakType);
 }
 
 constexpr Field kPersonSent[] = {{offsetof(Person, spot), sizeof(Person) - offsetof(Person, spot), false}};
@@ -119,6 +155,16 @@ inline bool PorterAt(int place, uint64_t id, BYTE* body) {
     n = {id, set && Rd<uint32_t>(set, 0x40) == kPorterType};
     return n.porter;
 }
+inline void NameOfPerson(const BYTE* low, const BYTE* body, uint32_t* name, Id* spot) {
+    *name = Rd<uint32_t>(low, 0x5C), *spot = SpotId(Rd<const BYTE*>(low, 0x60));
+    if (!None(*spot)) return;
+    uint64_t called[2];
+    memcpy(called, body + 0x288, 16);
+    if (!ds2more::CalledName(body, Rd<uint64_t>(body, 0x320), called) && !(called[0] | called[1])) return;
+    memcpy(spot, called, 16);
+    const uint64_t mixed = (called[0] ^ called[1]) * 0x9E3779B97F4A7C15ull;
+    *name = static_cast<uint32_t>(mixed >> 32) | 1;
+}
 inline bool HasThere(const People& p, uint32_t name, const Id& spot, uint16_t area) {
     if (!name) return false;
     for (const Person& h : p.his)
@@ -129,7 +175,11 @@ inline bool AskedFor(const People& p, const Person* e, const BYTE* body, const P
     if (!in.decides) return false;
     if (e) return HasThere(p, e->name, e->spot, static_cast<uint16_t>(in.area));
     const BYTE* const low = static_cast<const BYTE*>(Call<void*>(kFindComponent, static_cast<void*>(const_cast<BYTE*>(body) + 0xA0), static_cast<const void*>(g_echo.base + kTypeNpcLow)));
-    return low && HasThere(p, Rd<uint32_t>(low, 0x5C), SpotId(Rd<const BYTE*>(low, 0x60)), static_cast<uint16_t>(in.area));
+    if (!low) return false;
+    uint32_t name;
+    Id spot;
+    NameOfPerson(low, body, &name, &spot);
+    return HasThere(p, name, spot, static_cast<uint16_t>(in.area));
 }
 inline void LookAtPeople(People& p, const BYTE* m, const PeopleIn& in) {
     p.now = p.far_off = p.no_body = p.no_part = p.no_room = p.no_name = p.no_spot = p.porters = p.bandits = p.others = 0;
@@ -157,7 +207,9 @@ inline void LookAtPeople(People& p, const BYTE* m, const PeopleIn& in) {
             uint32_t kind = static_cast<uint32_t>(id >> 56);
             if (Rd<const BYTE*>(low, 0) == g_echo.base + kBanditLowVtable)
                 if (const BYTE* const set = Rd<const BYTE*>(low, 0x4E8)) kind |= (Rd<uint32_t>(set, 0x40) + 1 & 0xFF) << 8;
-            *(e = free) = {}, e->id = id, e->kind = kind, e->name = Rd<uint32_t>(low, 0x5C), e->spot = SpotId(Rd<const BYTE*>(low, 0x60)), e->state = 2;
+            if (SneakOf(low)) kind |= kSneakType << 8;
+            *(e = free) = {}, e->id = id, e->kind = kind, e->state = 2;
+            NameOfPerson(low, body, &e->name, &e->spot);
             ++p.told;
         }
         e->here = true, e->area = in.area;

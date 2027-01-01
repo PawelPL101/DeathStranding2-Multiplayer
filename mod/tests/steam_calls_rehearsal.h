@@ -66,7 +66,7 @@ static void SteamCallsRehearsal(BYTE* img, const wchar_t* exe) {
         if (!same) printf("      (%s: place %d, wanted %d)\n", n.name, ScSlot(c), n.slot);
         right += same;
     }
-    Check(dll.n && found == kSteamCount && kSteamCount == 41, "steam: every function the mod needs is in the game's steam_api64.dll by its name (the file on disk, never loaded)");
+    Check(dll.n && found == kSteamCount && kSteamCount == 49, "steam: every function the mod needs is in the game's steam_api64.dll by its name (the file on disk, never loaded)");
     Check(right == kSteamCount, "steam: and each goes to the place in the interface's table that belongs to it; the interfaces are asked for anew each time; a message is released through its own +B8");
     if (dll.n) {
         static const BYTE names_him[] = {0xC7, 0x01, 0x10, 0x00, 0x00, 0x00, 0xC7, 0x41, 0x04, 0x08, 0x00, 0x00, 0x00, 0x48, 0x89, 0x51, 0x08, 0xC3};
@@ -127,7 +127,7 @@ static void SteamCallsRehearsal(BYTE* img, const wchar_t* exe) {
     const bool not_yet = !s.up;
     LookForSteam(s, t + 2 * kSecond, &PsFind, &whole, {true, 0});
     LookForSteam(s, t + 3 * kSecond, &PsFind, &whole, {true, 0});
-    Check(waits && empty && not_yet && s.up && s.logged_on && s.own_number && !s.overlay && g_pr_lines == 1 && PrSaid("steam: up, 41 functions found, overlay off, logged on") == 1,
+    Check(waits && empty && not_yet && s.up && s.logged_on && s.own_number && !s.overlay && g_pr_lines == 1 && PrSaid("steam: up, 49 functions found, overlay off, logged on") == 1,
           "steam: not up, or up without its interfaces: asked again a second later; then the log says once what is there");
     Steam lacks;
     PsAsk without = {1, "SteamAPI_ISteamMatchmaking_JoinLobby"};

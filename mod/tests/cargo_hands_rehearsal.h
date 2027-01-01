@@ -91,6 +91,8 @@ static void GrGame() {
     CkInt(m, 0x12168, 0);
 }
 static LONG64 g_gr_time = 0;
+static bool g_gr_bodiless = false;
+static BYTE* GrBody(BYTE*, BYTE* item) { return g_gr_bodiless ? nullptr : item; }
 static bool g_gr_sound = true, g_gr_cut = false;
 static int g_gr_lose = 0;
 static uint32_t g_gr_seed = 1;
@@ -230,13 +232,13 @@ static void CargoHandsRehearsal(BYTE* img) {
         {0x2C17410, reinterpret_cast<const void*>(&TryEnterCriticalSection)}, {0x2C173F8, reinterpret_cast<const void*>(&EnterCriticalSection)}, {0x2C173A8, reinterpret_cast<const void*>(&LeaveCriticalSection)},
         {0x2C17958, reinterpret_cast<const void*>(&strncmp)}, {kCargoManager, g_ck_mgr}, {kAreaWorld, g_gr_world}, {0x623E540, g_gr_items}, {kAccounts, nullptr}, {0xA1D5CA0, nullptr}, {kMenuData, nullptr}};
     const struct { uint32_t at; const void* fn; } stands[] = {
-        {kCargoBusy, reinterpret_cast<const void*>(&CkBusy)}, {kAreaNow, reinterpret_cast<const void*>(&GrArea)}, {kCargoOut, reinterpret_cast<const void*>(&GrOut)}, {kCargoPut, reinterpret_cast<const void*>(&GrPut)},
+        {kCargoBusy, reinterpret_cast<const void*>(&CkBusy)}, {kAreaNow, reinterpret_cast<const void*>(&GrArea)}, {kCargoOut, reinterpret_cast<const void*>(&GrOut)}, {kCargoBody, reinterpret_cast<const void*>(&GrBody)}, {kCargoPut, reinterpret_cast<const void*>(&GrPut)},
         {kCargoSlotList, reinterpret_cast<const void*>(&GrList)}, {0x1193F30, reinterpret_cast<const void*>(&GrPark)}, {kCargoArea, reinterpret_cast<const void*>(&GrSetArea)}, {kSetText, reinterpret_cast<const void*>(&OwSetText)},
         {kFreeText, reinterpret_cast<const void*>(&OwFreeText)}, {kAccountMake, reinterpret_cast<const void*>(&OwMake)}, {kAccountDrop, reinterpret_cast<const void*>(&OwDrop)}};
     PrepareGround();
     Check(g_ground.on, "cargo ground: the game's code is as it was read");
     bool off = true;
-    for (uint32_t at : {0x11C5C0Fu, 0x11C5D67u, 0xABD1E6u, 0xC53BF2u, 0x11D6D12u, 0x11C6035u, 0xB6F012u, 0x6A5B31u, 0x11C8234u, 0x11C823Fu, 0x11C83ECu, 0x11C86B2u, 0x11C8C1Fu, 0x11C8590u, 0x11C8603u, 0x11C8675u, 0x11C757Du, 0x11C75C6u, 0x11C75E3u, 0x1198FD9u,
+    for (uint32_t at : {0x11C5C0Fu, 0x11C5D67u, 0xABD1E6u, 0xC53BF2u, 0x11D6D12u, 0x11C6035u, 0xB6F012u, 0x11DCB03u, 0x6A5B31u, 0x11C8234u, 0x11C823Fu, 0x11C83ECu, 0x11C86B2u, 0x11C8C1Fu, 0x11C8590u, 0x11C8603u, 0x11C8675u, 0x11C757Du, 0x11C75C6u, 0x11C75E3u, 0x1198FD9u,
                         0x1191DBEu, 0x1231FCEu, 0xD802C8u, 0xD802DAu, 0x122FE85u, 0x11CA15Bu, 0x11AFE46u}) {
         DWORD old;
         VirtualProtect(img + at, 1, PAGE_EXECUTE_READWRITE, &old), img[at] ^= 1;
@@ -379,26 +381,17 @@ static void CargoHandsRehearsal(BYTE* img) {
     GrRun(5), GrTurn(0), GrLay(g_ck_place[20], 130), GrRun(60), GrTurn(1);
     BYTE* const seen = GrTwin(20);
     const bool shown = GrAt(seen, 130) && !Rd<uint64_t>(seen, 0x28) && !strcmp(account_of(seen), "Ann");
-    if (seen) GrTake(seen), PutD(seen, 0x40, 90);
-    GrRun(5), GrTurn(1);
-    Check(shown && GrAt(GrTwin(20), 130) && b.g.sum.orders == 1 && !b.g.now_hands, "cargo hands: a piece of my order can be seen, with my name; picked up it goes back to its place");
-    GrTurn(0);
-    Check(!Rd<void*>(g_ck_place[20], 0x98) && Rd<uint64_t>(g_ck_place[20], 0x28) == 0x500001234ull && Rd<uint64_t>(g_ck_place[20], 0x30) == 77, "cargo hands: ...and mine has not been touched");
-    {
-        Hand& h = a.g.his.hand[0];
-        const Hand kept = h;
-        int row = 0;
-        while (row < kDrops && a.g.mine[row].id != Rd<uint64_t>(g_ck_place[20], 0x18)) ++row;
-        const LONG no = a.g.sum.no;
-        Hand& o = a.g.his.hand[row % kDrops];
-        o = {}, o.state = 2, o.number = a.g.mine[row % kDrops].number, o.change = a.g.mine[row % kDrops].change, o.what = 1, o.area = 110;
-        GrStep(0);
-        const bool refused = a.g.sum.no == no + 1 && !Rd<void*>(g_ck_place[20], 0x98);
-        o = {};
-        if (&o == &h) h = kept;
-        Check(refused, "cargo hands: ...nor is it given to a game that says it has it");
-        GrRun(3);
-    }
+    if (seen) GrTake(seen);
+    GrRun(60), GrTurn(0);
+    BYTE* const of_mine = g_ck_place[20];
+    const auto of_order = [&] { return Rd<uint64_t>(of_mine, 0x28) == 0x500001234ull && Rd<uint64_t>(of_mine, 0x30) == 77; };
+    Check(shown && GrParked(of_mine) && of_order() && b.g.now_hands == 1, "cargo hands: a piece of my order can be carried by him, with my name on it; mine is put away meanwhile and still belongs to the order");
+    GrTurn(1), GrLay(GrTwin(20), 132), GrRun(60), GrTurn(0);
+    Check(GrAt(of_mine, 132) && of_order() && !b.g.now_hands, "cargo hands: ...and where he lays it down, mine lies, for the order it is of");
+    GrTake(of_mine), GrRun(60), GrTurn(1);
+    const bool let_go = !GrTwin(20) || Rd<void*>(GrTwin(20), 0x98) || !b.g.now_hands;
+    GrTurn(0), GrLay(of_mine, 130), GrRun(60);
+    Check(let_go && GrAt(of_mine, 130) && of_order(), "cargo hands: ...I can take it back and go on with the order");
 
     GrTurn(1), GrOnSam(30, 0, 200), GrRun(5), GrTurn(1), GrLay(g_ck_place[30], 200), GrRun(60), GrTurn(0);
     BYTE* const bobs = GrTwin(30);
@@ -496,6 +489,11 @@ static void CargoHandsRehearsal(BYTE* img) {
     LONG asked = b.g.sum.asked;
     GrTurn(0), g_gr_item[7] = g_ck_item[7], put(33, 7, 163), GrRun(150);
     Check(b.g.sum.unknown == 1 && b.g.sum.asked == asked, "cargo ground: an item this game does not know: no stand-in");
+    g_gr_bodiless = true, put(35, 0, 165), GrRun(400), GrTurn(1);
+    const bool bodiless = b.g.sum.bodiless >= 1 && b.g.sum.asked == asked && !GrTwin(35);
+    g_gr_bodiless = false, GrRun(330), GrTurn(1);
+    Check(bodiless && GrAt(GrTwin(35), 165), "cargo ground: cargo of a part of the story that is not loaded here is not made (the game would crash), and is there once it is loaded");
+    GrTurn(0), CsEmpty(35), GrRun(60), asked = b.g.sum.asked;
     gate.on = false, put(34, 0, 164), GrRun(150), GrTurn(1);
     const bool unsafe = b.g.sum.asked == asked && b.g.sum.not_safe >= 1;
     gate.on = true, GrRun(70), GrTurn(1);

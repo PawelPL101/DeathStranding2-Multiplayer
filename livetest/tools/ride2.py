@@ -3,7 +3,7 @@ from jitter import load
 import sys
 def boarded():
     if not rides("host")["in"].strip("0"): print("host on",bool(get_on("host",1)))
-    print("home",home("host")); settle("host"); print("on the ground",rides("host",5)["near"][0]["at"])
+    print("home",home("host")); time.sleep(2)
     for i in range(4):
         beside("g1"); pad("g1",buttons="x",ms=200); time.sleep(4.5)
         if rides("g1")["in"].strip("0"): return True

@@ -12,7 +12,7 @@ struct PrPc {
     uint32_t word = 0;
 };
 static int AloneText(char* out, size_t room) {
-    const int n = snprintf(out, room, "%salone\r\n", "# DS2 co-op test build. Written by the installer: the one line below says what this PC does.\r\n");
+    const int n = snprintf(out, room, "%salone\r\n", "# Death Stranding 2: Multiplayer. Written by the installer: the one line below says what this PC does.\r\n");
     return n > 0 && static_cast<size_t>(n) < room ? n : 0;
 }
 static uint32_t PrAddress(int last) {

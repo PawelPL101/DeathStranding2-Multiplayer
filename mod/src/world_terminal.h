@@ -18,7 +18,7 @@ struct TerminalUse {
 };
 inline TerminalUse g_terminals;
 
-inline bool IsTerminalAction(int action) { return action == 0x8 || action == 0x118; }
+inline bool IsTerminalAction(int action) { return action == 0x8 || action == 0x118 || action == 0x85; }
 
 inline bool AtThing(const double* thing, const double* p) { return (thing[0] - p[0]) * (thing[0] - p[0]) + (thing[1] - p[1]) * (thing[1] - p[1]) < kAtThing * kAtThing && fabs(thing[2] - p[2]) < 6; }
 inline bool ThingHeIsAt(const double* p, double* out) {
@@ -45,7 +45,7 @@ inline bool ThingHeIsAt(const double* p, double* out) {
 }
 inline void OffersMeetHook(BYTE* sam) {
     TerminalUse& t = g_terminals;
-    const BYTE* const body = static_cast<const BYTE*>(g_echo.sam_entity);
+    const BYTE* const body = static_cast<const BYTE*>(g_echo.sam_model ? g_echo.sam_entity : nullptr);
     if (!g_echo.off && !t.dead && sam && body) {
         __try {
             const double* const me = reinterpret_cast<const double*>(body + 0xE8);

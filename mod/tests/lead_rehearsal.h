@@ -443,9 +443,10 @@ static void LeadRehearsal(BYTE* img) {
     Check(ends == 4, "led: when the line ends, I leave, a scene begins or nobody decides for me, all have their own life back in the same step; in a scene nothing of the game is called for it");
 
     camp(12), run(4);
+    alignas(16) static BYTE other_mover[0x1000] = {};
     int teleports[12];
     for (int i = 0; i < 12; ++i) teleports[i] = guest.teleports[g[i]];
-    guest.victim[g[0]][0x58] = 1, guest.low[g[1]][0x68] = 4, guest.mover[g[2]][0x68] = 0, Put(guest.body[g[3]], 0x98, 1ull << 9), Put(host.body[h[4]], 0xC0, 0x7777), PlGone(guest, g[5]);
+    guest.victim[g[0]][0x58] = 1, guest.low[g[1]][0x68] = 4, guest.mover[g[2]][0x68] = 0, Put(guest.body[g[3]], 0x98, 1ull << 9), Put(host.body[h[4]], 0xC0, reinterpret_cast<uint64_t>(other_mover)), PlGone(guest, g[5]);
     Put(guest.model[g[6]], 0xD0 + 0x38, reinterpret_cast<uint64_t>(guest.joint[g[6]][0] + 70 * 12)), Put(guest.model[g[6]], 0xD0 + 0xB0 + 0x38, reinterpret_cast<uint64_t>(guest.joint[g[6]][1] + 70 * 12)), guest.joints[g[6]] = 70;
     const double scene_x = x_of(guest, g[1]), scene_y = Rd<double>(guest.body[g[1]], 0xF0);
     run(1);

@@ -5,15 +5,15 @@ namespace ds2coop {
 
 #ifdef DS2COOP_RELEASE
 constexpr bool kIsRelease = true;
-#define DS2COOP_ECHO_BUILD "1.0.0-rc1"
+#define DS2COOP_ECHO_BUILD "1.0.0"
 #else
 constexpr bool kIsRelease = false;
 #endif
 
-constexpr bool kReleaseSavesAlone = false;
-constexpr bool kReleaseSavesTogether = false;
-constexpr bool kTestSavesAlone = false;
-constexpr bool kTestSavesTogether = false;
+constexpr bool kReleaseSavesAlone = true;
+constexpr bool kReleaseSavesTogether = true;
+constexpr bool kTestSavesAlone = true;
+constexpr bool kTestSavesTogether = true;
 constexpr bool kSavesAlone = kIsRelease ? kReleaseSavesAlone : kTestSavesAlone;
 constexpr bool kSavesTogether = kIsRelease ? kReleaseSavesTogether : kTestSavesTogether;
 

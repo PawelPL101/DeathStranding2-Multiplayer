@@ -1,13 +1,14 @@
 #pragma once
 
-constexpr int kProps = 48, kPropJoints = 200, kPropCovers = 12;
-constexpr double kPropGone = 30, kPropNear = 9, kPropLook = 0.4, kPropLongest = 20, kPropSame = 0.8;
+constexpr int kProps = 48, kPropJoints = 200, kPropCovers = 12, kPropsThere = 2048, kPropsMade = 8;
+constexpr double kPropGone = 30, kPropNear = 9, kPropLook = 0.4, kPropLongest = 20, kPropSame = 0.8, kPropMadeNear = 5;
 struct Prop {
     WeakPtr weak;
     BYTE* e;
     uint64_t rest;
     double at[3];
     bool seen, moves;
+    bool made;
     LONG64 loose;
 };
 struct PropsMine {
@@ -16,7 +17,10 @@ struct PropsMine {
     bool open = false;
     LONG64 looked = 0, ended = 0;
     volatile LONG dead = 0;
-    LONG times = 0, moved = 0, unseen = 0;
+    LONG times = 0, moved = 0, unseen = 0, made = 0;
+    uint64_t there[kPropsThere] = {};
+    int there_n = 0;
+    LONG64 made_looked = 0;
 };
 struct PropCover {
     WeakPtr weak;
@@ -69,22 +73,43 @@ inline bool PropIsPiece(const BYTE* e) {
 inline void PropsBegin(PropsMine& s, const BYTE* sam) {
     for (Prop& p : s.is)
         if (p.e) SetWeak(&p.weak, nullptr), p.e = nullptr;
-    s.count = 0, ++s.times;
+    s.count = 0, s.there_n = 0, ++s.times;
     EachThing([&](BYTE* e) {
         if (Rd<BYTE*>(e, 0x80) || PropGone(e) || !(Far2(reinterpret_cast<const double*>(e + 0xE8), reinterpret_cast<const double*>(sam + 0xE8)) < kPropNear * kPropNear)) return true;
+        if (s.there_n < kPropsThere) s.there[s.there_n++] = Rd<uint64_t>(e, 0x10);
+        if (s.count >= kProps - kPropsMade) return true;
         BYTE* const m = ModelOf(e);
         const int joints = m ? JointCount(PoseOf(m)) : 0;
         if (joints < 1 || joints > kPropJoints || PropIsPiece(e)) return true;
         for (int i = 0; i < s.count; ++i)
             if (s.is[i].e == e) return true;
         Prop& p = s.is[s.count++];
-        SetWeak(&p.weak, e), p.e = e, p.rest = PropRest(m), p.seen = PropSeen(e), p.moves = false, p.loose = 0;
+        SetWeak(&p.weak, e), p.e = e, p.rest = PropRest(m), p.seen = PropSeen(e), p.moves = p.made = false, p.loose = 0;
         memcpy(p.at, e + 0xE8, 24);
-        return s.count < kProps;
+        return true;
     });
     Event("terminal: %d things of the level with joints stand around my Sam", s.count);
 }
 inline bool IsHolo(BYTE* e);
+inline void PropsOfScene(PropsMine& s, const BYTE* sam, LONG64 now) {
+    if (s.there_n >= kPropsThere || now - s.made_looked < g_echo.freq / 10) return;
+    s.made_looked = now;
+    EachThing([&](BYTE* e) {
+        if (Rd<BYTE*>(e, 0x80) || PropGone(e) || !PropSeen(e) || !(Far2(reinterpret_cast<const double*>(e + 0xE8), reinterpret_cast<const double*>(sam + 0xE8)) < kPropMadeNear * kPropMadeNear)) return true;
+        const uint64_t id = Rd<uint64_t>(e, 0x10);
+        for (int i = 0; i < s.there_n; ++i)
+            if (s.there[i] == id) return true;
+        s.there[s.there_n++] = id;
+        BYTE* const m = ModelOf(e);
+        const int joints = m ? JointCount(PoseOf(m)) : 0;
+        if (joints < 1 || joints > kPropJoints || PropIsPiece(e) || ds2more::LooseOfAnother(kSeat - 1, e) || s.count >= kProps) return s.there_n < kPropsThere;
+        Prop& p = s.is[s.count++];
+        SetWeak(&p.weak, e), p.e = e, p.rest = 0, p.seen = p.moves = p.made = true, p.loose = now;
+        memcpy(p.at, e + 0xE8, 24);
+        if (++s.made <= 24) Event("terminal: the scene has made a thing with %d joints, %.1f m from my Sam", joints, sqrt(Far2(p.at, reinterpret_cast<const double*>(sam + 0xE8))));
+        return s.there_n < kPropsThere;
+    });
+}
 inline void RecordProps(Frame* f, BYTE* sam, int* left) {
     PropsMine& s = g_props;
     if (!g_two_pcs || s.dead) return;
@@ -96,6 +121,7 @@ inline void RecordProps(Frame* f, BYTE* sam, int* left) {
         if (s.open && !at) s.ended = now;
         s.open = at;
         if (!at && s.count && now - s.ended > static_cast<LONG64>(kPropLongest * g_echo.freq)) s.count = 0;
+        if (at && s.open && (bits >> 6 & 1)) PropsOfScene(s, sam, now);
         bool any = at;
         for (int i = 0; i < s.count; ++i) {
             Prop& p = s.is[i];
@@ -103,7 +129,7 @@ inline void RecordProps(Frame* f, BYTE* sam, int* left) {
             BYTE* const m = e && !PropGone(e) ? ModelOf(e) : nullptr;
             if (!m || Rd<BYTE*>(e, 0x80)) continue;
             if (!(Far2(reinterpret_cast<const double*>(e + 0xE8), reinterpret_cast<const double*>(sam + 0xE8)) < kPropGone * kPropGone)) continue;
-            const bool seen = PropSeen(e), differs = seen != p.seen || PropRest(m) != p.rest || !(Far2(reinterpret_cast<const double*>(e + 0xE8), p.at) < 1e-4);
+            const bool seen = PropSeen(e), differs = p.made || seen != p.seen || PropRest(m) != p.rest || !(Far2(reinterpret_cast<const double*>(e + 0xE8), p.at) < 1e-4);
             if (differs && !p.moves) {
                 p.moves = true, p.loose = now, ++s.moved;
                 if (s.moved <= 24) Event("terminal: a thing with %d joints moves for me: %.1f %.1f %.1f from my Sam%s", JointCount(PoseOf(m)), Rd<double>(e, 0xE8) - Rd<double>(sam, 0xE8),
@@ -136,6 +162,7 @@ inline void WearHolo();
 inline void CoverProps() {
     PropCovers& s = g_covers;
     WearHolo();
+    for (int i = 0; i < kPieces && i < ds2more::kLoosePieces; ++i) ds2more::g_loose_piece[kSeat - 1][i] = g_items.piece[i].entity;
     if (s.dead) return;
     Guarded(&s.dead, "the level's own lift", [&] {
         for (PropCover& c : s.is) {
@@ -206,6 +233,6 @@ inline void UncoverProps() {
         if (c.id) CoverEnds(c);
 }
 inline void LogProps() {
-    if (g_log_now) g_log_now("moved by a terminal%s: looked around %ld times, moved for me %ld, not recorded %ld steps | his in place of the level's own %ld, given back %ld%s", g_props.dead ? " (OFF AFTER A FAULT)" : "",
-                             g_props.times, g_props.moved, g_props.unseen, g_covers.hidden, g_covers.back, g_covers.dead ? " (OFF AFTER A FAULT)" : "");
+    if (g_log_now) g_log_now("moved by a terminal%s: looked around %ld times, moved for me %ld, made by a scene %ld, not recorded %ld steps | his in place of the level's own %ld, given back %ld%s", g_props.dead ? " (OFF AFTER A FAULT)" : "",
+                             g_props.times, g_props.moved, g_props.made, g_props.unseen, g_covers.hidden, g_covers.back, g_covers.dead ? " (OFF AFTER A FAULT)" : "");
 }

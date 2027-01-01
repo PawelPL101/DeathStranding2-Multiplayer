@@ -15,7 +15,7 @@ struct Beside {
 static_assert(offsetof(Beside, turn) == offsetof(Beside, at) + 24, "a place of the game: three doubles, nine floats");
 constexpr int kSpotTable = 60;
 constexpr int kTrail = 96;
-constexpr double kSpotApart = 1.5, kSpotNear = 100, kSpotBest = 1.5 + 1.5 * kSeat, kSpotKeeps = 12, kSpotJump = 4;
+constexpr double kSpotApart = 1.5, kSpotNear = 280, kSpotBest = 1.5 + 1.5 * kSeat, kSpotKeeps = 12, kSpotJump = 4;
 constexpr double kSpotShip = 65;
 constexpr uint64_t Reason(int n) { return 1ull << n; }
 constexpr uint64_t kNotFirm = Reason(1) | Reason(2) | Reason(3) | Reason(4) | Reason(5) | Reason(7) | Reason(8) | Reason(13) | Reason(19) | Reason(20) | Reason(22) | Reason(25) | Reason(28) | Reason(29) |
@@ -77,11 +77,16 @@ inline void SpotStep(BesidePlaces& s, const BesideIn& in) {
     double least = 0;
     for (int i = 0; i < s.kept; ++i) {
         const double away = SpotMetres(s.trail[i].at, here.at), odd = fabs(away - kSpotBest);
-        if (away < kSpotNear && !by_ship(s.trail[i].at) && (!best || odd < least)) best = &s.trail[i], least = odd;
+        if ((away >= kSpotApart || BrokenOnPurpose(kBreakSpot)) && away < kSpotNear && !by_ship(s.trail[i].at) && (!best || odd < least)) best = &s.trail[i], least = odd;
     }
     Beside& m = s.mine[0];
     s.away = m.state == 2 ? SpotMetres(m.at, here.at) : 0;
     if (m.state == 2 && s.away >= kSpotApart && s.away <= kSpotKeeps && !by_ship(m.at)) return;
+    BesideStood step;
+    if (!best && s.kept && in.firm && !by_ship(here.at) && !BrokenOnPurpose(kBreakSpot)) {
+        step = here, best = &step;
+        for (int i = 0; i < 3; ++i) step.at[i] -= kSpotApart * here.turn[3 + i];
+    }
     if (!best) return void(m.state = 0);
     if (m.state == 2 && !memcmp(m.at, best->at, 24)) return;
     m.region = static_cast<uint16_t>(in.region), memcpy(m.at, best->at, 24), memcpy(m.turn, best->turn, 36), m.state = GoodBeside(m) ? 2u : 0u;

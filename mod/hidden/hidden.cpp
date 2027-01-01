@@ -14,6 +14,8 @@
 #include "probe.hpp"
 #include "shot.hpp"
 #include "world.hpp"
+#include <winsock2.h>
+#include "../src/bad_on_purpose.h"
 #include <sddl.h>
 
 namespace st2 {
@@ -55,6 +57,11 @@ void Title() {
     if (g_started || g_set.start == "menu" || !g_menu || NowMs() - g_shown < 1500 || !Loaded()) return;
     if (g_set.role != "off" && !(g_mod.choose && g_mod.choose(g_set.role == "host"))) return;
     g_started = true;
+    if (g_set.start == "new") {
+        Log("title: %s, a new game", g_set.role.c_str());
+        reinterpret_cast<void (*)(void*)>(reinterpret_cast<u8*>(GetModuleHandleW(nullptr)) + 0x14DE120)(g_menu);
+        return;
+    }
     Log("title: %s, continue", g_set.role.c_str());
     TitleContinue(g_menu);
 }
@@ -152,6 +159,13 @@ std::string Run(const std::string& line) {
     const std::string& c = a[0];
     const auto number = [](const std::string& t) { return static_cast<unsigned>(std::strtoul(t.c_str(), nullptr, 0)); };
     if (c == "status") return Status();
+    if (c == "bad") {
+        int v[5] = {};
+        for (size_t i = 1; i < a.size() && i < 6; ++i) v[i - 1] = std::atoi(a[i].c_str());
+        ds2bad::Set(v[0], v[1], v[2], v[3], v[4]);
+        Log("note: line made bad: %d ms, uneven %d, loss %d%%, spike %d ms every %d s (sent so far %ld, lost %ld)", v[0], v[1], v[2], v[3], v[4], ds2bad::g_sent, ds2bad::g_lost);
+        return Feature::Ok();
+    }
     if (c == "log") { Log("note: %s", line.size() > 4 ? line.substr(4).c_str() : ""); return Feature::Ok(); }
     if (c == "pad") {
         platform::Pad p;
@@ -168,6 +182,9 @@ std::string Run(const std::string& line) {
         platform::Press(p, ms);
         return Feature::Ok();
     }
+    if (c == "type" && a.size() == 3) { platform::Key(static_cast<u16>(number(a[1])), number(a[2])); return Feature::Ok(); }
+    if (c == "mouse" && a.size() == 4) { platform::Mouse(std::atoi(a[1].c_str()), std::atoi(a[2].c_str()), number(a[3])); return Feature::Ok(); }
+    if (c == "inputkind") return "{\"ok\":true,\"kind\":" + std::to_string(platform::InputKind()) + "}";
     if (c == "key" && a.size() == 3) { g_key_until[number(a[1]) & 255] = NowMs() + number(a[2]); return Feature::Ok(); }
     if (c == "shot") {
         const std::wstring dir = g_set.shots.empty() ? Dir() + L"\\shots" : Wide(g_set.shots);

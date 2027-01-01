@@ -17,6 +17,9 @@ void EveryFrame();
 // The scripted pad (test.pad): buttons are XINPUT_GAMEPAD bits; held for ms, then released.
 struct Pad { u16 buttons = 0; u8 lt = 0, rt = 0; i16 lx = 0, ly = 0, rx = 0, ry = 0; };
 void Press(const Pad& p, unsigned ms);
+void Key(u16 vk, unsigned ms);  // keyboard and mouse, for this hidden window alone; the next Press goes back to the pad
+void Mouse(int dx, int dy, unsigned ms);  // so far in every frame
+int InputKind();                 // what the game thinks is in his hands
 void Quit();                    // the way the game's own menu leaves
 bool Quitting();                       // the game ends after this frame
 std::wstring RealDocuments();   // the user's own save folder root, for copying from (never written)

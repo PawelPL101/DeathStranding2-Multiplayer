@@ -449,7 +449,7 @@ inline void LogCrowd() {
     memcpy(kind, g_crowd_heard.kind, sizeof(kind));
     ReleaseSRWLockShared(&g_crowd_heard.lock);
     for (int from = 0, part = 1; from < n; ++part) {
-        char line[1500] = "";
+        char line[420] = "";
         size_t at = 0;
         for (; from < n && at < sizeof(line) - 120; ++from)
             _snprintf_s(line + at, sizeof(line) - at, _TRUNCATE, " | %s%s %ld/%ld", kind[from].voice ? "VOICE " : "", kind[from].name, kind[from].own, kind[from].led), at = strlen(line);
@@ -527,6 +527,8 @@ inline bool Rattles(const BYTE* what, const BYTE* owner) {
     return on;
 }
 inline bool CloseToHim();
+inline bool RideTwinHidden(const BYTE* e);
+inline volatile LONG g_twins_silent = 0;
 inline void LogTwins() {
     static const char* const from[] = {"game", "sent", "his body", "mine"};
     if (kSeat != 1 || !g_log_now || !g_twins.all) return;
@@ -549,6 +551,36 @@ inline void LogTwins() {
     }
     g_log_now("sounds heard twice: %ld, %d kinds, signals of his left out %ld, blows without end left out %ld%s", all, n, g_cues_left, g_rattles, line);
 }
+#ifdef DS2COOP_HIDDEN
+struct MakerKind { char name[56]; LONG n[5]; };
+inline SRWLOCK g_maker_lock = SRWLOCK_INIT;
+inline MakerKind g_makers[256] = {};
+inline int g_maker_kinds = 0;
+inline void NoteMaker(const BYTE* what, int whose, bool contact, bool of_mod) {
+    const char* const from = what ? Rd<const char*>(what, 0xB0) : nullptr;
+    if (!from) return;
+    char name[56];
+    strncpy_s(name, from, _TRUNCATE);
+    AcquireSRWLockExclusive(&g_maker_lock);
+    int k = 0;
+    while (k < g_maker_kinds && strcmp(g_makers[k].name, name)) ++k;
+    if (k < 256) {
+        if (k == g_maker_kinds) ++g_maker_kinds, memcpy(g_makers[k].name, name, sizeof(name));
+        ++g_makers[k].n[of_mod ? 1 : contact ? 3 : whose == 2 ? 2 : whose == 0 || whose == 1 ? 0 : 4];
+    }
+    ReleaseSRWLockExclusive(&g_maker_lock);
+}
+inline void LogMakers() {
+    if (kSeat != 1 || !g_log_now) return;
+    for (int k = 0; k < g_maker_kinds;) {
+        char line[420] = "";
+        size_t at = 0;
+        for (; k < g_maker_kinds && at < sizeof(line) - 90; ++k)
+            _snprintf_s(line + at, sizeof(line) - at, _TRUNCATE, " | %s %ld/%ld/%ld/%ld/%ld", g_makers[k].name, g_makers[k].n[0], g_makers[k].n[1], g_makers[k].n[2], g_makers[k].n[3], g_makers[k].n[4]), at = strlen(line);
+        g_log_now("MAKERS mine/mod/hisself/hisstep/world%s", line);
+    }
+}
+#endif
 inline void Stopped(void* inst);
 inline void VolleySoundMade(BYTE* wrapper, BYTE* owner);
 inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
@@ -561,6 +593,13 @@ inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
     bool mute = false;
     const bool of_mod = wrapper && Rd<uint32_t>(wrapper, 0x40) & kOfMod;
     if (of_mod) { const uint32_t flags = Rd<uint32_t>(wrapper, 0x40) & ~kOfMod; memcpy(wrapper + 0x40, &flags, 4); }
+#ifdef DS2COOP_HIDDEN
+    if (contact) __try {
+            BYTE* const from = Rd<BYTE*>(wrapper, 8);
+            NoteMaker(from ? Loaded(Rd<BYTE*>(from, 0x178)) : nullptr, 2, true, of_mod);
+        } __except (ListenFault(GetExceptionInformation(), 1)) {
+        }
+#endif
     if (on && !contact) __try {
             BYTE* comp = rep ? Rd<BYTE*>(rep, 0x20) : nullptr;
             owner = comp ? Rd<BYTE*>(comp, 0x48) : nullptr;
@@ -572,6 +611,7 @@ inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
             const BYTE* const what = from ? Loaded(Rd<BYTE*>(from, 0x178)) : nullptr;
             if (whose == 2 && CloseToHim() && CueOfHis(what)) mute = true, InterlockedIncrement(&g_cues_left);
             if ((whose >= 0 || of_mod) && Rattles(what, owner)) mute = true, sound = nullptr, InterlockedIncrement(&g_rattles);
+            if (whose != 2 && !of_mod && !BrokenOnPurpose(kBreakTwinSound) && RideTwinHidden(owner)) mute = true, sound = nullptr, InterlockedIncrement(&g_twins_silent);
             if (whose < 0 && what && !of_mod)
                 if (CrowdOne* const one = CrowdOf(owner)) {
                     NoteCrowd(owner, Rd<const char*>(what, 0xB0), false);
@@ -579,6 +619,9 @@ inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
                     else MurmurHeard(one, wrapper, const_cast<BYTE*>(what));
                 }
             if (!mute) NoteTwin(what, owner, whose, false, of_mod);
+#ifdef DS2COOP_HIDDEN
+            NoteMaker(what, whose, false, of_mod);
+#endif
             lasts = wrapper[0x100] == 1 || !(Rd<uint32_t>(wrapper, 0x40) & 0x20) || (what && what[0x74]);
             if (ride && lasts) {
                 BYTE* const inst = Rd<BYTE*>(wrapper, 8);
@@ -677,8 +720,41 @@ constexpr BYTE kStopBytesC[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 
 constexpr uint32_t kSoundLimit = 0x2693120;
 constexpr BYTE kLimitBytes[] = {0x48, 0x89, 0x7C, 0x24, 0x20, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x20, 0x4C, 0x8B, 0x81, 0x78, 0x01};
 constexpr BYTE kOverBytes[] = {0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xFA, 0x48, 0xC7, 0x82};
+#ifdef DS2COOP_HIDDEN
+struct AskedBy { DWORD from[5]; LONG n, his; };
+inline Detour g_ask;
+inline AskedBy g_asked[24] = {};
+inline volatile LONG g_asks = 0;
+inline void* AskHook(void* table, void* out, const uint32_t* name) {
+    InterlockedIncrement(&g_asks);
+    if (*name == 0x54372395) {
+        void* at[6] = {};
+        RtlCaptureStackBackTrace(1, 5, at, nullptr);
+        AcquireSRWLockExclusive(&g_maker_lock);
+        for (AskedBy& a : g_asked) {
+            DWORD from[5];
+            for (int k = 0; k < 5; ++k) from[k] = static_cast<DWORD>(static_cast<BYTE*>(at[k]) - g_echo.base);
+            if (a.n && memcmp(a.from, from, sizeof(from))) continue;
+            memcpy(a.from, from, sizeof(from)), ++a.n, a.his += t_his_contact || t_for_him;
+            break;
+        }
+        ReleaseSRWLockExclusive(&g_maker_lock);
+    }
+    return reinterpret_cast<void* (*)(void*, void*, const uint32_t*)>(g_ask.call_original)(table, out, name);
+}
+inline void LogAsked() {
+    if (kSeat != 1 || !g_log_now) return;
+    g_log_now("ASKED in all %ld", g_asks);
+    g_log_now("STEPNUMBER mine %ld/%ld/%ld/%ld none %ld | his %ld/%ld/%ld/%ld none %ld", g_skel_told[0][0], g_skel_told[0][1], g_skel_told[0][2], g_skel_told[0][3], g_skel_told[0][4], g_skel_told[1][0], g_skel_told[1][1], g_skel_told[1][2], g_skel_told[1][3], g_skel_told[1][4]);
+    for (const AskedBy& a : g_asked)
+        if (a.n) g_log_now("ASKED %ld his %ld from %X %X %X %X %X", a.n, a.his, a.from[0], a.from[1], a.from[2], a.from[3], a.from[4]);
+}
+#endif
 inline bool PrepareEars(NearPage& page) {
     BYTE* b = g_echo.base;
+#ifdef DS2COOP_HIDDEN
+    if (kSeat == 1) g_ask.Prepare(page, b + 0x1D36B90, reinterpret_cast<const void*>(&AskHook), 5);
+#endif
     return SameBytes(kPlaySound, kPlayBytes, 16) && SameBytes(kStartTalk, kTalkBytes, 16) && SameBytes(kStopSoundA, kStopBytesA, 16) &&
            SameBytes(kStopSoundB, kStopBytesB, 16) && SameBytes(kStopSoundC, kStopBytesC, 16) && SameBytes(kSoundLimit, kLimitBytes, 16) &&
            SameBytes(kSoundOver, kOverBytes, 16) && g_ears.over.Prepare(page, b + kSoundOver, reinterpret_cast<const void*>(&SoundOverHook), 10) &&
@@ -691,6 +767,9 @@ inline bool PrepareEars(NearPage& page) {
 }
 inline void CloseEars() { ClosePace(), CloseDirect(), g_ears.over.Disable(), g_ears.limit.Disable(), g_ears.stop_c.Disable(), g_ears.stop_b.Disable(), g_ears.stop_a.Disable(), g_ears.talk.Disable(), g_ears.play.Disable(); }
 inline bool OpenEars() {
+#ifdef DS2COOP_HIDDEN
+    if (kSeat == 1) g_ask.Enable();
+#endif
     if (g_ears.play.Enable() && g_ears.talk.Enable() && g_ears.stop_a.Enable() && g_ears.stop_b.Enable() && g_ears.stop_c.Enable() && g_ears.limit.Enable() && g_ears.over.Enable() && OpenDirect()) return OpenPace(), true;
     return CloseEars(), false;
 }

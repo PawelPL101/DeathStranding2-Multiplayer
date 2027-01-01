@@ -15,7 +15,7 @@ constexpr LONG64 kJoinFights = 1ll << 16 | 1ll << 34 | 1ll << 54 | 1ll << 57 | 1
 
 struct JoinText {
     LONG64 since = 0, ready = 0;
-    LONG64 loads = 0, stuck = 0, step = 0;
+    LONG64 loads = 0, stuck = 0, story = 0, step = 0;
     int yields = 0;
     bool yielding = false;
     bool shows = false, done = false;
@@ -26,6 +26,7 @@ struct JoinIn {
     bool world, title, guest, calling, open;
     bool mine_away, his_known, his_here;
     bool arrived, fights;
+    bool story;
     bool begins, travels, menu, stuck;
     LONG64 now;
     void (*hold)(bool);
@@ -93,6 +94,9 @@ inline void JoinStep(JoinText& j, const JoinIn& in) {
     if (!in.stuck) j.stuck = 0;
     else if (!j.stuck) j.stuck = in.now;
     if (j.stuck && seconds(j.stuck) >= kJoinStuck) return JoinEnds(j, in, "the game does not let him be taken to the host now: he plays on where he is");
+    if (!in.story) j.story = 0;
+    else if (!j.story) j.story = in.now;
+    if (j.story && seconds(j.story) >= kJoinStuck) return JoinEnds(j, in, "the host is at a place of his story: he plays on where he is, and is asked when it goes on");
     if (seconds(j.since) >= kJoinLongest) return JoinEnds(j, in, "A MINUTE IS OVER, and he is let go all the same");
     in.hold(!in.fights), in.screen(!in.fights);
     if (!j.shows && ShowBig(kStillConnecting, kBigStays)) j.shows = true, ++j.shown, Event("join: he is told that he is still connecting");
@@ -115,6 +119,8 @@ inline void JoinStep(bool world) {
     in.his_known = line.his_at && line.micro - line.his_at < kWordFor;
     in.his_here = (line.his & kWordHere) != 0;
     in.arrived = !g_lift_on || g_lift_dead || g_lift.phase == LiftPhase::Done || (line.his_at && LiftClosed(line.mine, line.his));
+    const uint32_t his_map = line.his & 0xFFFF;
+    in.story = in.open && in.his_known && in.his_here && his_map != 100 && his_map != 200 && his_map != kNoArea && his_map != (line.mine & 0xFFFF);
     in.begins = world && !in.title && !line.world;
     in.travels = g_lift.phase == LiftPhase::Asked || g_lift.phase == LiftPhase::Travels;
     in.stuck = in.open && g_lift.phase == LiftPhase::Waits && (g_lift.reasons != 0 || g_lift.states != 0 || g_lift.states2 != 0);

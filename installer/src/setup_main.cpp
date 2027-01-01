@@ -102,14 +102,14 @@ int wmain(int argc, wchar_t** argv) {
     };
     State failed = host_update;
     failed.mode = Mode::Result, failed.job = Job::Install, failed.outcome.step = 3, failed.outcome.title = L"NOTHING WAS INSTALLED";
-    failed.outcome.lines = {L"The mod file was gone or changed right after it was written. A security program on this PC has probably taken it.", L"Do not switch your antivirus off. Tell PawelPL101 what it said.",
+    failed.outcome.lines = {L"The mod file was gone or changed right after it was written. A security program on this PC has probably taken it.", L"Do not switch your antivirus off. Send what it said to contact.pawelpl101@gmail.com.",
                             L"Everything in the game folder was put back as it was."};
     State removed = main;
     removed.mode = Mode::Result, removed.job = Job::Remove, removed.outcome.ok = true, removed.outcome.title = L"REMOVED";
     removed.outcome.lines = {L"The game is as it was before the mod.", L"Your saves and their copies were not touched.", L"The mod's logs stay in the game folder (ds2coop)."};
     State logged = with([](State& s) { s.look.mod.state = ModState::Same, s.look.coop_fits = true, s.look.mod.build = "echo-test-33", s.look.logs = true; });
     logged.mode = Mode::Result, logged.job = Job::GetLog, logged.outcome.ok = true, logged.outcome.title = L"THE LOG IS ON YOUR DESKTOP";
-    logged.outcome.lines = {L"Death Stranding 2 Multiplayer log 2026-12-22 0130.txt", L"Send that file to PawelPL101."};
+    logged.outcome.lines = {L"Death Stranding 2 Multiplayer log 2026-12-22 0130.txt", L"Need help? Send that file to contact.pawelpl101@gmail.com."};
     State guest_done = main;
     guest_done.mode = Mode::Result, guest_done.job = Job::Install, guest_done.outcome.ok = true, guest_done.outcome.step = 4, guest_done.outcome.title = L"INSTALLED";
     guest_done.outcome.lines = {L"Any player can host or join: you choose in the game, under Multiplayer.", L"Your saves were copied first (41 files). The copy is in Documents, in \"DS2 Co-op - save backups\"."};

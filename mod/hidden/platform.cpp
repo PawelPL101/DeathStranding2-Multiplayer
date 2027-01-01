@@ -135,6 +135,9 @@ using FindInterface = void* (*)(int user, const char* version);
 FindInterface o_find;
 bool CloudWrite(void*, const char* name, const void*, i32) { Log("cloud write of %s dropped", name ? name : "?"); return true; }
 bool CloudDelete(void*, const char*) { return true; }
+bool StatsKept(void*) { return true; }
+bool TrophyKept(void*, const char* name) { Log("steam achievement %s kept back", name ? name : "?"); return true; }
+u64 ScoreKept(void*) { return 0; }
 void* Find(int user, const char* version) {
     void* p = o_find(user, version);
     if (p && version && std::strstr(version, "STEAMREMOTESTORAGE")) {
@@ -147,6 +150,18 @@ void* Find(int user, const char* version) {
             table[6] = reinterpret_cast<void*>(&CloudDelete);
             vt = table;
             Log("steam cloud: read only");
+        }
+    }
+    if (p && version && std::strstr(version, "STEAMUSERSTATS")) {
+        static void* table[80];
+        void**& vt = *static_cast<void***>(p);
+        if (vt != table) {
+            std::memcpy(table, vt, sizeof table);
+            for (int i : {3, 4, 5, 8, 10, 13, 21}) table[i] = reinterpret_cast<void*>(&StatsKept);
+            table[7] = reinterpret_cast<void*>(&TrophyKept);
+            table[31] = reinterpret_cast<void*>(&ScoreKept);
+            vt = table;
+            Log("steam achievements: none can go out, version %s", version);
         }
     }
     return p;
@@ -269,6 +284,75 @@ void Quit() { if (g_quit) *g_quit = 1; }
 bool Quitting() { return g_quit && *g_quit; }
 std::wstring RealDocuments() { return Real(CSIDL_PERSONAL) + kGameFolder; }
 
+constexpr uintptr_t kRaw = 0x53540000;
+struct RawOne { bool mouse; u16 vk, flags; LONG dx, dy; };
+RawOne g_raw[256];
+unsigned g_raw_n = 0;
+bool g_keyboard = false;
+struct Held { u16 vk; u64 until; };
+Held g_held[8];
+u64 g_mouse_until = 0;
+LONG g_mouse_x = 0, g_mouse_y = 0;
+decltype(&GetRawInputData) o_raw = nullptr;
+UINT WINAPI RawData(HRAWINPUT h, UINT what, void* data, UINT* size, UINT header) {
+    const uintptr_t id = reinterpret_cast<uintptr_t>(h);
+    if (id < kRaw || id >= kRaw + 256) return o_raw(h, what, data, size, header);
+    const RawOne r = g_raw[id - kRaw];
+    static bool told = false;
+    if (!told) told = true, Log("keys: the game asks what was pressed");
+    RAWINPUT in{};
+    in.header.dwType = r.mouse ? RIM_TYPEMOUSE : RIM_TYPEKEYBOARD;
+    in.header.dwSize = sizeof(RAWINPUTHEADER) + (r.mouse ? sizeof(RAWMOUSE) : sizeof(RAWKEYBOARD));
+    if (r.mouse) in.data.mouse.lLastX = r.dx, in.data.mouse.lLastY = r.dy;
+    else {
+        in.data.keyboard.VKey = r.vk, in.data.keyboard.Flags = r.flags, in.data.keyboard.MakeCode = static_cast<USHORT>(MapVirtualKeyW(r.vk, MAPVK_VK_TO_VSC));
+        in.data.keyboard.Message = r.flags & RI_KEY_BREAK ? WM_KEYUP : WM_KEYDOWN;
+    }
+    const UINT need = what == RID_HEADER ? sizeof(RAWINPUTHEADER) : in.header.dwSize;
+    if (!data) return *size = need, 0;
+    if (*size < need) return *size = need, static_cast<UINT>(-1);
+    memcpy(data, &in, need);
+    return need;
+}
+void Post(const RawOne& r) {
+    static HWND window = nullptr;
+    if (!window) {
+        struct Best { HWND w; LONG area; } best{};
+        EnumDesktopWindows(GetThreadDesktop(GetCurrentThreadId()), [](HWND w, LPARAM p) -> BOOL {
+            DWORD pid = 0;
+            RECT r{};
+            GetWindowThreadProcessId(w, &pid);
+            Best& b = *reinterpret_cast<Best*>(p);
+            wchar_t its[16]{};
+            GetClassNameW(w, its, 16);
+            if (pid == GetCurrentProcessId() && !wcscmp(its, L"GameNxApp") && GetClientRect(w, &r) && r.right * r.bottom > b.area) b = {w, r.right * r.bottom};
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&best));
+        if (!best.w) return LogError("keys: no window of the game");
+        window = best.w;
+        wchar_t name[64]{};
+        GetClassNameW(window, name, 64);
+        Log("keys: to the window %ls, %ld points", name, best.area);
+    }
+    const unsigned n = g_raw_n++ & 255;
+    g_raw[n] = r;
+    PostMessageW(window, WM_INPUT, RIM_INPUT, static_cast<LPARAM>(kRaw + n));
+    if (!r.mouse) {
+        const LPARAM scan = static_cast<LPARAM>(MapVirtualKeyW(r.vk, MAPVK_VK_TO_VSC)) << 16 | 1;
+        PostMessageW(window, r.flags & RI_KEY_BREAK ? WM_KEYUP : WM_KEYDOWN, r.vk, r.flags & RI_KEY_BREAK ? scan | 0xC0000000ll : scan);
+    }
+}
+void KeysFrame() {
+    std::lock_guard l(g_pad_mutex);
+    const u64 now = NowMs();
+    for (Held& k : g_held) {
+        if (!k.vk) continue;
+        if (k.vk & 0x8000) k.vk &= 0x7FFF, Post({false, k.vk, RI_KEY_MAKE, 0, 0});
+        else if (now >= k.until) Post({false, k.vk, RI_KEY_BREAK, 0, 0}), k.vk = 0;
+    }
+    if (now < g_mouse_until) Post({true, 0, 0, g_mouse_x, g_mouse_y});
+}
+
 void Early() {
     hook::Import("crs-client.dll", "crs_start_handler", reinterpret_cast<void*>(&NoCrashReporter));
     if (g_set.hidden) LeaveTheMouse();
@@ -296,6 +380,7 @@ void Early() {
         }
     }
     if (g_set.low || !g_set.window.empty()) PrivateGraphics();
+    if (g_set.hidden && !(o_raw = hook::Import(nullptr, "GetRawInputData", &RawData))) LogError("keys: the game does not take them from here");
 }
 
 void Hooks() {
@@ -312,7 +397,11 @@ void FirstFrame() {
 
 void EveryFrame() {
     if (g_set.pad && g_xinput_get && *g_xinput_get != reinterpret_cast<void*>(&PadState)) *g_xinput_get = reinterpret_cast<void*>(&PadState);
-    if (g_set.pad && g_input && *g_input && At<i32>(*g_input, 0x6A4) != 2) { At<i32>(*g_input, 0x6A0) = At<i32>(*g_input, 0x6A4) = 2; At<u8>(*g_input, 0x6A8) = 1; }
+    if (g_set.pad && !g_keyboard && g_input && *g_input && At<i32>(*g_input, 0x6A4) != 2) { At<i32>(*g_input, 0x6A0) = At<i32>(*g_input, 0x6A4) = 2; At<u8>(*g_input, 0x6A8) = 1; }
+    if (g_keyboard && g_input && *g_input) {
+        if (At<i32>(*g_input, 0x6A4) != 1) At<i32>(*g_input, 0x6A0) = At<i32>(*g_input, 0x6A4) = 1, At<u8>(*g_input, 0x6A8) = 1;
+        KeysFrame();
+    }
     if (g_profile && *g_profile) if (u8* options = At<u8*>(*g_profile, 0xA0)) options[0x7A] = 0;
     if (!g_set.window.empty()) LocalFrame();
     if (g_set.mute || !g_set.window.empty()) {
@@ -338,8 +427,20 @@ void EveryFrame() {
     }
 }
 
+void Key(u16 vk, unsigned ms) {
+    std::lock_guard l(g_pad_mutex);
+    g_keyboard = true;
+    for (Held& k : g_held) if (!k.vk) { k = {static_cast<u16>(vk | 0x8000), NowMs() + ms}; return; }
+}
+void Mouse(int dx, int dy, unsigned ms) {
+    std::lock_guard l(g_pad_mutex);
+    g_keyboard = true, g_mouse_x = dx, g_mouse_y = dy, g_mouse_until = NowMs() + ms;
+}
+int InputKind() { return g_input && *g_input ? At<i32>(*g_input, 0x6A4) : -1; }
+
 void Press(const Pad& p, unsigned ms) {
     std::lock_guard l(g_pad_mutex);
+    g_keyboard = false;
     g_pad = p;
     g_pad_until = NowMs() + ms;
     ++g_pad_packet;

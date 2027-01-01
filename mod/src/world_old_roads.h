@@ -215,13 +215,7 @@ struct OldIn {
     LONG64 now;
 };
 struct OldWant { uint64_t name; uint32_t id; int level; };
-inline int OldHisLevel(const Roads& s, uint32_t number) {
-    for (int i = 1; i < kRoads; ++i) {
-        const Road& h = s.his[i];
-        if (h.state == 2 && h.number == number && h.run == s.peer && h.to == s.run) return h.level;
-    }
-    return 0;
-}
+inline int OldHisLevel(const Roads&, uint32_t number) { return ds2more::RoadLevelOf(number); }
 inline void OldAdd(OldRoad* list, int& n, uint32_t id, int level) {
     if (!id || id == ~0u) return;
     for (int i = 0; i < n; ++i)
@@ -386,7 +380,7 @@ inline OldIn OldInOf(const SkyIn& line, bool world, bool two) {
     OldIn in = {};
     in.world = world && !g_echo.on_title, in.now = Clock();
     in.waits = !line.world || (g_echo.s.bits0 & kLeaveBits);
-    in.his = in.world && two && line.guest && line.open && g_leave.phase == LeavePhase::Idle && g_roads.on && !g_roads.dead;
+    in.his = in.world && ((two && line.open) || ds2more::g_road_open[1] || ds2more::g_road_open[2]) && g_leave.phase == LeavePhase::Idle && g_roads.on && !g_roads.dead;
     return in;
 }
 inline void OldRoadsStep(bool world) {

@@ -2,7 +2,7 @@
 
 namespace ds2coop {
 
-constexpr bool kSteamOnline = false;
+constexpr bool kSteamOnline = true;
 inline bool g_steam_online = kSteamOnline;
 
 struct SteamCalls {
@@ -19,6 +19,7 @@ struct SteamCalls {
     void (*InviteWindow)(void*, uint64_t lobby);
     bool (*InviteToGame)(void*, uint64_t who, const char* text);
     const char* (*FriendName)(void*, uint64_t who);
+    int (*FriendState)(void*, uint64_t who);
     uint64_t (*CreateLobby)(void*, int kind, int most);
     uint64_t (*JoinLobby)(void*, uint64_t lobby);
     void (*LeaveLobby)(void*, uint64_t lobby);
@@ -30,6 +31,13 @@ struct SteamCalls {
     bool (*AskLobbyData)(void*, uint64_t lobby);
     bool (*SetJoinable)(void*, uint64_t lobby, bool on);
     uint64_t (*LobbyOwner)(void*, uint64_t lobby);
+    uint64_t (*AskList)(void*);
+    void (*WantText)(void*, const char* key, const char* value, int how);
+    void (*WantFar)(void*, int how);
+    void (*WantMost)(void*, int count);
+    uint64_t (*ListAt)(void*, int index);
+    const char* (*MemberData)(void*, uint64_t lobby, uint64_t who, const char* key);
+    void (*SetMemberData)(void*, uint64_t lobby, const char* key, const char* value);
     int (*Send)(void*, const void* who, const void* data, uint32_t bytes, int flags, int channel);
     int (*Receive)(void*, int channel, void** out, int most);
     bool (*Accept)(void*, const void* who);
@@ -69,6 +77,7 @@ constexpr SteamNamed kSteamNames[] = {
     DS2COOP_STEAM("ISteamFriends_ActivateGameOverlayInviteDialog", InviteWindow, 33),
     DS2COOP_STEAM("ISteamFriends_InviteUserToGame", InviteToGame, 49),
     DS2COOP_STEAM("ISteamFriends_GetFriendPersonaName", FriendName, 7),
+    DS2COOP_STEAM("ISteamFriends_GetFriendPersonaState", FriendState, 6),
     DS2COOP_STEAM("ISteamMatchmaking_CreateLobby", CreateLobby, 13),
     DS2COOP_STEAM("ISteamMatchmaking_JoinLobby", JoinLobby, 14),
     DS2COOP_STEAM("ISteamMatchmaking_LeaveLobby", LeaveLobby, 15),
@@ -80,6 +89,13 @@ constexpr SteamNamed kSteamNames[] = {
     DS2COOP_STEAM("ISteamMatchmaking_RequestLobbyData", AskLobbyData, 28),
     DS2COOP_STEAM("ISteamMatchmaking_SetLobbyJoinable", SetJoinable, 34),
     DS2COOP_STEAM("ISteamMatchmaking_GetLobbyOwner", LobbyOwner, 35),
+    DS2COOP_STEAM("ISteamMatchmaking_RequestLobbyList", AskList, 4),
+    DS2COOP_STEAM("ISteamMatchmaking_AddRequestLobbyListStringFilter", WantText, 5),
+    DS2COOP_STEAM("ISteamMatchmaking_AddRequestLobbyListDistanceFilter", WantFar, 9),
+    DS2COOP_STEAM("ISteamMatchmaking_AddRequestLobbyListResultCountFilter", WantMost, 10),
+    DS2COOP_STEAM("ISteamMatchmaking_GetLobbyByIndex", ListAt, 12),
+    DS2COOP_STEAM("ISteamMatchmaking_GetLobbyMemberData", MemberData, 24),
+    DS2COOP_STEAM("ISteamMatchmaking_SetLobbyMemberData", SetMemberData, 25),
     DS2COOP_STEAM("ISteamNetworkingMessages_SendMessageToUser", Send, 0),
     DS2COOP_STEAM("ISteamNetworkingMessages_ReceiveMessagesOnChannel", Receive, 1),
     DS2COOP_STEAM("ISteamNetworkingMessages_AcceptSessionWithUser", Accept, 2),

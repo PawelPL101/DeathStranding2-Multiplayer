@@ -15,9 +15,16 @@ namespace ds2coop {
 #define DS2COOP_SEAT 1
 #endif
 constexpr int kSeat = DS2COOP_SEAT;
+enum Break : long { kBreakNone, kBreakSeatGuard, kBreakSeatOff, kBreakHisSide, kBreakDisconnect, kBreakClock, kBreakTwins, kBreakTwinSound, kBreakSpot, kBreakLandInside, kBreakMenuHold, kBreakStays, kBreakBeside, kBreakTwice, kBreakSum, kBreakRoomScene, kBreakGoesHome, kBreakOwnWay, kBreakRideTaken, kBreakTabStands, kBreakMenuGear, kBreakHostFacts, kBreakFactSave, kBreakMarks, kBreakRideLikes, kBreakHostScenes };
+#ifdef DS2COOP_HIDDEN
+inline volatile long g_broken = 0;
+inline bool BrokenOnPurpose(Break what) { return g_broken == what; }
+#else
+constexpr bool BrokenOnPurpose(Break) { return false; }
+#endif
 inline bool g_friend_link = false;
 #ifndef DS2COOP_RELEASE
-#define DS2COOP_ECHO_BUILD "echo-test-71"
+#define DS2COOP_ECHO_BUILD "echo-test-72"
 #endif
 constexpr char kEchoBuild[] = DS2COOP_ECHO_BUILD;
 constexpr char kBuiltAt[] = __DATE__ " " __TIME__;
@@ -49,6 +56,7 @@ constexpr uint32_t kInitEntity = 0x12DE50;
 constexpr uint32_t kAddEntity = 0x1754B0;
 constexpr uint32_t kRemoveEntity = 0x176A40;
 constexpr uint32_t kShowEntity = 0x134440;
+constexpr uint32_t kKeepHidden = 0x134570;
 constexpr uint32_t kBuildModelSpace = 0x2680720;
 constexpr uint32_t kPoseBounds = 0x2680250;
 constexpr uint32_t kSwapModel = 0x130310;
@@ -64,7 +72,7 @@ constexpr Called kCalled[] = {
     {kSetWeak, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83}},
     {kNewGuid, {0x40, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x48, 0x8B}},       {kCreateEntity, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C}},
     {kInitEntity, {0x4C, 0x8B, 0xDC, 0x55, 0x53, 0x49, 0x8D, 0xAB}},    {kAddEntity, {0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4C}},
-    {kRemoveEntity, {0x48, 0x85, 0xD2, 0x0F, 0x84, 0x05, 0x04, 0x00}},  {kShowEntity, {0x40, 0x53, 0x55, 0x48, 0x83, 0xEC, 0x38, 0x48}},
+    {kRemoveEntity, {0x48, 0x85, 0xD2, 0x0F, 0x84, 0x05, 0x04, 0x00}},  {kShowEntity, {0x40, 0x53, 0x55, 0x48, 0x83, 0xEC, 0x38, 0x48}}, {kKeepHidden, {0x40, 0x53, 0x55, 0x48, 0x83, 0xEC, 0x38, 0x48}},
     {kBuildModelSpace, {0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57}}, {kPoseBounds, {0x40, 0x53, 0x48, 0x81, 0xEC, 0xB0, 0x00, 0x00}},
     {0x44ED10, {0x48, 0x89, 0x6C, 0x24, 0x20, 0x41, 0x56, 0x48}}, {0x2ED9B0, {0x40, 0x56, 0x48, 0x83, 0xEC, 0x50, 0x48, 0x8B}},
     {kSwapModel, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83}},     {kDropSuitParts, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83}},
@@ -204,6 +212,10 @@ void OpenLeave();
 void PrepareMap(NearPage& page);
 void OpenMap();
 void LogMap();
+void PrepareMarks(NearPage& page);
+void OpenMarks();
+void LogMarks();
+void PrepareRideLikes();
 void PrepareScreen(size_t image_size);
 void OpenScreen();
 void PreparePictures();
@@ -239,7 +251,15 @@ void PreparePause(NearPage& page);
 void OpenPause();
 void LogPause();
 void PrepareTerminals(NearPage& page);
+void PrepareStoryOrders(NearPage& page);
+void PrepareTaskText(NearPage& page);
+void PrepareSceneSkip(NearPage& page);
+void PrepareStorySteps(NearPage& page);
+void OpenStorySteps();
 void OpenTerminals();
+void OpenStoryOrders();
+void OpenTaskText();
+void OpenSceneSkip();
 void PrepareSceneLamps(NearPage& page);
 void OpenSceneLamps();
 void LogSceneLamps();
@@ -247,11 +267,15 @@ void PrepareTrains(NearPage& page);
 void OpenTrains();
 void LogTrains();
 void LogTerminals();
+void LogStoryOrders();
+void LogStoryVisit();
+void LogFarSeen();
 void LogTar();
 void PrepareMaterials(NearPage& page);
 void OpenMaterials();
 bool SaveAskOpen(const void* options);
 bool SavePasses(uint8_t type);
+inline bool g_saves_with_him = false;
 const char* SavingRule();
 void LogGate();
 bool CopyHolds();
@@ -280,6 +304,9 @@ void LogSame();
 void PrepareOldRoads(NearPage& page);
 void OpenOldRoads(bool two);
 void LogOldRoads();
+void PrepareMines(NearPage& page);
+void OpenMines(bool two);
+void LogMines();
 bool SameAside(const BYTE* o);
 bool CatapultReady();
 void SameOutOfSave(BYTE* m);
@@ -301,6 +328,9 @@ void PrepareNames();
 void PrepareEnemyLook();
 void PrepareHarm(NearPage& page);
 void OpenHarm();
+void PrepareBodies(NearPage& page);
+void OpenBodies();
+void LogBodies();
 void LogHarm();
 void PrepareHurt(NearPage& page);
 void OpenHurt();
@@ -363,6 +393,17 @@ void PrepareArrive();
 void PrepareHappens(NearPage& page);
 void OpenHappens();
 void LogHappens();
+void PrepareEw(NearPage& page);
+void OpenEw();
+void LogEw();
+void PrepareHostFacts(NearPage& page);
+void OpenHostFacts();
+void LogHostFacts();
+void PrepareHostScenes();
+void LogHostScenes();
+void PrepareCoffin(NearPage& page);
+void OpenCoffin();
+void LogCoffin();
 
 template <class T>
 inline T Rd(const void* p, size_t off) {
@@ -416,19 +457,23 @@ struct LeaveSave {
 inline LeaveSave g_leave;
 inline void ShipSavesAt(void* system, uint64_t* how);
 inline uint64_t SaveQueueHook(void* system, uint8_t type, uint8_t slot, int d, uint64_t e, uint64_t f, uint64_t g, uint64_t h, uint64_t i, uint64_t j) {
-    if (g_leave.open && g_leave.top < 4 && type == 4) {
+    if (ds2more::g_story_saves) return reinterpret_cast<uint64_t (*)(void*, uint8_t, uint8_t, int, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)>(g_echo.save_queue.call_original)(system, type, slot, d, e, f, g, h, i, j);
+    if (g_leave.open && g_leave.top < 4 && type == 4 && !ds2more::g_story_visits) {
         g_leave.passed = true;
         ShipSavesAt(system, &e);
         return reinterpret_cast<uint64_t (*)(void*, uint8_t, uint8_t, int, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)>(g_echo.save_queue.call_original)(system, type, slot, d, e, f, g, h, i, j);
     }
-    if (SavePasses(type)) return reinterpret_cast<uint64_t (*)(void*, uint8_t, uint8_t, int, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)>(g_echo.save_queue.call_original)(system, type, slot, d, e, f, g, h, i, j);
+    if (SavePasses(type)) {
+        if (g_saves_with_him) ShipSavesAt(system, &e);
+        return reinterpret_cast<uint64_t (*)(void*, uint8_t, uint8_t, int, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)>(g_echo.save_queue.call_original)(system, type, slot, d, e, f, g, h, i, j);
+    }
     g_echo.s.last_save_type = type;
     InterlockedIncrement64(&g_echo.s.saves_blocked);
     return 0;
 }
 inline uint64_t* UnsaveMaskHook(void* self, uint64_t* out, const void* options) {
     uint64_t* r = reinterpret_cast<uint64_t* (*)(void*, uint64_t*, const void*)>(g_echo.unsave_mask.call_original)(self, out, options);
-    if (g_leave.open) return r;
+    if (g_leave.open && !ds2more::g_story_visits) return r;
     if (SaveAskOpen(options)) return r;
     *out |= kCancelSavingBySystem;
     InterlockedIncrement64(&g_echo.s.mask_refused);
@@ -507,6 +552,7 @@ inline bool PieceAnimated(BYTE* model);
 inline bool GateAnimated(BYTE* model);
 inline void LeadAnimated(void* model);
 float SeatHurries(float dt);
+void SeatHisStays(void* model);
 inline void Animated(void* model, float dt) {
     reinterpret_cast<void (*)(void*, float)>(g_echo.animate.call_original)(model, model && model == g_echo.sam_model ? SeatHurries(dt) : dt);
     if (g_echo.off || !model) return;
@@ -514,7 +560,7 @@ inline void Animated(void* model, float dt) {
         if (model == g_echo.sam_model) SeatSits(model);
         if (model == g_echo.sam_model) Record(model, dt);
         else if (model == g_body_model) BodyAnimated(model);
-        else if (!PieceAnimated(static_cast<BYTE*>(model)) && !GateAnimated(static_cast<BYTE*>(model))) LeadAnimated(model);
+        else if (!PieceAnimated(static_cast<BYTE*>(model)) && !GateAnimated(static_cast<BYTE*>(model))) LeadAnimated(model), SeatHisStays(model);
     } __except (NoteFault(GetExceptionInformation())) {
         OurFault();
     }
@@ -763,9 +809,13 @@ inline bool PrepareEcho(BYTE* base, size_t image_size) {
     PrepareGround();
     PrepareSame(e.page);
     if (kSeat == 1) PrepareOldRoads(e.page);
+    if (kSeat == 1) PrepareMines(e.page);
     PrepareSky(e.page);
     PrepareHarm(e.page);
+    PrepareBodies(e.page);
     PrepareMap(e.page);
+    PrepareMarks(e.page);
+    PrepareRideLikes();
     PreparePresent(e.page);
     PrepareLead(e.page);
     PrepareBts();
@@ -773,8 +823,16 @@ inline bool PrepareEcho(BYTE* base, size_t image_size) {
     PrepareTar();
     PreparePause(e.page);
     PrepareTerminals(e.page);
+    PrepareStoryOrders(e.page);
+    PrepareTaskText(e.page);
+    PrepareSceneSkip(e.page);
+    PrepareStorySteps(e.page);
     PrepareSceneLamps(e.page);
     PrepareTrains(e.page);
+    PrepareEw(e.page);
+    PrepareCoffin(e.page);
+    PrepareHostFacts(e.page);
+    PrepareHostScenes();
     PrepareHappens(e.page);
     if (!e.save_queue.Prepare(e.page, base + kSaveQueue, reinterpret_cast<const void*>(&SaveQueueHook), 5) ||
         !e.unsave_mask.Prepare(e.page, base + kUnsaveMask, reinterpret_cast<const void*>(&UnsaveMaskHook), 6) ||
@@ -800,8 +858,12 @@ inline bool OpenEcho(BYTE* base) {
         (kSeat > 1 || Write8(base + kTickSlot, reinterpret_cast<uint64_t>(&TickHook)))) {
         OpenSky();
         OpenMap();
+        OpenMarks();
         OpenHurt();
         OpenHappens();
+        OpenEw();
+        OpenCoffin();
+        OpenHostFacts();
         OpenWear();
         OpenFresh();
         OpenOwners();
@@ -815,13 +877,14 @@ inline bool OpenEcho(BYTE* base) {
         OpenLost();
         OpenFound();
         OpenSame();
-        if (kSeat == 1) OpenOldRoads(g_want_apart);
+        if (kSeat == 1) OpenOldRoads(g_want_apart), OpenMines(g_want_apart);
         if (kSeat == 1) OpenTitleLook();
 #ifndef DS2COOP_HIDDEN
         if (kSeat == 1) OpenIntro(g_want_apart);
 #endif
         if (kSeat == 1 && g_want_apart) OpenMultiplayer(), OpenLeave(), OpenScreen(), OpenLanPage();
         OpenHarm();
+        OpenBodies();
         OpenShipLook();
         OpenShipPlace();
         OpenLand();
@@ -836,6 +899,10 @@ inline bool OpenEcho(BYTE* base) {
         OpenRideLead();
         OpenPause();
         OpenTerminals();
+        OpenStoryOrders();
+        OpenTaskText();
+        OpenSceneSkip();
+        OpenStorySteps();
         OpenSceneLamps();
         OpenTrains();
         OpenSeats(), OpenRideNear();
@@ -887,7 +954,7 @@ inline void EchoLogLoop(LogFn log) {
     LONG64 last_ticks = 0, last_poses = 0, last_blocked = 0, last_refused = 0, last_time = Now(), last_cost = 0, last_rec = 0;
     LONG last_faults = 0;
     bool was_recording = false;
-    for (;;) {
+    for (int round = 0;; ++round) {
         for (int i = 0; i < 10; ++i) {
             Sleep(500);
             const LONG64 b = e.s.saves_blocked, r = e.s.mask_refused;
@@ -897,6 +964,10 @@ inline void EchoLogLoop(LogFn log) {
             const bool rec = e.sam_model != nullptr;
             if (rec != was_recording) log(rec ? "recording Sam's pose: start" : "recording Sam's pose: stop"), was_recording = rec;
         }
+#if !defined(DS2COOP_HIDDEN) && !defined(DS2COOP_RELEASE)
+        if (round % 12) continue;
+#endif
+        if (kSeat > 1 && !g_pair.open) continue;
         const LONG64 now = Now(), t = e.s.ticks, p = e.s.poses, tc = e.s.tick_cost, rc = e.s.record_cost;
         const double secs = (now - last_time) * ms / 1000.0;
         const LONG64 dt = t - last_ticks, dp = p - last_poses;
@@ -982,9 +1053,10 @@ inline void EchoLogLoop(LogFn log) {
         LogFound();
         LogRoads();
         LogSame();
-        if (kSeat == 1) LogOldRoads();
+        if (kSeat == 1) LogOldRoads(), LogMines();
         LogPeople();
         LogHarm();
+        LogBodies();
         LogPuppets();
         LogPresent();
         LogLead();
@@ -994,14 +1066,25 @@ inline void EchoLogLoop(LogFn log) {
         LogTar();
         LogPause();
         LogTerminals();
+        LogStoryOrders();
+        LogStoryVisit();
+        LogFarSeen();
         LogSceneLamps();
         LogTrains();
         LogTwins();
+#ifdef DS2COOP_HIDDEN
+        LogMakers();
+        LogAsked();
+#endif
         LogCrowd();
         LogMurmurs();
         LogHurt();
         LogVolleys();
         LogHappens();
+        LogEw();
+        LogCoffin();
+        LogHostFacts();
+        LogHostScenes();
         LogNoticed();
         LogScanned();
         LogNames();
@@ -1011,6 +1094,7 @@ inline void EchoLogLoop(LogFn log) {
         LogLift();
         LogJoinText();
         LogMap();
+        LogMarks();
         LogShipLook();
         LogShipPlace();
         LogLand();

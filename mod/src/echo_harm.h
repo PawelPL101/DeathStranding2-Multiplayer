@@ -105,7 +105,7 @@ inline uint32_t AcrossAs(uint32_t attack) {
     }
 }
 inline bool GoodHarm(const Harm& e) {
-    bool good = e.name && !None(e.spot) && e.kind && (e.kind & 0xFF) < 0x40 && (e.kind >> 8) <= 6 && e.attack && AcrossAs(e.attack) == e.attack && e.hits && e.hits <= 255 && e.all <= 3;
+    bool good = e.name && !None(e.spot) && e.kind && (e.kind & 0xFF) < 0x40 && ((e.kind >> 8) <= 6 || e.kind >> 8 == kSneakType) && e.attack && AcrossAs(e.attack) == e.attack && e.hits && e.hits <= 255 && e.all <= 3;
     good = good && e.life >= 0 && e.life <= kHarmMost && e.mind >= 0 && e.mind <= kHarmMost && (e.life > 0 || e.mind > 0 || e.all || Bola(e.attack) || Shove(e.attack));
     for (float v : e.force) good = good && Within(v, kHarmMost);
     for (float v : e.place) good = good && Within(v, 5);
@@ -165,6 +165,11 @@ inline void ThreeFrom(float* to, const BYTE* r, size_t at) {
     memcpy(to, r + at, 12);
     if (!ZeroOrOne(to)) to[0] = to[1] = to[2] = 0;
 }
+inline bool HarmMachine(const BYTE* part, BYTE* body) {
+    if (Rd<const BYTE*>(part, 0) == g_echo.base + kBanditHarm) return false;
+    const BYTE* const low = PuppetLow(body);
+    return low && !IsBandit(low);
+}
 inline void NoteHarm(HarmState& h, const BYTE* part, const BYTE* body, uint64_t id, const BYTE* r) {
     if (!Rd<BYTE>(r, 0xFA)) return;
     if (!HarmIsMine(h, r, id)) return void(InterlockedIncrement(&h.others));
@@ -173,7 +178,7 @@ inline void NoteHarm(HarmState& h, const BYTE* part, const BYTE* body, uint64_t 
     if (life.there && life.now <= 0) return void(InterlockedIncrement(&h.was_dead));
     Harm e = {};
     e.id = id, e.attack = Rd<uint16_t>(r, 0xA8), e.hits = 1;
-    if (Rd<BYTE>(part, 0x8CA) && Rd<uint16_t>(part, 0x878) == e.attack) return void(InterlockedIncrement(&h.lasting));
+    if (Rd<const BYTE*>(part, 0) == g_echo.base + kBanditHarm && Rd<BYTE>(part, 0x8CA) && Rd<uint16_t>(part, 0x878) == e.attack) return void(InterlockedIncrement(&h.lasting));
     const float a = Rd<float>(r, 0), b = Rd<float>(r, 4);
     e.life = a > 0 ? a : 0, e.mind = b > 0 ? b : 0;
     if (e.life > kHarmMost || (life.there && e.life > life.most)) e.all |= 1, e.life = 0;
@@ -213,13 +218,13 @@ inline bool SleepsHere(const BYTE* part) {
     const BYTE* const low = own ? Rd<const BYTE*>(own, 0x1F0) : nullptr;
     return low && (Rd<uint32_t>(low, 0x2DC) & 0xE0000);
 }
-inline void PutHarmIn(BYTE* part, const BYTE* body, const Harm& e, float& left, bool after, BYTE* copy) {
+inline void PutHarmIn(BYTE* part, const BYTE* body, const Harm& e, float& left, bool after, BYTE* copy, bool machine) {
     alignas(32) BYTE r[0x100];
     Call<void*>(kHarmNew, static_cast<void*>(r));
     const Gauge life = LifeOf(part), mind = MindOf(part);
     float a = e.all & 1 ? life.most + 1 : e.life, b = e.all & 2 ? mind.most + 1 : e.mind;
-    if (a > 0 && RodAttack(e.attack) && (after || SleepsHere(part))) a = 0;
-    if (a > 0 && a >= left) {
+    if (!machine && a > 0 && RodAttack(e.attack) && (after || SleepsHere(part))) a = 0;
+    if (!machine && a > 0 && a >= left) {
         a = left > 1 ? left - 1 : 0;
         if (mind.there) b = mind.most + 1;
     }
@@ -252,15 +257,16 @@ inline int HarmBefore(HarmState& h, BYTE* part, HarmGiven* what = nullptr) {
     const bool bandit = Rd<const BYTE*>(part, 0) == g_echo.base + kBanditHarm;
     const int waiting = Rd<int>(part, 0x60);
     const BYTE* const list = Rd<const BYTE*>(part, 0x68);
+    const bool machine = !bandit && (waiting > 0 || h.shared.ins) && HarmMachine(part, body);
     for (int i = 0; list && i < waiting && i < 64; ++i) {
-        if (bandit) { NoteHarm(h, part, body, id, list + static_cast<size_t>(i) * 0x100); continue; }
+        if (bandit || machine) { NoteHarm(h, part, body, id, list + static_cast<size_t>(i) * 0x100); continue; }
         if (!HarmIsMine(h, list + static_cast<size_t>(i) * 0x100, id)) continue;
         InterlockedIncrement(&h.kinds);
         const LONG kind = static_cast<LONG>(Rd<const BYTE*>(part, 0) - g_echo.base);
         for (volatile LONG& k : h.other_kind)
             if (const LONG was = InterlockedCompareExchange(&k, kind, 0); !was || was == kind) break;
     }
-    if (!bandit || !h.shared.ins) return 0;
+    if ((!bandit && !machine) || !h.shared.ins) return 0;
     Harm take[kHarmAtOnce];
     int n = 0;
     AcquireSRWLockExclusive(&h.shared.lock);
@@ -276,7 +282,7 @@ inline int HarmBefore(HarmState& h, BYTE* part, HarmGiven* what = nullptr) {
     float left = life.now;
     for (int i = 0; n && list && i < waiting && i < 64; ++i) left -= fmaxf(0, Rd<float>(list, static_cast<size_t>(i) * 0x100));
     for (int i = 0; i < n; ++i) {
-        PutHarmIn(part, body, take[i], left, i > 0 || waiting > 0, what ? what->r[i] : nullptr), InterlockedIncrement(&h.given);
+        PutHarmIn(part, body, take[i], left, i > 0 || waiting > 0, what ? what->r[i] : nullptr, machine), InterlockedIncrement(&h.given);
         const LONG waited = static_cast<LONG>((h.now - take[i].at) * 1000 / g_echo.freq);
         if (waited > h.longest) h.longest = waited;
     }
@@ -307,7 +313,7 @@ inline bool IsDown(const BYTE* part) {
     const Gauge life = LifeOf(part), mind = MindOf(part);
     return (life.there && life.now <= 0) || (mind.there && mind.now <= 0);
 }
-struct BtBlow { bool on; uint64_t id; float before, given; };
+struct BtBlow { bool on; uint64_t id; float before, given, asked; };
 inline BtBlow BtBefore(BYTE* part);
 inline void BtAfter(const BYTE* part, const BtBlow& w);
 inline void HarmRunHook(BYTE* part, float step) {
@@ -324,7 +330,7 @@ inline void HarmRunHook(BYTE* part, float step) {
         } __except (FeatureFault(GetExceptionInformation(), &g_puppets.dead, "people are kept together")) {
         }
     reinterpret_cast<void (*)(BYTE*, float)>(g_harm_hook.call_original)(part, step);
-    BtAfter(part, bt);
+    if (part) BtAfter(part, bt);
     if (given && !down && !g_harm.dead) __try {
             if (IsDown(part)) InterlockedIncrement(&g_harm.downed);
         } __except (FeatureFault(GetExceptionInformation(), &g_harm.dead, "his hits do harm")) {

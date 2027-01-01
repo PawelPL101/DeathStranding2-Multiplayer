@@ -4,7 +4,24 @@ from play import *
 from play import _ptr
 def shot(name, games=("host", "g1")):
     return [ask(g, "shot %s-%s" % (name, g)).get("path") for g in games]
-def rides(g, m=60): return ask(g, "rides %d" % m)
+def rides(g, m=60):
+    r = ask(g, "rides %d" % m)
+    return r if r.get("ok") else plain_rides(g, m)
+def plain_rides(g, far):
+    from mem import Mem
+    m = _plain.setdefault(g, Mem(g)); sam = _sam(m); M = m.q(m.base + 0x623FA20); near = []; at = pos(g)
+    for i in range(min(m.i(M + 0x7950), 114)):
+        v = m.q(M + 0x30 + i * 0x110 + 0xA0)
+        if not v: continue
+        p = struct.unpack("<3d", m.rd(v + 0xE8, 24))
+        if math.dist(p, at[:3]) < far: near.append({"v": "%016X" % v, "type": m.i(v + 0x490), "at": list(p), "b8": "%016X" % (m.q(v + 0x5B8) or 0), "c0": "%016X" % (m.q(v + 0x5C0) or 0)})
+    return {"ok": True, "in": "%016X" % (m.q(sam + 0x80) or 0), "near": near}
+_plain = {}
+def _sam(m):
+    l = m.q(m.base + 0x623DF40); a = m.q(l + 0x40)
+    for i in range(min(m.i(l + 0x38), 8)):
+        p = m.q(a + 8 * i)
+        if p and m.i(p + 0x70) == 0: return m.q(p + 0x48)
 def show(g, m=60):
     r = rides(g, m)
     print(g, "in", r["in"][-8:], [(v["v"][-8:], v["type"], v["at"], "drv", v["b8"][-8:], "ctl", v["c0"][-8:], v["4e8"], v["4f4"]) for v in r["near"]])

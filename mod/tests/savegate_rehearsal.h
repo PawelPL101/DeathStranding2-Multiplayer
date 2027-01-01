@@ -239,8 +239,9 @@ static void SaveGateRehearsal(BYTE* img) {
     BYTE* const o = g_ls_build[0];
     PutD(o, 0x130, 100), PutD(o, 0x138, 200), PutD(o, 0x140, 30), memcpy(o + 0x148, straight, 36);
 
+    g_saves_alone = g_saves_together = false;
     const int types[] = {1, 2, 4, 8, 0x10, 0x40};
-    Check(!kSavesAlone && !kSavesTogether && !g_saves_alone && !g_saves_together, "saves: both openings are off in this build");
+    Check(kSavesAlone && kSavesTogether, "saves: both openings are on in this build");
     int refused = 0;
     for (int way = 0; way < 2; ++way) {
         way ? GtTogether() : GtFresh();
@@ -371,9 +372,10 @@ static void SaveGateRehearsal(BYTE* img) {
         {"no hook at the names", [] { g_owners.on = false; }}, {"the names broke", [] { g_owners.hook_dead = 1; }}, {"the owners broke", [] { g_owners.dead = 1; }}, {"not copied", [] { g_gate.copied = false; }}, {"a part asks to wait", [] { g_save_hold = 1; }},
         {"Disconnect", [] { g_leave.phase = LeavePhase::Clear; }}, {"the guest arrives", [] { g_lift.phase = LiftPhase::Travels; }}, {"the guest is asked", [] { g_lift.phase = LiftPhase::Asked; }}, {"his rope", [] { g_rope.phase = 1; }},
         {"his rope, after it", [] { g_rope.again = 1; }}, {"not looked", [] { g_gate.looked = 0; }}, {"my cargo on his shelf", [] { g_gate.shelf = 1; }}, {"on his building", [] { g_gate.stands = true; }},
-        {"cargo of his is here", [] { g_cargo_gate.count = 1; }}, {"he has cargo of mine", [] { g_cargo_gate.parks = 1; }},
+        {"cargo of his is here, and nothing keeps it out", [] { g_cargo_gate.count = 1, g_cargo_gate.on = false; }}, {"he has cargo of mine, and the same", [] { g_cargo_gate.parks = 1, g_cargo_gate.on = false; }}, {"cargo of his was in the last one", [] { g_gate.again = Now() + g_echo.freq; }},
         {"my Sam in his truck", [] { g_seats.on = true, g_seats.truck = sg_truck; }}, {"his vehicle stands here and nothing keeps it out", [] { g_his_rides.stand[0].state = static_cast<decltype(g_his_rides.stand[0].state)>(1), g_rides.saved.written = false; }}};
-    const auto whole = [&] { g_cargo_gate.count = 0, g_cargo_gate.parks = 0, g_echo.off = 0, g_guard.on = g_materials.on = g_owners.on = true, g_guard.dead = g_materials.dead = 0, g_owners.dead = g_owners.hook_dead = 0; };
+    const bool gate_was = g_cargo_gate.on;
+    const auto whole = [&] { g_cargo_gate.count = 0, g_cargo_gate.parks = 0, g_cargo_gate.on = gate_was, g_gate.again = 0, g_echo.off = 0, g_guard.on = g_materials.on = g_owners.on = true, g_guard.dead = g_materials.dead = 0, g_owners.dead = g_owners.hook_dead = 0; };
     closed = 0;
     for (const Case& c : wait) {
         GtTogether();

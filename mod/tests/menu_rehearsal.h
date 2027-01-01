@@ -220,8 +220,10 @@ static void MenuRehearsal(BYTE* img) {
     const uint16_t hp = PrFreePort();
     PrOpen(&host, PrPair(PairRole::Host, 1, hp, 0, 0), kModBuild, 0xA001);
     host.wire.line->me.game = g_echo.size;
+    g_host_loads = 0;
     g_lan.wants = PairRole::Join, LfOpen(&g_lan.find, g_echo.size, kModBuild, {hp});
     for (int i = 0; i < 600 && !g_lan.made; ++i) LineStep(false, nullptr, true), Sleep(4);
+    if (!g_lan.made) printf("      (wants %d, nets %d to port %d, asked %d, games %d fit %d, refused %u, unsent %u, home only %d, error %s, host state %d)\n", static_cast<int>(g_lan.wants), g_lan.find.nets, NetOrder(g_lan.find.to[0].sin_port), g_lan.find.asked != 0, g_lan.find.count, g_lan.find.games[0].fit, static_cast<unsigned>(g_lan.find.refused), static_cast<unsigned>(g_lan.find.unsent), g_lan.home_only, g_lan.find.error ? g_lan.find.error : "none", static_cast<int>(PrState(&host)));
     Check(g_lan.made && g_lan.pair.role == PairRole::Join && g_lan.pair.his_port == hp && g_lan.ours && g_lan.find.s == INVALID_SOCKET, "menu: Join finds the game at home, calls it, and stops looking");
     ClosePairWire(&host.wire), LeaveMenuLine();
 

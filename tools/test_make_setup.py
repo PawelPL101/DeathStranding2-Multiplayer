@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory(prefix='ds2coop-zip-') as top:
     put(built, b'MZ a made-up installer' * 500), put(made, b'an older zip')
     zipped = m.make_zip(built, made)
     with zipfile.ZipFile(made) as z:
-        check(z.namelist() == ['setup.exe', 'credits.txt'] and b'TrollTaylor' in z.read('credits.txt') and b'VectorMan896' in z.read('credits.txt') and z.read('setup.exe') == open(built, 'rb').read() and zipped == open(made, 'rb').read(),
+        check(z.namelist() == ['setup.exe', 'README.txt', 'credits.txt'] and b'TrollTaylor' in z.read('credits.txt') and b'VectorMan896' in z.read('credits.txt') and z.read('setup.exe') == open(built, 'rb').read() and zipped == open(made, 'rb').read(),
               'zip: it holds the program under the name setup.exe, byte for byte, whatever the built file is called, and the credits; an older zip does not stay')
 
 with tempfile.TemporaryDirectory(prefix='ds2coop-dist-') as top:

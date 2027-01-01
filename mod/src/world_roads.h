@@ -4,6 +4,7 @@ namespace ds2coop {
 
 constexpr uint32_t kRoadGive = 0x1305630;
 constexpr uint32_t kRoadNow = 0x13055D0;
+constexpr uint32_t kMineGive = 0x1302FF0, kMineNow = 0x1302F90;
 constexpr uint32_t kRoadCan = 0x128DE00;
 constexpr uint32_t kRoadNeeds = 0x12920F0;
 constexpr uint32_t kRoadTerminal = 0xDA4590;
@@ -70,10 +71,13 @@ inline void SetRoadTable(Tables* all, const TableSet& in) {
 }
 
 inline bool RoadKind(BYTE kind) { return kind == 0xD || kind == 0x19; }
+inline bool MineKind(BYTE kind) { return kind == 0x11 || kind == 0x12; }
+inline int MineOwnLevel(BYTE* o);
 inline BYTE* RoadWayIn(BYTE* o) {
     BYTE* const in = o + (o[0x28] == 0xD ? 0x420 : 0x428);
     const BYTE* const t = Rd<const BYTE*>(in, 0);
-    return t && Rd<const BYTE*>(t, 0x20) == g_echo.base + kRoadNow && Rd<const BYTE*>(t, 0x28) == g_echo.base + kRoadGive ? in : nullptr;
+    const bool mine = MineKind(o[0x28]);
+    return t && Rd<const BYTE*>(t, 0x20) == g_echo.base + (mine ? kMineNow : kRoadNow) && Rd<const BYTE*>(t, 0x28) == g_echo.base + (mine ? kMineGive : kRoadGive) ? in : nullptr;
 }
 inline void RoadOthers(const BYTE* o, int* sum) {
     memset(sum, 0, 24);
@@ -95,7 +99,7 @@ inline int FindRoads(Roads& s, BYTE* m) {
         for (int i = 0; names && all && i < count && i < kBuildLimit; ++i) {
             const uint64_t name = Rd<uint64_t>(names, static_cast<size_t>(i) * 8);
             BYTE* const o = Rd<BYTE*>(all, static_cast<size_t>(name >> 41 & 0x7FFF) * 8);
-            if (!o || Rd<uint64_t>(o, 0x68) != name || !RoadKind(o[0x28]) || !Rd<uint32_t>(o, 0x70) || Rd<uint32_t>(o, 0x70) >= kFirstNumber) continue;
+            if (!o || Rd<uint64_t>(o, 0x68) != name || !(RoadKind(o[0x28]) || MineKind(o[0x28])) || !Rd<uint32_t>(o, 0x70) || Rd<uint32_t>(o, 0x70) >= kFirstNumber) continue;
             n < kRoads - 1 ? (void)(s.found[n++] = o) : (void)++s.no_room;
         }
     } __finally {
@@ -106,7 +110,7 @@ inline int FindRoads(Roads& s, BYTE* m) {
 inline void RoadSeen(Roads& s, Road& r, BYTE* o) {
     int own[6], others[6];
     memcpy(own, o + 0x280, 24), RoadOthers(o, others);
-    const int level = o[0x3F5];
+    const int level = MineKind(o[0x28]) ? MineOwnLevel(o) : o[0x3F5];
     const uint64_t name = Rd<uint64_t>(o, 0x68);
     const bool anew = r.object && (s.away || r.object != o || r.name != name);
     const bool other = r.object && (r.object != o || r.name != name || s.worlds != g_builds.worlds);
@@ -152,9 +156,10 @@ inline void RoadPut(Roads& s, const Road& his, Road* mine) {
     BYTE* const o = mine ? mine->now : nullptr;
     if (!o) return wait(RoadWaits::Unknown);
     BYTE* const in = RoadWayIn(o);
-    BYTE* const c = in ? Rd<BYTE*>(in, 8) : nullptr;
+    const bool dig = o && MineKind(o[0x28]);
+    BYTE* const c = in ? Rd<BYTE*>(in, dig ? 0x20 : 8) : nullptr;
     if (mine->sent && c && (Rd<int>(c, 0x100) || c[0x110] || AnyOf(reinterpret_cast<const int*>(c + 0xC4)))) {
-        if (!c[0x110]) Call<void>(kRoadNow, in);
+        if (!c[0x110]) Call<void>(dig ? kMineNow : kRoadNow, in);
         return wait(RoadWaits::NotLoaded);
     }
     if (mine->sent) {
@@ -186,12 +191,14 @@ inline void RoadPut(Roads& s, const Road& his, Road* mine) {
     GetSystemTimeAsFileTime(&t);
     const int64_t micro = static_cast<int64_t>(static_cast<uint64_t>(t.dwHighDateTime) << 32 | t.dwLowDateTime) / 10 + 0xB36168B6A58000;
     const int nobody = 0;
-    Call<void>(kRoadGive, in, micro, static_cast<const int*>(put), &nobody);
-    Call<void>(kRoadNow, in);
+    Call<void>(dig ? kMineGive : kRoadGive, in, micro, static_cast<const int*>(put), &nobody);
+    Call<void>(dig ? kMineNow : kRoadNow, in);
 }
 inline void RoadsStep(Roads& s, const BuildIn& in) {
     BYTE* const m = Global(kBuildings);
     if (!in.world) s.away = true;
+    static_assert(kRoads == 512);
+    ds2more::g_road_open[kSeat - 1] = in.world && in.plays;
     if (!in.world || !m || in.now - s.looked < g_echo.freq / 2) return;
     s.looked = in.now;
     if (!s.run) s.run = static_cast<uint32_t>(in.now / (g_echo.freq / 1000 + 1)) + ++s.runs, s.run += !s.run, s.peer = 0;
@@ -223,6 +230,13 @@ inline void RoadsStep(Roads& s, const BuildIn& in) {
         Road* const r = RoadOf(s.mine, h.number, i);
         if (r && r->now && r->level != h.level && !s.differ++) s.differ_number = static_cast<int>(h.number), s.differ_mine = r->level, s.differ_his = h.level;
         RoadPut(s, h, r);
+    }
+    for (int i = 1; i < kRoads; ++i) {
+        const Road& h = s.his[i];
+        const bool good = in.plays && h.state == 2 && h.run == s.peer && h.to == s.run;
+        ds2more::g_road_level[kSeat - 1][i] = {good ? h.number : 0, good ? h.level : 0};
+        Road& r = s.mine[i];
+        if (const int more = r.state && r.now ? ds2more::RoadLevelOf(r.number, kSeat) : 0; more > r.level) r.level = more;
     }
 }
 inline void RoadsStep(bool world) {

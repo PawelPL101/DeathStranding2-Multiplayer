@@ -1,0 +1,42 @@
+{
+ "text": "Host with an old save of the story, guest with his own",
+ "user_settings": true,
+ "timeout": 5400,
+ "stagger": 5,
+ "leave_cpus": 4,
+ "ram_gb": 6.5,
+ "games": [
+  {
+   "name": "host",
+   "save": "story",
+   "set": {
+    "game": {
+     "start": "continue"
+    }
+   }
+  },
+  {
+   "name": "g1",
+   "save": "storyg",
+   "set": {
+    "game": {
+     "start": "continue"
+    }
+   }
+  },
+  {
+   "name": "g2",
+   "save": "storyg",
+   "set": {
+    "game": {
+     "start": "continue"
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "sleep": 5000
+  }
+ ]
+}

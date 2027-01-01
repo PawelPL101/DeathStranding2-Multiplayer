@@ -121,7 +121,7 @@ static void OwnersRehearsal(BYTE* img) {
         static NearPage page;
         Detour keep[3] = {g_owners.usage, g_owners.accounts, g_owners.likes}, grades[3] = {g_grades.profile, g_grades.copy, g_grades.bridge}, window = g_likes_shown.copy;
         g_grades.profile.Disable(), g_grades.copy.Disable(), g_grades.bridge.Disable();
-        g_likes_shown.copy.Disable(), g_owners.usage.Disable(), g_owners.accounts.Disable(), g_owners.likes.Disable(), g_cargo_owner.name.Disable();
+        g_likes_shown.copy.Disable(), g_owners.usage.Disable(), g_owners.accounts.Disable(), g_owners.likes.Disable(), g_cargo_owner.name.Disable(), g_happens.line.Disable();
         bool off = page.Allocate(img, 0x1000);
         PrepareOwners(page), off = off && g_owners.on && g_grades.on;
         for (uint32_t at : {0xB59318u, 0x12DF848u, 0x12DF872u, 0xC52918u, 0xC529E1u, 0x1E1B6F8u, 0x1E1B9A4u, 0xC50F88u, 0xC50B1Cu, 0xC5419Fu, 0xC53AA8u, 0xC53BF8u, 0x127B4DCu, 0x127D694u, 0x127D73Du, 0x1E174F0u, 0xC522E8u, 0x1E16BEAu,
@@ -143,7 +143,7 @@ static void OwnersRehearsal(BYTE* img) {
         Check(shown_on && windows && g_likes_shown.on, "likes: one byte that differs, and only the shared number in the windows stays off");
         g_likes_shown.copy = window;
         g_owners.usage = keep[0], g_owners.accounts = keep[1], g_owners.likes = keep[2], g_owners.on = true;
-        g_grades.profile = grades[0], g_grades.copy = grades[1], g_grades.bridge = grades[2], g_grades.on = true, OpenOwners(), OpenCargoOwner();
+        g_grades.profile = grades[0], g_grades.copy = grades[1], g_grades.bridge = grades[2], g_grades.on = true, OpenOwners(), OpenCargoOwner(), g_happens.line.Enable();
         Check(off && g_owners.on, "owners: one byte that differs, and only this part stays off");
     }
     const uint32_t stands[] = {0xA19D0, 0xA2E20, kBuildFind, kBuildRemove, kBuildDrop, 0x2206B30, kSetText, kFreeText, kAccountMake, kAccountGive, kAccountDrop, 0xC4D8A0, 0x13A9110, kLikeNotNow, kLikeLine};

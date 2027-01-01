@@ -1,0 +1,26 @@
+{
+ "text": "One game with the save in testenv-saves/pick; stays open for commands",
+ "user_settings": true,
+ "timeout": 3200,
+ "leave_cpus": 6,
+ "ram_gb": 7.5,
+ "games": [
+  {
+   "name": "host",
+   "save": "pick",
+   "set": {
+    "session": {
+     "role": "off"
+    },
+    "game": {
+     "start": "continue"
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "sleep": 3000
+  }
+ ]
+}

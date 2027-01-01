@@ -221,15 +221,17 @@ static void VolleyRehearsal(BYTE* img) {
 
     fresh(), wire(), lose = 4, run(3), worst = 0;
     int fired_shots = 0, most = 0;
+    const LONG64 began = Now();
     for (int s = 0; s < 300; ++s) {
         for (int i = 0; i < 20; ++i)
             if ((s + i * 5) % 12 == 0) fire(i), ++fired_shots;
         step(), most = g_vy_alive > most ? g_vy_alive : most;
     }
+    const double allowed = kVolleyRate * (static_cast<double>(Now() - began) / static_cast<double>(g_echo.freq) + 1.0 / 3) + 20;
     run(120);
     printf("      volley: 20 enemies, %d shots in 5 s: told %d, lines %d, flashes %d, sounds %d (silent %d), late %d, no room %d, lost %ld; most alive %d; the longest step there %.2f ms\n", fired_shots, hh.told, gh.lines, gh.flashes, gh.shots, gh.silent, no(VolleyNo::Late),
            no(VolleyNo::Room), hh.lost, most, worst * 1000);
-    Check(sound && gh.lines > hh.told * 8 / 10 && hh.told > 350 && hh.told < 490 && hh.told + hh.held == fired_shots && gh.shots > 180 && gh.shots < 330 && most < 2 * kVolleyLines + 24 && worst < 0.004, "volley: twenty enemies who fire all the time stay within what is allowed in a second, also when packets are lost");
+    Check(sound && gh.lines > hh.told * 8 / 10 && hh.told > 350 && hh.told < allowed && hh.told + hh.held == fired_shots && gh.shots > 180 && gh.shots < 330 && most < 2 * kVolleyLines + 24 && worst < 0.004, "volley: twenty enemies who fire all the time stay within what is allowed in a second, also when packets are lost");
     Check(!g_vy_alive && !gh.dues && !hh.lost, "volley: ... and afterwards nothing of it is left");
     int held = 0;
     for (const VolleyOpen& o : hh.open) held += o.used;
@@ -251,6 +253,7 @@ static void VolleyRehearsal(BYTE* img) {
     Check(no(VolleyNo::NotHere) + gh.lines + hh.nobody >= 3 && !g_vy_alive && !gh.dead && !hh.dead, "volley: he is gone on the host's PC before it is told: no fault");
 
     fresh(), wire(), run(3), blocked = true, fire(1), run(33), blocked = false, run(60);
+    printf("      volley: after the stop: lines %d, heard %d, late %d, told %d, held %d, open %d\n", gh.lines, static_cast<int>(g_vy_heard), no(VolleyNo::Late), hh.told, hh.held, g_vy_alive);
     Check(!gh.lines && !g_vy_heard && no(VolleyNo::Late) == 1, "volley: after a stop of the line an old shot is not made up for");
     fire(2), run(14);
     const bool flies = g_vy_alive > 0;

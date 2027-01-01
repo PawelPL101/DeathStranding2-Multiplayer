@@ -128,6 +128,8 @@ static void LeaveRehearsal(BYTE* img) {
     static BYTE body[8];
     const auto step = [](int n = 1) { for (int i = 0; i < n; ++i) LsGame(), LeaveStep(); };
 
+    const bool alone_was = g_saves_alone, together_was = g_saves_together;
+    g_saves_alone = g_saves_together = false;
     for (const bool guard : {true, false}) {
     g_guard.on = guard;
     printf(guard ? "  -- with the save guard\n" : "  -- in the old way, without its hooks\n");
@@ -224,7 +226,7 @@ static void LeaveRehearsal(BYTE* img) {
     LsFresh(), Put(g_ls_gs, 0x160, 0x40000004ull | 1ull << 57 | 1ull << 58 | 1ull << 60 | 8), LsOpens(), LsPress(), step(2);
     const bool near_enemies = !g_ls_texts && g_ls_queued == 1;
     LsFresh(), Put(g_ls_gs, 0x160, 0x40000004ull | 1ull << 10), LsOpens();
-    const bool says = g_ls_texts == 1 && !g_ls_promises && !strcmp(g_ls_text, "Your progress could not be saved. Your last save is kept.");
+    const bool says = g_ls_texts == 1 && !g_ls_promises && !strcmp(g_ls_text, kNotSavedNow);
     LsPress(), step(3);
     const bool leaves = g_ls_yes == 1 && !g_ls_queued && !SaveWaits();
     Check(near_enemies, "disconnect: near enemies, BTs and in a private room it still saves");
@@ -461,6 +463,7 @@ static void LeaveRehearsal(BYTE* img) {
     Check(!g_ls_wrong && !g_leave_dead, "disconnect: the game's functions got what they expect, and nothing of it broke");
     }
 
+    g_saves_alone = alone_was, g_saves_together = together_was;
     CloseLeave();
     for (const Kept& k : kept) PutBack(img + k.at, k.was, 14);
     for (int i = 0; i < 11; ++i) SetGlobal(globals[i], global_was[i]);

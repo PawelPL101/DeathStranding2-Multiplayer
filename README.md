@@ -1,129 +1,103 @@
+<div align="center">
+
+<img src="media/logo.png" width="140" alt="Logo: four points on one strand">
+
 # Death Stranding 2: Multiplayer
 
-# ⚠️ EARLY ALPHA. EXPECT A LOT OF BUGS.
+**Play *Death Stranding 2: On the Beach* together. One world, up to four Sams.**
+
+[![Discord members](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Fv10%2Finvites%2FYw6zgAzrBh%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=Discord&suffix=%20members&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/Yw6zgAzrBh)
+[![Discord online](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Fv10%2Finvites%2FYw6zgAzrBh%3Fwith_counts%3Dtrue&query=%24.approximate_presence_count&label=online&color=3BA55D)](https://discord.gg/Yw6zgAzrBh)
+[![Game version](https://img.shields.io/badge/game-1.10.89.0%20(Steam)-F2B25C)](https://store.steampowered.com/app/3280350/)
+[![License](https://img.shields.io/badge/license-GPL--3.0-8FB8DE)](LICENSE)
+
+[Discord](https://discord.gg/Yw6zgAzrBh) · [What works](#what-works) · [Known bugs](#known-bugs) · [Building it](#building-it-yourself) · [Credits](#credits)
 
 ![Two players in one world](media/two-players.webp)
 
-*Proof that this really works: two PCs, one world, recorded in the real game.*
+*Recorded in the real game, on two PCs.*
 
-**[Join the Discord](https://discord.gg/Yw6zgAzrBh)** for news, bug reports and to find people to play with.
+</div>
 
-A fan-made co-op mod for **Death Stranding 2: On the Beach** on PC. It is unfinished, a lot of it is broken, and it can crash.
+> [!NOTE]
+> **This is unfinished work towards build 73.** Build 72 was played over the internet on 31 December and had a lot of bugs. Many of them are changed here, but this state has not been played by two people yet, and the full test run has not been done. Play with a copy of your saves.
 
-This is the source code only. **There is no download to play yet.**
+A free, fan-made co-op mod for the PC version of **Death Stranding 2: On the Beach**. One player hosts, up to three join from the game's own menu, and everybody walks, drives, builds, fights and delivers in the same world.
 
-*As of December 30, 2026, build 71*
+## What works
 
-Build 71 is the newest code. **Nobody has played it with two PCs yet.** It was tried in two and three hidden games on one PC, and some of its automatic tests are out of date and fail. So this page says for every part how it was tested.
+| | |
+|---|---|
+| **Together** | 2 to 4 players. The host's world counts. Everybody keeps their own save, story, gear, skills, stars and likes |
+| **Story** | The host plays the story. Before a story scene everybody is asked whether they want to watch. If yes, you are in the same scene at the same moment, and afterwards you are back on the exact spot where you stood |
+| **Scenes** | Skipping is a vote, the host can always skip. Only the host's pause stops a scene, and it stops it for all |
+| **Story fights** | Who comes along fights at the host's side, with one life bar for everybody |
+| **Enemies** | MULEs and armed survivalists, their trucks, Ghost Mechs with their dogs, bikes and mines, BTs, catchers: the same ones, in the same place, for everybody |
+| **Cargo** | See, take, carry and throw what others have put down, with the owner's name on it. Also the cargo of somebody's order: carry it for them, they hand it in. Post boxes, MULE post boxes and facility shelves are shared, one player at a time |
+| **Vehicles** | Trucks, bikes, floating carriers, the Coffin Board, and a passenger seat in every truck |
+| **Buildings** | Printing, upgrades, roads, monorails, safe houses, bridges, ropes, ladders, likes and Porter Grade |
+| **World** | The same time, weather, river floods, gate quakes and their warnings. Sandstorms: see [known bugs](#known-bugs) |
+| **DHV Magellan** | Travel together when all say yes. Nobody boards or leaves early |
+| **Saving** | The game saves by itself, as it always does. The others' things never get into your save |
+| **Comfort** | Keyboard and controller, photo mode, a warning when a connection is unstable |
 
-## What you can do together
+## Playing over the internet
 
-- **2 players, or up to 4**, over LAN. One hosts, the others join from the game's own menu. The host's world counts
-- Everybody walks, drives, builds, fights and carries cargo in the same world, at the same time
-- Everybody keeps their own save, story, gear and skills
+**Multiplayer > Online** in the title menu shows all open games. Host a game as **Public**, **Friends only** or **Private** with a code and a password, or invite friends through Steam. Every game shows in which episode of the story its host is, and games further on than your own story are hidden until you want to see them.
 
-## Played on two PCs
+**LAN** works without the internet, for PCs in one home.
 
-This worked in real sessions with two people, in older builds:
+Nobody ever sees your address.
 
-- The Multiplayer menu, joining over LAN, and "NAME has connected" on the screen
-- Sessions without a crash or a lost connection (the longest was 84 minutes)
-- Disconnect, which saves the game and then leaves
-- The other player as a second Sam who moves live, with their own outfit, boots and gear, and their sounds, footprints and splashes
-- You bump into each other instead of walking through (mostly)
-- Their icon and name on the map
-- Same time of day and weather
-- Many of the other player's buildings, ladders and ropes, with their name on them, and likes both ways
-- Traveling together on the DHV Magellan, when both say yes
-- MULEs and other people in the same place, their gun sounds, and the other player's voice lines
-- Seeing each other from far away, also at facilities one of you has not reached yet
+## How to install
 
-## Works in hidden test games, not played on two PCs yet
+1. Close the game.
+2. Download the zip from the [releases](https://github.com/PawelPL101/DeathStranding2-Multiplayer/releases) and open `setup.exe`.
+3. Press **INSTALL**. Your saves are copied first.
+4. Start the game through Steam and open **MULTIPLAYER** in the title menu.
 
-This was seen working in two or more real copies of the game on one PC. Between two PCs it can still break.
+To remove it, open `uninstall.exe` and press **REMOVE**. The game is then as it was before.
 
-**Enemies**
+**You need**
 
-- **MULEs and other people:** the same ones, in the same place, doing the same thing for everybody. Their shots and spears hit all players. Knocked out or tied up by one player counts for all. A kill is a kill only for the one who did it; for the others that enemy is knocked out
-- **MULE trucks:** the same truck with the same crew. Anybody can steal it, a second player can get in, and its mounted gun aims and fires the same for everybody
-- **BTs:** the floating ones are in the same place for up to three players tried so far, and hits add up. The hits came from a test command, not from a weapon
-- **Caught by a BT:** the others see the tar and the ones who drag you
-- **Catchers:** one fight for everybody. Anybody can start it, hits add up, and it is over for all when it dies. If it kills one player, the others fight on, and you are back in it when you return
-- **Voidouts:** the crater of one player opens for the others too, at the same moment, and the rain and the BTs around it are gone for everybody. It waits while you stand in it or have built something there, it stays out of your save, and it is gone when that player leaves
-
-**Vehicles**
-
-- Trucks and bikes are in the same place for everybody and drive smoothly, also when you drive one that belongs to another player
-- **Passenger seat:** get in next to the driver, and get off again, even while it drives. Trucks only, bikes have no second seat
-- Vehicles of online porters are there for everybody, with their name, grade and likes
-- **Coffin Board:** smooth, solid and parked in the same place. If your save is already full of boards from online porters, the one farthest away makes room
-
-**Cargo, tools and skills**
-
-- What one player puts down, throws or offloads, the others see and can take, with the name of the owner on it. Floating carriers too
-- When a player leaves, cargo of theirs in your hands is put down beside you
-- Only one player can use a rope at a time, and everybody sees it in the same place, also when it is thrown back
-- Many ladders and climbing anchors close together
-- Placing, climbing and folding up a ladder looks the same for everybody
-- Scan another player with the Odradek and they get a blue outline
-- Most APAS Enhancements only change your own Sam. The ones that others can notice, like Battery Discharger, Self-Driving and Cargo Grenades, were tried and work
-
-**Buildings**
-
-- A building that is being printed is seen by everybody, for as long as it takes. So are its upgrades, its look and taking it down
-- **Safe houses:** the others can walk on one, go in and use its private room
-- **Roads and monorails:** you can use the ones the host has finished, and add materials together. Trains run at the same time for everybody, and a second rider gets a train of their own
-- Likes: everybody sees the same number on a building. After a restart the likes of the others are gone from it
-- Porter Grade: star, grade and numbers of the builder on the sign
-
-**DHV Magellan, facilities and rooms**
-
-- **Terminals:** one player at a time, the others read who is using it. They see the cargo lift and the hologram
-- Stars and orders are each player's own
-- "Land DHV Magellan" as a button in the game's own list, on keyboard and controller, only close to the ship
-- The ship's garage and private room: gate, vehicle lift, round door and lights move for everybody
-- The facility lift: the others see it go down and come back up with you, and can ride along
-- The window of the private room shows the host's day or night
-
-**Joining and leaving**
-
-- Joining or hosting opens the game's own list of saves, with pictures, and loads the one you pick
-- A host shows up in the list once their world is loaded
-- **Pausing:** the game goes on while somebody is in a menu. It stands still only when everybody is in one
-- Leaving, coming back, and the host leaving, with up to 4 players
-
-## Written, but never seen working
-
-- When the host leaves or the connection is lost, your progress should be saved, and a message should say why. In the last session on two PCs nothing was saved, and it was changed since
-- A player who joins should be taken to the closest facility, even one they have not reached
-- Four players in build 71: it was tried with three
+- Windows, and the Steam version of the game, 1.10.89.0
+- Your own copy of the game for every player
+- The same version of the mod on every PC
 
 ## Known bugs
 
-- The sound of the exoskeleton is wrong
-- Roads that only a joining player has built don't show up for the host
-- Floating carriers left by online players, and deliveries that each player's own story puts into the world, are not the same for everybody
-- When two players hit a BT and a third one arrives in the middle of it, some hits can count twice for them
+**Still open**
 
-These were seen on two PCs in older builds. The code was changed since, but nobody has checked:
+- Getting off as a passenger while the driver is parked did not work in a real session. We could not make it happen again yet
+- When both worlds have the same online vehicle and one player drives it away, both see two of them
+- The windows of private rooms can show another time of day than the other player has
+- Some enemies, Ghost Mechs among them, can be asleep or stand elsewhere in the other game, and some BTs can be in one game only
+- Some sounds of the other player (shots, Ordradek) are heard as your own, or twice
+- Cargo on monorails is not the same for both
+- Some things of the host's story orders are not there for the guest
 
-- The other player disappears while they are not even far away
-- Parked vehicles disappear, look badly damaged, or don't show up
+**Changed here, and not tested enough**
 
-And more. This list is not complete.
+- Sandstorms and the look of facilities follow the host (`mod/src/host_scenes.h`). It compiles and has never run in the game
+- Disconnect in the pause menu, the stutter in story scenes, and the moments after a scene
+- Likes on other porters' vehicles were only tested with Coffin Boards
+- 3 and 4 players with any of the changes since build 72
 
-## Not done
+**Changed here, and seen working in two hidden games on one PC**
 
-- Playing over the internet with Steam
-- The boss fights of the story together
-- Story missions together
+- The camera stays still behind the pause menu, and the time goes on the same for both in the menu and on the map
+- No double truck, the passenger stays seated when the driver gets off, and the driver's seat stays still
+- Markers and routes show up for the other player, on the map and in the world
+- Joining again after a crash or a disconnect
 
-## What it is made for
+If you find another one, tell us on [Discord](https://discord.gg/Yw6zgAzrBh) and send the log that `get-log.exe` puts on your Desktop.
 
-- Windows
-- The Steam version of the game, version 1.10.89.0
-- All players need the same build of the mod
-- While you play together, the game does not save by itself. Use **Disconnect** in the pause menu: it saves, then it leaves. If the game crashes, everything since the last save is lost
+## Limits
+
+- Story orders are taken and handed in by the host. All other orders are each player's own, and you can carry each other's cargo for them
+- Somebody who joins in the middle of a boss fight comes along from the next story scene on
+- The large jellyfish are each game's own
+- Two and three players were tested the most, four the least
 
 ## Building it yourself
 
@@ -143,6 +117,7 @@ python tools\mod_check.py
 | `installer` | setup, uninstall and log fetcher |
 | `tools` | building, packing and testing |
 | `livetest`, `mod/hidden` | testing in the real game with two to four hidden copies on one PC, see [livetest/README.md](livetest/README.md) |
+| `livetest/suite` | the checks that run in those hidden games: `python -X utf8 run.py CHECK`, and `--prove BREAK` to see a check fail without its fix. They need saves of your own |
 
 ## Who made this
 

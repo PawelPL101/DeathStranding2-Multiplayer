@@ -8,6 +8,7 @@
 #include <vector>
 #include "../../mod/src/known_game.h"
 #include "../../mod/src/release_kind.h"
+#include "../../mod/src/same_copies.h"
 #include "coop_text.h"
 #include "release_words.h"
 
@@ -415,6 +416,7 @@ struct Backup {
     int files = 0;
     uint64_t bytes = 0;
     int links = 0;
+    int shared = 0;
     wstring problem;
 };
 struct Tree {
@@ -539,6 +541,7 @@ inline Backup BackUpSaves(const Env& e, const Progress& say) {
                                 : "A complete copy of the saves: " + std::to_string(b.files) + " files, each compared with its original byte for byte.\r\n";
     WriteWhole(Join(to, kCopyDone), reinterpret_cast<const BYTE*>(done.data()), done.size());
     b.ok = true, b.dir = to;
+    b.shared = ds2coop::ShareWithBefore(home, to).files;
     return b;
 }
 
@@ -702,7 +705,7 @@ inline Outcome Install(const Env& e, const Payload& p, const wstring& game, cons
         if (!IsPayload(ModPath(game), p)) {
             const bool back = PutBack(game, was);
             return Fail(o, nothing, {L"The mod file was gone or changed right after it was written. A security program on this PC has probably taken it.",
-                                     L"Do not switch your antivirus off. Tell PawelPL101 what it said.",
+                                     L"Do not switch your antivirus off. Send what it said to contact.pawelpl101@gmail.com.",
                                      back ? L"Everything in the game folder was put back as it was." : L"Putting things back failed too: look into the game folder for winhttp.dll and the ds2coop folder."});
         }
     }
@@ -843,7 +846,7 @@ inline Outcome GetLog(const Env& e, const wstring& game) {
     o.ok = true, o.title = L"THE LOG IS ON YOUR DESKTOP", o.file = path;
     const size_t slash = path.find_last_of(L'\\');
     o.lines.push_back(path.substr(slash == wstring::npos ? 0 : slash + 1));
-    o.lines.push_back(L"Send that file to PawelPL101.");
+    o.lines.push_back(L"Need help? Send that file to contact.pawelpl101@gmail.com.");
     return o;
 }
 

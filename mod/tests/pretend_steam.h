@@ -1,7 +1,7 @@
 #pragma once
 
 enum { kPsFriends, kPsLobbies, kPsMessages, kPsRelay, kPsUser, kPsUtils, kPsFaces };
-constexpr int kPsPcs = 4, kPsFlights = 4096, kPsLobbyRoom = 8, kPsKeys = 6, kPsCalls = 16;
+constexpr int kPsPcs = 6, kPsFlights = 4096, kPsLobbyRoom = 8, kPsKeys = 20, kPsCalls = 16;
 constexpr uint64_t kPsIds = 0x0110000100000000ull + 7340000;
 constexpr BYTE kPsAddress[4] = {203, 0, 113, 77};
 
@@ -34,13 +34,15 @@ struct PsFlight {
     uint32_t serial;
     BYTE data[1400];
 };
-struct PsData { char key[16], value[32]; };
+struct PsData { char key[16], value[512]; };
 struct PsLobby {
     uint64_t id;
     int kind, most, owner, member[kPsPcs], members;
     int64_t since[kPsPcs + 1];
     PsData data[kPsKeys], before[kPsKeys];
     int64_t written;
+    char says[kPsPcs + 1][512];
+    bool hand;
 };
 struct PsCall {
     uint64_t id;
@@ -65,12 +67,17 @@ struct PsPc {
     int waits;
     PsEnd to[kPsPcs + 1];
     SteamLobby lobby;
+    ds2more::Online seats;
     bool friends[kPsPcs + 1];
     uint32_t plays;
     PsCall call[kPsCalls];
     PsCopy copy[kPsLobbyRoom];
     SteamListener* listener;
     SteamInvite invited;
+    PsData want[4];
+    int wants, want_most;
+    uint64_t found[kPsLobbyRoom], invites[4];
+    int finds, invited_many;
     uint64_t let_in;
 };
 struct PsFaults { volatile LONG wrong_self, wrong_who, twice, late_lock, not_built, too_big, wrong_thread, wrong_call, listens_twice; };
@@ -290,7 +297,7 @@ static uint32_t PsApp(void* self) { return PsOf(self, kPsUtils) ? 3280350u : 0u;
 static uint64_t PsNotBuilt() { return InterlockedIncrement(&g_ps.bad.not_built), 0; }
 
 static thread_local int t_ps_runs = 0;
-static thread_local char t_ps_text[32];
+static thread_local char t_ps_text[512];
 static PsPc* PsRuns(void* self, int kind) {
     PsPc* const p = PsOf(self, kind);
     if (p && t_ps_runs != PsIndex(p)) InterlockedIncrement(&g_ps.bad.wrong_thread);
@@ -316,7 +323,7 @@ static void PsGo(PsLobby& l, int pc) {
     for (int i = 0; i < l.members; ++i)
         if (l.member[i] != pc) l.member[kept++] = l.member[i];
     if (kept != l.members) InterlockedIncrement(&g_ps.left);
-    l.members = kept;
+    l.members = kept, l.says[pc][0] = 0;
     if (!kept) l = PsLobby{};
     else if (l.owner == pc) l.owner = l.member[0];
 }
@@ -348,7 +355,7 @@ static bool PsFriendPlays(void* self, uint64_t who, void* game24) {
     const uint64_t app = g_ps.pc[b].plays;
     uint64_t lobby = 0;
     for (const PsLobby& l : g_ps.lobbies)
-        if (l.id && PsIn(l, b) && PsNow() - l.since[b] > 1000ll * g_ps.lag) lobby = l.id;
+        if (l.id && l.kind != 3 && PsIn(l, b) && PsNow() - l.since[b] > 1000ll * g_ps.lag) lobby = l.id;
     memcpy(game24, &app, 8), memcpy(static_cast<BYTE*>(game24) + 8, kPsAddress, 4), memcpy(static_cast<BYTE*>(game24) + 16, &lobby, 8);
     return true;
 }
@@ -425,6 +432,51 @@ static bool PsSetData(void* self, uint64_t lobby, const char* key, const char* v
     if (PsNow() - l->written >= 250000) memcpy(l->before, l->data, sizeof(l->data)), l->written = PsNow();
     return PsPut(*l, key, value);
 }
+static void PsWantText(void* self, const char* key, const char* value, int how) {
+    PsHold hold;
+    PsPc* const me = PsRuns(self, kPsLobbies);
+    if (!me || how || me->wants == 4) return void(InterlockedIncrement(&g_ps.bad.wrong_call));
+    strcpy_s(me->want[me->wants].key, key), strcpy_s(me->want[me->wants++].value, value);
+}
+static void PsWantFar(void* self, int how) { PsHold hold; if (!PsRuns(self, kPsLobbies) || how < 0 || how > 3) InterlockedIncrement(&g_ps.bad.wrong_call); }
+static void PsWantMost(void* self, int most) { PsHold hold; if (PsPc* const me = PsRuns(self, kPsLobbies)) me->want_most = most; }
+static uint64_t PsAskList(void* self) {
+    PsHold hold;
+    PsPc* const me = PsRuns(self, kPsLobbies);
+    return me ? PsAskFor(me, 510, 0, 0, 0) : 0;
+}
+static uint64_t PsListAt(void* self, int i) {
+    PsHold hold;
+    const PsPc* const me = PsRuns(self, kPsLobbies);
+    return me && i >= 0 && i < me->finds ? me->found[i] : 0;
+}
+static const char* PsMemberData(void* self, uint64_t lobby, uint64_t who, const char* key) {
+    PsHold hold;
+    PsPc* const me = PsRuns(self, kPsLobbies);
+    const PsLobby* const l = me ? PsLobbyWith(lobby) : nullptr;
+    const int b = PsPcWith(who);
+    t_ps_text[0] = 0;
+    if (l && b && PsIn(*l, PsIndex(me)) && PsIn(*l, b) && !strcmp(key, "proof")) strcpy_s(t_ps_text, l->says[b]);
+    return t_ps_text;
+}
+static void PsSetMemberData(void* self, uint64_t lobby, const char* key, const char* value) {
+    PsHold hold;
+    PsPc* const me = PsRuns(self, kPsLobbies);
+    PsLobby* const l = me ? PsLobbyWith(lobby) : nullptr;
+    if (l && PsIn(*l, PsIndex(me)) && !strcmp(key, "proof")) strcpy_s(l->says[PsIndex(me)], value);
+}
+static int PsFriendState(void* self, uint64_t who) {
+    PsHold hold;
+    const int b = PsRuns(self, kPsFriends) ? PsPcWith(who) : 0;
+    return b && g_ps.pc[b].here;
+}
+static bool PsInvite(void* self, uint64_t lobby, uint64_t who) {
+    PsHold hold;
+    PsPc* const me = PsRuns(self, kPsLobbies);
+    const PsLobby* const l = me ? PsLobbyWith(lobby) : nullptr;
+    if (!l || !PsIn(*l, PsIndex(me)) || me->invited_many == 4) return false;
+    return me->invites[me->invited_many++] = who, true;
+}
 static bool PsAskData(void* self, uint64_t lobby) {
     PsHold hold;
     PsPc* const me = PsRuns(self, kPsLobbies);
@@ -450,7 +502,7 @@ static bool PsCallResult(void* self, uint64_t call, void* out, int bytes, int nu
     for (int i = 0; me && i < kPsCalls; ++i) {
         PsCall& c = me->call[i];
         if (c.id != call || !c.done) continue;
-        if (number != c.number || bytes != (number == 513 ? 16 : 24)) return InterlockedIncrement(&g_ps.bad.wrong_call), false;
+        if (number != c.number || bytes != (number == 513 ? 16 : number == 510 ? 4 : 24)) return InterlockedIncrement(&g_ps.bad.wrong_call), false;
         *failed = c.fails;
         if (!c.fails) memcpy(out, c.answer, static_cast<size_t>(bytes));
         return c = {}, true;
@@ -477,7 +529,28 @@ static void PsRunCallbacks(int n) {
             if (!c.id || c.done || c.never || now < c.due) continue;
             c.done = true;
             if (c.fails) continue;
-            if (c.number == 513) {
+            if (c.number == 510) {
+                me.finds = 0;
+                for (const PsLobby& l : g_ps.lobbies) {
+                    bool fits = l.id && (l.kind == 2 || l.kind == 3) && l.members < l.most && me.finds < me.want_most;
+                    for (int w = 0; fits && w < me.wants; ++w) {
+                        bool has = false;
+                        for (const PsData& d : l.data) has = has || (!strcmp(d.key, me.want[w].key) && !strcmp(d.value, me.want[w].value));
+                        fits = has;
+                    }
+                    if (!fits) continue;
+                    me.found[me.finds++] = l.id;
+                    PsCopy* to = nullptr;
+                    for (PsCopy& k : me.copy)
+                        if (k.lobby == l.id) to = &k;
+                    for (PsCopy& k : me.copy)
+                        if (!to && !PsLobbyWith(k.lobby)) to = &k;
+                    if (to) to->lobby = l.id, to->there = true, to->due = 0, memcpy(to->data, l.data, sizeof(to->data));
+                }
+                me.wants = 0;
+                const uint32_t many = static_cast<uint32_t>(me.finds);
+                memcpy(c.answer, &many, 4);
+            } else if (c.number == 513) {
                 SteamMade m = {16, 0, 0};
                 PsLobby* room = nullptr;
                 for (PsLobby& l : g_ps.lobbies)
@@ -487,11 +560,11 @@ static void PsRunCallbacks(int n) {
                 memcpy(c.answer, &m, sizeof(m));
             } else {
                 PsLobby* const l = PsLobbyWith(c.lobby);
-                bool known = me.let_in == c.lobby;
+                bool known = me.let_in == c.lobby || (l && l->kind >= 2);
                 for (int i = 0; l && i < l->members; ++i) known = known || me.friends[l->member[i]];
                 SteamEntered e = {c.lobby, 0, false, !l ? 2u : !known ? 3u : l->members >= l->most ? 4u : 1u, 0};
                 if (g_ps.refuse_enter > 0) --g_ps.refuse_enter, e.answer = 5;
-                if (e.answer == 1 && !PsIn(*l, n)) l->member[l->members++] = n, l->since[n] = now, InterlockedIncrement(&g_ps.entered);
+                if (e.answer == 1 && !PsIn(*l, n)) l->member[l->members++] = n, l->since[n] = now, l->says[n][0] = 0, InterlockedIncrement(&g_ps.entered);
                 memcpy(c.answer, &e, sizeof(e));
             }
         }
@@ -534,7 +607,10 @@ template <int N> static void* PsFindAt(const char* name) {
         {"SteamAPI_ISteamMatchmaking_JoinLobby", PsPlain(&PsEnter)}, {"SteamAPI_ISteamMatchmaking_LeaveLobby", PsPlain(&PsLeave)}, {"SteamAPI_ISteamMatchmaking_GetNumLobbyMembers", PsPlain(&PsMembers)},
         {"SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex", PsPlain(&PsMemberAt)}, {"SteamAPI_ISteamMatchmaking_GetLobbyOwner", PsPlain(&PsOwner)}, {"SteamAPI_ISteamMatchmaking_GetLobbyData", PsPlain(&PsGetData)},
         {"SteamAPI_ISteamMatchmaking_SetLobbyData", PsPlain(&PsSetData)}, {"SteamAPI_ISteamMatchmaking_RequestLobbyData", PsPlain(&PsAskData)}, {"SteamAPI_ISteamUtils_IsAPICallCompleted", PsPlain(&PsCallDone)},
-        {"SteamAPI_ISteamUtils_GetAPICallResult", PsPlain(&PsCallResult)}, {"SteamAPI_RegisterCallback", PsPlain(&PsListen)}};
+        {"SteamAPI_ISteamUtils_GetAPICallResult", PsPlain(&PsCallResult)}, {"SteamAPI_RegisterCallback", PsPlain(&PsListen)},
+        {"SteamAPI_ISteamMatchmaking_RequestLobbyList", PsPlain(&PsAskList)}, {"SteamAPI_ISteamMatchmaking_AddRequestLobbyListStringFilter", PsPlain(&PsWantText)}, {"SteamAPI_ISteamMatchmaking_AddRequestLobbyListDistanceFilter", PsPlain(&PsWantFar)},
+        {"SteamAPI_ISteamMatchmaking_AddRequestLobbyListResultCountFilter", PsPlain(&PsWantMost)}, {"SteamAPI_ISteamMatchmaking_GetLobbyByIndex", PsPlain(&PsListAt)}, {"SteamAPI_ISteamMatchmaking_GetLobbyMemberData", PsPlain(&PsMemberData)},
+        {"SteamAPI_ISteamMatchmaking_SetLobbyMemberData", PsPlain(&PsSetMemberData)}, {"SteamAPI_ISteamFriends_GetFriendPersonaState", PsPlain(&PsFriendState)}, {"SteamAPI_ISteamMatchmaking_InviteUserToLobby", PsPlain(&PsInvite)}};
     for (const auto& one : all)
         if (!strcmp(one.name, name)) return one.f;
     return nullptr;
@@ -542,7 +618,7 @@ template <int N> static void* PsFindAt(const char* name) {
 static void* PsFind(const char* name, void* with) {
     const PsAsk& ask = *static_cast<const PsAsk*>(with);
     if (ask.without && !strcmp(ask.without, name)) return nullptr;
-    void* const f = ask.pc == 1 ? PsFindAt<1>(name) : ask.pc == 2 ? PsFindAt<2>(name) : ask.pc == 3 ? PsFindAt<3>(name) : PsFindAt<4>(name);
+    void* const f = ask.pc == 1 ? PsFindAt<1>(name) : ask.pc == 2 ? PsFindAt<2>(name) : ask.pc == 3 ? PsFindAt<3>(name) : ask.pc == 4 ? PsFindAt<4>(name) : ask.pc == 5 ? PsFindAt<5>(name) : PsFindAt<6>(name);
     for (const SteamNamed& n : kSteamNames)
         if (!f && !strcmp(n.name, name)) return PsPlain(&PsNotBuilt);
     return f;
@@ -569,10 +645,12 @@ static void PsBegin(int loss, int twice, int least, int most, int pcs = 3) {
         p.wire.f = &p.calls;
         p.lobby = SteamLobby{};
         p.lobby.f = &p.calls, p.lobby.wire = &p.wire, p.lobby.game = 0x1108900, p.lobby.mod = 31;
-        p.plays = 3280350u, p.listener = nullptr, p.invited = {}, p.let_in = 0;
+        p.plays = 3280350u, p.listener = nullptr, p.invited = {}, p.let_in = 0, p.wants = p.finds = p.invited_many = 0, p.want_most = 50;
+        InterlockedExchange(&p.seats.me, 0), p.lobby.seats = &p.seats;
+        for (volatile LONG64& s : p.seats.id) s = 0;
         memset(p.call, 0, sizeof(p.call)), memset(p.copy, 0, sizeof(p.copy));
         for (int k = 1; k <= kPsPcs; ++k) p.friends[k] = k != i;
-        for (int seat = 1; seat <= pcs; ++seat)
+        for (int seat = 1; seat <= pcs && seat <= kSteamSeats; ++seat)
             if (seat != i) p.wire.seat[seat].id = kPsIds + static_cast<uint64_t>(seat);
     }
 }

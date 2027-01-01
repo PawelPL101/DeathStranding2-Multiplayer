@@ -15,6 +15,7 @@ struct SavePick {
     BYTE sort, number;
     uint64_t when;
     char about[160];
+    int episode = 0;
 };
 struct SavePicks {
     volatile LONG dead = 0;
@@ -53,6 +54,15 @@ inline void SaveAbout(SavePick* s, const char* last, const char* episode) {
     while (n && (s->about[n] & 0xC0) == 0x80) --n;
     memcpy(s->about + n, "...", 4);
 }
+inline int EpisodeOfSave(const char* text) {
+    const char* const at = text ? strstr(text, "Ep ID.") : nullptr;
+    int n = 0;
+    for (int i = 6; at && i < 9; ++i) {
+        if (at[i] < '0' || at[i] > '9') return 0;
+        n = n * 10 + at[i] - '0';
+    }
+    return n < 100 ? n : 0;
+}
 inline int LookAtSaves(SavePick* out, int most) {
     const BYTE* const list = g_echo.base + kSaveList;
     const BYTE* const entries = Rd<const BYTE*>(list, 8);
@@ -66,7 +76,7 @@ inline int LookAtSaves(SavePick* out, int most) {
         int at = n;
         while (at > 0 && out[at - 1].when < s.when) --at;
         if (at >= most) continue;
-        SaveAbout(&s, Rd<const char*>(e, 0x10), Rd<const char*>(e, 0x20));
+        SaveAbout(&s, Rd<const char*>(e, 0x10), Rd<const char*>(e, 0x20)), s.episode = EpisodeOfSave(Rd<const char*>(e, 0x20));
         for (int k = (n < most ? n : most - 1); k > at; --k) out[k] = out[k - 1];
         out[at] = s, n += n < most;
     }

@@ -29,6 +29,11 @@ inline bool IsPorter(const BYTE* low) {
     const BYTE* const set = Rd<const BYTE*>(low, 0x4E8);
     return set && Rd<uint32_t>(set, 0x40) == kPorterType;
 }
+constexpr uint32_t kWarriorType = 4;
+inline bool IsWarrior(const BYTE* low) {
+    const BYTE* const set = Rd<const BYTE*>(low, 0x4E8);
+    return set && Rd<uint32_t>(set, 0x40) == kWarriorType;
+}
 inline const BYTE* RouteOf(const BYTE* low) {
     BYTE* const body = Rd<BYTE*>(low, 0x48);
     const BYTE* const plan = body ? PuppetPart(body, kTypeRoute) : nullptr;
@@ -36,6 +41,8 @@ inline const BYTE* RouteOf(const BYTE* low) {
 }
 inline uint32_t PresentMarks(const BYTE* low) {
     if (!g_present.on || g_present.dead) return 0;
+    if (!IsBandit(low)) return kMarkThere;
+    if (IsWarrior(low)) return low[0x68] & 4 ? kMarkLeftOut : kMarkThere;
     if (!IsPorter(low)) return PersonOffHere(low) ? kMarkLeftOut : kMarkThere;
     const BYTE* const route = RouteOf(low);
     return !route ? 0 : (RouteOpenHere(route) ? kMarkThere : kMarkLeftOut) | (low[0x570] ? 0 : kMarkOut);
@@ -44,7 +51,7 @@ inline bool AsksOnlyTheStory(const BYTE* low) {
     const BYTE* const set = Rd<const BYTE*>(low, 0x4E8);
     if (!set || Rd<int>(low, 0x2D8) == 3) return false;
     const uint32_t type = Rd<uint32_t>(set, 0x40);
-    return type != 4 && type != kPorterType;
+    return type != kPorterType;
 }
 inline int PresentThere(const Present& p, uint64_t id) {
     const LONG64 k = static_cast<LONG64>(id);
@@ -93,7 +100,7 @@ struct RouteWord {
     bool open;
 };
 inline void KeepRoute(RouteWord* list, int* n, uint64_t id, bool open) {
-    BYTE *const body = PuppetBody(id), *const low = body ? PuppetLow(body) : nullptr;
+    BYTE *const body = PuppetBody(id), *const low = body ? BanditLow(body) : nullptr;
     const LONG64 route = low ? static_cast<LONG64>(reinterpret_cast<uintptr_t>(RouteOf(low))) : 0;
     if (!route) return;
     for (int i = 0; i < *n; ++i)
@@ -106,7 +113,7 @@ inline void SendOut(Present& p, const Puppets& u, const People& people) {
         if (who.state != 2 || who.kind >> 8 != kPorterType + 1) continue;
         const int there = PuppetThere(u, people, i);
         if (there < 0 || !(u.his[there].marks & kMarkOut) || u.his[there].life != kPuppetUp) continue;
-        BYTE *const body = PuppetBody(who.id), *const low = body ? PuppetLow(body) : nullptr;
+        BYTE *const body = PuppetBody(who.id), *const low = body ? BanditLow(body) : nullptr;
         if (!low || !IsPorter(low) || !low[0x570] || Rd<int>(low, 0x2D8) != 1) continue;
         const BYTE* const route = RouteOf(low);
         if (route && RouteOpenHook(route)) low[0x7CA] = 1, ++p.sent_out;
@@ -118,7 +125,7 @@ inline void ReadPresent(Present& p, const Puppets& u, const People& people) {
     p.told_on = p.told_off = p.same = p.only_there = p.only_here = 0;
     for (int i = 0; i < kPeople; ++i) {
         const Person& who = people.mine[i];
-        const int there = who.state == 2 && who.kind >> 8 ? PuppetThere(u, people, i) : -1;
+        const int there = who.state == 2 && who.kind >> 8 && who.kind >> 8 < kSneakType ? PuppetThere(u, people, i) : -1;
         const uint32_t his = there >= 0 ? u.his[there].marks & (kMarkLeftOut | kMarkThere) : 0, mine = u.mine[i].id == who.id ? u.mine[i].marks & (kMarkLeftOut | kMarkThere) : 0;
         const bool porter = who.kind >> 8 == kPorterType + 1;
         InterlockedExchange64(&p.on_there[i], his == kMarkThere && !porter ? static_cast<LONG64>(who.id) : 0);

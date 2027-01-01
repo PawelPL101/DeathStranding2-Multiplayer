@@ -29,6 +29,8 @@ struct SaveGate {
     bool saw = false;
     bool spoiled = false;
     int late = 0;
+    LONG64 again = 0;
+    bool said = false;
     int type = 0, kind = 0, top = 0;
     LONG64 since = 0;
     LONG calls = 0;
@@ -42,6 +44,7 @@ inline bool SomethingOfHis() {
     return g_body.entity || g_body.leaving || g_guard.numbers || g_guard.no_room || g_rope.phase || g_rope.again || g_lead.many || SeatHolds() || RidesStandStill() || CargoStandIns() || g_cargo_gate.parks;
 }
 inline const char* WhyNotAlone() {
+    if (ds2more::g_story_visits) return "I am in the host's story";
     if (SaveSession()) return "Host or Join was chosen";
     if (g_gate.shared) return "something of another player has been in this world";
     if (SomethingOfHis() || ds2more::OthersHold(kSeat)) return "something of another player is in this world";
@@ -59,6 +62,7 @@ inline const char* WhatHolds() {
 inline const char* WhyNotTogether() {
     const SaveGate& s = g_gate;
     if (g_echo.off || s.dead) return "the mod has switched itself off";
+    if (ds2more::g_story_visits) return "I am in the host's story";
     if (kSeat == 1 && !SaveSession()) return "nobody was chosen to play with";
     if (kSeat == 1 && !s.met) return "the other PC has not been there yet";
     if (s.stopped) return "an earlier save had something of his in it";
@@ -75,7 +79,8 @@ inline const char* WhyNotTogether() {
     if (g_rope.phase || g_rope.again) return "he hangs on a rope";
     if (SeatHolds()) return "my Sam sits in his truck";
     if (RidesStandStill() && !RidesKeptOut()) return "his vehicles could not be kept out of it";
-    if (CargoStandIns() || g_cargo_gate.parks) return "cargo of his is here, or he has some of mine";
+    if ((CargoStandIns() || g_cargo_gate.parks) && !CargoGateReady()) return "cargo of his could not be kept out of it";
+    if (s.again && Now() < s.again) return "something of his was in the last one: tried again in a minute";
     if (!s.looked) return "not looked yet";
     if (s.coming) return "a building of his is still on its way";
     if (const char* const what = WhatHolds()) return what;
@@ -93,12 +98,17 @@ inline bool SaveAskOpen(const void* options) {
     const BYTE* const m = Global(kSaveManager);
     return WayOf(m && options == m + 0x108 ? SaveWaiting(m) : -1) != SaveWay::Shut;
 }
+inline void DrawbridgeSaves();
 inline bool SavePasses(uint8_t type) {
     SaveGate& s = g_gate;
     const SaveWay way = WayOf(type);
     if (way == SaveWay::Shut) return false;
     const BYTE* const m = Global(kSaveManager);
     if (way == SaveWay::Together && SaveWaiting(m) != type) return InterlockedIncrement(&s.not_asked), false;
+    if (way == SaveWay::Together && (!CargoMayBeSaved() || !ds2more::OthersSaving(kSeat))) return InterlockedIncrement(&s.not_asked), false;
+    if (way == SaveWay::Together) ShipSaveBegins();
+    g_saves_with_him = way == SaveWay::Together;
+    DrawbridgeSaves();
     InterlockedIncrement(way == SaveWay::Alone ? &s.alone : &s.together);
     s.runs = way, s.saw = s.spoiled = false, g_materials.leaks = 0, s.top = 0, s.type = type, s.kind = SaveWaiting(m) == type ? m[0x100] : -1, s.since = Now(), s.calls = g_guard.calls;
     return true;
@@ -189,6 +199,18 @@ inline void SaveWatch(SaveGate& s) {
             else Event(out ? "save: something of his could not be left out, the game threw the save away. No other passes until the game is started again" : "save: something of his could not be left out, and THE SAVE HOLDS IT: it was too late to stop it. No other passes until the game is started again");
         }
     }
+    if (together && !s.spoiled) {
+        for (int i = 0; ShipSaveWaited() && SaveJobAt() == 2 && i < 3000; ++i) Sleep(1);
+        ShipSaveJudge(SaveJobAt());
+        if (ShipSaveBad() || CargoLeaks()) {
+            for (int i = 0; SaveIsMade() && i < 300; ++i) Sleep(1);
+            if (!SaveIsMade()) {
+                const bool out = DropSave();
+                s.spoiled = true, s.stopped = s.stopped || !out, s.thrown += out, s.again = Now() + g_echo.freq * 60;
+                Event("save: %s could not be left out (%s)%s", ShipSaveBad() ? "the host's place for his ship" : "cargo of his", g_cargo_gate.leak, out ? ": the game threw the save away, and the next one may pass in a minute" : ", and THE SAVE HOLDS IT: it was too late to stop it. No other passes until the game is started again");
+            }
+        }
+    }
     if (together && !s.spoiled && WhatHolds() && DropSave()) s.spoiled = true, ++s.thrown, Event("save: %s: the game threw the save away. The next one may pass", WhatHolds());
     if (SaveJobRuns()) {
         const BYTE* const job = Rd<BYTE*>(Rd<BYTE*>(h, 0x348), 0);
@@ -205,6 +227,15 @@ inline void SaveWatch(SaveGate& s) {
     else Event("save: %s (kind %X) %s in %.1f s (as far as %d), alone, as the game made it", SaveName(s.type), s.kind, written ? "SAVED" : "NOT SAVED", took, s.top);
     s.runs = SaveWay::Shut;
 }
+inline bool SavesAreOver() {
+    const SaveGate& s = g_gate;
+    return g_echo.off || s.dead || s.stopped || s.kept || !GuardReady() || g_guard.no_room || !MaterialsReady() || !g_owners.on || g_owners.dead || g_owners.hook_dead || WorldPartsBroke();
+}
+inline void SaysSavesAreOver(SaveGate& s, bool world) {
+    if (s.said || !world || !g_saves_together || !s.met || !SavesAreOver()) return;
+    if (!ShowInFeedAs("Automatic saves are off. Choose Disconnect to save, then restart the game.", kFeedGone)) return;
+    s.said = true, Event("save: told the player that nothing is saved by itself any more: %s", WhyNotTogether() ? WhyNotTogether() : "?");
+}
 inline void GateStep(bool world, const BYTE* sam) {
     SaveGate& s = g_gate;
     if (g_echo.on_title && !SomethingOfHis()) s.shared = s.met = s.copied = s.stands = false, s.shelf = s.rides = s.lies = s.coming = 0, s.opened = s.looked = 0;
@@ -218,6 +249,8 @@ inline void GateStep(bool world, const BYTE* sam) {
     const bool on_its_way = g_saves_together && (SaveWaits() || (s.runs == SaveWay::Together && s.top < 4));
     if (world && s.shared && (!s.looked || on_its_way || Now() - s.looked > g_echo.freq * kLookEvery)) Guarded(&s.dead, "what a save would hold", [&] { SaveLook(s, sam); });
     Guarded(&s.dead, "watching a save", [&] { SaveWatch(s); });
+    static volatile LONG say_dead = 0;
+    if (kSeat == 1) Guarded(&say_dead, "the word about saves", [&] { SaysSavesAreOver(s, world && sam); });
 }
 inline void LogGate() {
     const SaveGate& s = g_gate;

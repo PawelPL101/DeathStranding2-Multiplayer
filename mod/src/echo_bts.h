@@ -5,10 +5,10 @@ namespace ds2coop {
 
 constexpr int kBtTable = 45, kBts = 64, kBtHits = 64;
 constexpr uint32_t kBtWorld = 0x623DEB0, kBtHarm = 0x3358248, kTypeNpcHarm = 0x4432850, kFeetVtable = 0x337D010;
-constexpr uint64_t kBtKind = 6;
+constexpr uint64_t kBtKind = 6, kHunterKind = 43;
 constexpr double kBtNear = 220, kBtGone = 260, kBtAt = 3, kBtLeaves = 5;
 constexpr double kBtForgets = 900;
-enum BtSays : uint32_t { kBtFell = 1, kBtGuests = 2, kBtAtSam = 4 };
+enum BtSays : uint32_t { kBtFell = 1, kBtGuests = 2, kBtAtSam = 4, kBtTorn = 8 };
 
 struct BtRow {
     uint64_t id;
@@ -24,7 +24,7 @@ struct BtRow {
 struct BtMine {
     BYTE *body, *mover;
     double hurt, shown[3], pace[3];
-    LONG64 held_since, dead_at, news;
+    LONG64 held_since, dead_at, news, torn;
     int32_t from[3];
     uint32_t taken;
     bool dead, his_death, struck, at_me, theirs, held;
@@ -34,18 +34,29 @@ struct BtHit {
     uint64_t id;
     float amount;
 };
+struct BtOnce {
+    uint64_t id;
+    double hurt;
+    float life;
+    uint32_t taken;
+    bool struck, his_death;
+};
 struct Bts {
+    BtOnce once[kBts] = {};
+    int onces = 0, again = 0;
     BtRow mine[kBts] = {}, his[kBts] = {};
     BtMine know[kBts] = {};
     void* volatile mover[kBts] = {};
     SRWLOCK lock = SRWLOCK_INIT;
     BtHit due[kBtHits] = {}, done[kBtHits] = {};
     int dues = 0, dones = 0;
+    LONG64 neil_at = 0;
+    LONG64 boss_waits = 0;
     LONG64 last = 0, looked = 0, ticked = 0;
-    volatile LONG many = 0, dead = 0, hook_dead = 0, refused = 0, given = 0, lost = 0;
+    volatile LONG many = 0, dead = 0, hook_dead = 0, refused = 0, given = 0, lost = 0, kept = 0, limits = 0;
     volatile LONG64 feet_out = 0;
     bool on = false;
-    int told = 0, both = 0, holding = 0, most = 0, mine_now = 0, begun = 0, jumped = 0, turns = 0, fell = 0, fell_there = 0, odd_mover = 0, old = 0;
+    int told = 0, both = 0, holding = 0, most = 0, mine_now = 0, begun = 0, jumped = 0, turns = 0, fell = 0, fell_there = 0, made_whole = 0, odd_mover = 0, old = 0;
     double sum = 0, worst = 0;
     LONG64 seen = 0;
     BtMine boss_was = {};
@@ -77,6 +88,10 @@ inline void SetBtTable(Tables* all, const TableSet& in) {
 }
 
 inline bool BtAwake(const BYTE* body) { return (Rd<uint64_t>(body, 0x98) & (1ull << 28 | 1ull << 29 | 1ull << 31 | 1ull << 9)) == 1ull << 28; }
+inline bool StoryBossId(uint64_t id) {
+    const int k = static_cast<int>(id >> 56);
+    return k == 30 || k == 38 || k == 49 || k == 53;
+}
 inline bool BtDead(const BYTE* body) { return Rd<uint64_t>(body, 0x98) >> 8 & 1; }
 inline double BtFar2(const BYTE* body, const double* from) {
     double d = 0;
@@ -92,7 +107,21 @@ inline void BtLetGo(Bts& b, int i) {
     if (b.know[i].held) b.know[i].held = false;
     b.mover[i] = nullptr;
 }
-inline void BtForget(Bts& b, int i) { ds2more::BtLeaves(b.mine[i].id, kSeat), BtLetGo(b, i), b.mine[i] = {}, b.know[i] = {}; }
+inline float BtLife(uint64_t id) {
+    BYTE *const body = PuppetBody(id), *const part = body ? PuppetPart(body, kTypeNpcHarm) : nullptr;
+    const Gauge life = part ? LifeOf(part) : Gauge{};
+    return life.there ? life.now : -1;
+}
+inline void BtForget(Bts& b, int i) {
+    const BtMine& m = b.know[i];
+    if (b.mine[i].state == 2 && !m.boss && !m.dead && (m.hurt > 0 || m.taken)) b.once[b.onces++ % kBts] = {b.mine[i].id, m.hurt, BtLife(b.mine[i].id), m.taken, m.struck, m.his_death};
+    ds2more::BtLeaves(b.mine[i].id, kSeat), BtLetGo(b, i), b.mine[i] = {}, b.know[i] = {};
+}
+inline void BtAgain(Bts& b, BtRow& r, BtMine& m) {
+    const float life = BtLife(r.id);
+    for (BtOnce& o : b.once)
+        if (o.id && o.id == r.id && !(life >= 0 && o.life >= 0 && life > o.life + 1)) m.hurt = o.hurt, m.taken = o.taken, m.struck = o.struck, m.his_death = o.his_death, r.hurt = static_cast<uint32_t>(o.hurt * 10), o = {}, ++b.again;
+}
 
 inline bool CatcherHere(BYTE** body, Id* name);
 inline uint32_t BossHurt() {
@@ -121,20 +150,24 @@ inline void LookForBoss(Bts& b, uint32_t area) {
     if (b.boss_name == name && b.boss_id == r.id) b.know[room] = b.boss_was, r.hurt = b.boss_told;
     for (int k = 0; k < 3; ++k) r.at[k] = static_cast<int32_t>(floor(Rd<double>(body, 0xE8 + static_cast<size_t>(k) * 8) * 1000 + 0.5));
 }
-inline void LookForBts(Bts& b, const double* me, uint32_t area) {
-    LookForBoss(b, area);
+inline void LookForBts(Bts& b, const double* me, uint32_t area, uint64_t kind) {
     const BYTE* const w = Global(kBtWorld);
-    if (!w || Rd<int>(w, 0x5570) <= static_cast<int>(kBtKind)) return;
-    const BYTE* const t = w + 0x20E0 + kBtKind * 0xE8;
+    if (!w || Rd<int>(w, 0x5570) <= static_cast<int>(kind)) return;
+    const BYTE* const t = w + 0x20E0 + kind * 0xE8;
     const int n = Rd<int>(t, 0xD8);
     BYTE* const* const list = Rd<BYTE* const*>(t, 0xE0);
     if (n <= 0 || n > 0x8000 || !list) return;
     for (int i = 0; i < n; ++i) {
         const BYTE* const body = list[i];
         if (!body || !BtAwake(body) || BtDead(body) || !(BtFar2(body, me) < kBtNear * kBtNear)) continue;
-        const Id name = Rd<Id>(body, 0x288);
-        if (None(name)) continue;
         const uint64_t id = Rd<uint64_t>(body, 0x320);
+        Id name = Rd<Id>(body, 0x288);
+        if (kind == kHunterKind) {
+            uint64_t called[2];
+            if (!ds2more::CalledName(body, id, called)) continue;
+            memcpy(&name, called, sizeof(name));
+        }
+        if (None(name)) continue;
         int same = -1, room = -1, old = -1;
         for (int k = 0; k < kBts; ++k) {
             if (b.mine[k].state != 2) { room = room < 0 ? k : room; continue; }
@@ -151,8 +184,13 @@ inline void LookForBts(Bts& b, const double* me, uint32_t area) {
         r.id = id, r.name = name, r.area = area, r.state = 2;
         for (int k = 0; k < 3; ++k) r.at[k] = static_cast<int32_t>(floor(Rd<double>(body, 0xE8 + static_cast<size_t>(k) * 8) * 1000 + 0.5));
         r.time = Clock();
+        BtAgain(b, r, b.know[room]);
         if (const BtRow* const his = again ? BtCalled(b.his, name, area) : nullptr) b.know[room].taken = his->hurt, b.know[room].struck = his->says & kBtFell;
     }
+}
+inline void LookForBts(Bts& b, const double* me, uint32_t area) {
+    LookForBoss(b, area);
+    LookForBts(b, me, area, kBtKind), LookForBts(b, me, area, kHunterKind);
 }
 inline void BtGive(Bts& b, uint64_t id, float amount) {
     AcquireSRWLockExclusive(&b.lock);
@@ -160,6 +198,14 @@ inline void BtGive(Bts& b, uint64_t id, float amount) {
     while (k < b.dues && b.due[k].id != id) ++k;
     if (k < b.dues) b.due[k].amount += amount;
     else if (b.dues < kBtHits) b.due[b.dues++] = {id, amount};
+    ReleaseSRWLockExclusive(&b.lock);
+}
+inline void BtDone(Bts& b, uint64_t id, float lost) {
+    AcquireSRWLockExclusive(&b.lock);
+    int k = 0;
+    while (k < b.dones && b.done[k].id != id) ++k;
+    if (k < b.dones) b.done[k].amount += lost;
+    else if (b.dones < kBtHits) b.done[b.dones++] = {id, lost};
     ReleaseSRWLockExclusive(&b.lock);
 }
 inline void BtHitsStep(Bts& b) {
@@ -180,9 +226,15 @@ inline void BtHitsStep(Bts& b) {
             if (b.due[k].id == due[i].id) { b.due[k] = b.due[--b.dues]; break; }
         ReleaseSRWLockExclusive(&b.lock);
     }
-    for (int i = 0; i < n; ++i)
+    for (int i = 0; i < n; ++i) {
+        bool known = false;
         for (int k = 0; k < kBts; ++k)
-            if (b.mine[k].state == 2 && b.mine[k].id == done[i].id) b.know[k].hurt += done[i].amount;
+            if (b.mine[k].state == 2 && b.mine[k].id == done[i].id) b.know[k].hurt += done[i].amount, known = true;
+        if (!known && StoryBossId(done[i].id)) {
+            const BYTE* const body = PuppetBody(done[i].id);
+            if (body && !BtDead(body)) BtDone(b, done[i].id, done[i].amount);
+        }
+    }
 }
 inline bool BtIsGuests(const BtMine& m, const BtRow& his, uint64_t id, double mine_far, LONG64 now) {
     const ds2more::BtClaim* const c = ds2more::BtHolder(id, now, g_echo.freq);
@@ -203,11 +255,13 @@ inline void BtFollow(Bts& b, int i, const BtRow& his, LONG64 now, double dt) {
     BYTE* const mover = PuppetPart(m.body, kTypeGroundMover);
     if (!mover || Rd<BYTE*>(m.body, 0xC0) != mover || Rd<const BYTE*>(mover, 0) != g_echo.base + kFeetVtable) return ++b.odd_mover, BtLetGo(b, i);
     const double f = static_cast<double>(g_echo.freq);
+    const bool runs = m.body && Rd<uint64_t>(m.body, 0x320) >> 56 == kHunterKind;
+    const double fastest = runs ? 16 : 8;
     if (his.time != m.news) {
         const double gap = m.news ? static_cast<double>(his.time - m.news) / f : 0;
         for (int k = 0; k < 3; ++k) {
             const double v = gap > 0.05 && gap < 3 ? (his.at[k] - m.from[k]) / 1000.0 / gap : 0;
-            m.pace[k] = v > 8 || v < -8 ? 0 : v, m.from[k] = his.at[k];
+            m.pace[k] = v > fastest || v < -fastest ? 0 : v, m.from[k] = his.at[k];
         }
         m.news = his.time;
     }
@@ -216,6 +270,7 @@ inline void BtFollow(Bts& b, int i, const BtRow& his, LONG64 now, double dt) {
     age = age < 0 ? 0 : age > 0.6 ? 0.6 : age;
     const bool fresh = !m.held || m.mover != mover;
     if (fresh) memcpy(m.shown, m.body + 0xE8, 24), m.mover = mover, m.held = true, ++b.begun;
+    for (int k = 0; k < 3 && runs; ++k) m.shown[k] += m.pace[k] * dt;
     for (int k = 0; k < 3; ++k) to[k] = his.at[k] / 1000.0 + m.pace[k] * age, off2 += (to[k] - m.shown[k]) * (to[k] - m.shown[k]);
     const double off = sqrt(off2), soft = off * (1 - exp(-dt / 0.3)), most = (off > 5 ? off : 5) * dt, go = off > 40 ? off : soft < most ? soft : most;
     b.jumped += off > 40;
@@ -232,10 +287,29 @@ inline void BtFollow(Bts& b, int i, const BtRow& his, LONG64 now, double dt) {
     Call<void>(kFeetAt, static_cast<void*>(mover + 0x940), static_cast<const void*>(m.body + 0xE8), false);
     ++b.holding;
 }
+constexpr uint32_t kNeilHarm = 0x3371180;
+constexpr uint32_t kNeilWhole = 0x1B97180, kNeilSelf = 0x33707E8, kNeilTorn = 0x10000;
+constexpr double kNeilLate = 0.5;
+inline BYTE* NeilIn(BYTE* body) {
+    BYTE* const part = body ? PuppetPart(body, kTypeNpcHarm) : nullptr;
+    BYTE* const self = part && Rd<const BYTE*>(part, 0) == g_echo.base + kNeilHarm ? Rd<BYTE*>(part, 0xA00) : nullptr;
+    return self && Rd<const BYTE*>(self, 0) == g_echo.base + kNeilSelf && Rd<const BYTE*>(self, 0x1F0) ? self : nullptr;
+}
+inline bool NeilTorn(BYTE* body) {
+    const BYTE* const self = NeilIn(body);
+    return self && Rd<uint32_t>(Rd<const BYTE*>(self, 0x1F0), 0x2D4) & kNeilTorn;
+}
+inline void NeilAsHis(Bts& b, BtMine& m, const BtRow& his, LONG64 now) {
+    if (his.says & kBtTorn || !NeilTorn(m.body)) return void(m.torn = 0);
+    if (!m.torn) return void(m.torn = now);
+    if (now - m.torn < static_cast<LONG64>(kNeilLate * static_cast<double>(g_echo.freq))) return;
+    m.torn = 0, Call<void>(kNeilWhole, NeilIn(m.body)), ++b.made_whole;
+    Event("Neil: he was still in pieces here, and is whole where he is led: made whole");
+}
 inline void BtTell(Bts& b, int i, const LeadIn& in, bool guest, bool mine_to_say, double far_off) {
     BtRow& r = b.mine[i];
     BtMine& m = b.know[i];
-    const uint32_t said = (m.dead && !m.his_death ? kBtFell : 0) | (m.theirs && !guest ? kBtGuests : 0) | (m.at_me ? kBtAtSam : 0), hurt = static_cast<uint32_t>(m.hurt * 10);
+    const uint32_t said = (m.dead && !m.his_death ? kBtFell : 0) | (m.theirs && !guest ? kBtGuests : 0) | (m.at_me ? kBtAtSam : 0) | (m.boss && !m.dead && NeilTorn(m.body) ? kBtTorn : 0), hurt = static_cast<uint32_t>(m.hurt * 10);
     const bool news = (r.says & 0xFF) != said || r.hurt != hurt;
     if (!news && in.now - r.sent < static_cast<LONG64>(static_cast<double>(g_echo.freq) * (mine_to_say && !m.dead ? in.weak ? 0.4 : 0.2 : 1))) return;
     r.sent = in.now, r.hurt = hurt;
@@ -251,6 +325,7 @@ inline void BtsStep(Bts& b, const LeadIn& in, bool guest, uint32_t area) {
     if (!in.world) {
         for (int i = 0; i < kBts; ++i)
             if (b.mine[i].state) BtForget(b, i);
+        for (BtOnce& o : b.once) o = {};
         InterlockedExchange(&b.many, 0);
         return;
     }
@@ -277,7 +352,6 @@ inline void BtsStep(Bts& b, const LeadIn& in, bool guest, uint32_t area) {
         const BtRow* const his = BtCalled(b.his, r.name, area);
         const bool fell = his && his->says & kBtFell;
         const BtPart part = BtPartOf(r, guest);
-        if (his && part == BtPart::None) m.taken = his->hurt;
         if (his) {
             ++b.both;
             if (his->hurt < m.taken) m.taken = his->hurt;
@@ -285,6 +359,7 @@ inline void BtsStep(Bts& b, const LeadIn& in, bool guest, uint32_t area) {
             if (fell && !m.struck) m.struck = m.his_death = true, BtGive(b, r.id, 1e6f);
         }
         if (!fell) m.struck = false;
+        if (his && m.boss && part == BtPart::Follows) NeilAsHis(b, m, *his, in.now);
         const bool was = m.theirs;
         if (!his || fell || m.boss) m.theirs = false;
         else m.theirs = part == BtPart::Follows ? !(his->says & kBtGuests) : part == BtPart::Leads && BtIsGuests(m, *his, r.id, far_off, in.now);
@@ -323,26 +398,43 @@ inline bool BtHeld(const void* mover) {
         if (g_bts.mover[k] == mover) return InterlockedIncrement64(&g_bts.feet_out), true;
     return false;
 }
+inline bool IsNeil(const BYTE* part) { return Rd<const BYTE*>(part, 0) == g_echo.base + kNeilHarm; }
+inline void NeilLimits(BYTE* part, float life) {
+    int& n = As<int>(part + 0xA20);
+    const BYTE* const list = Rd<const BYTE*>(part, 0xA28);
+    if (!list || n <= 0 || n > 16) return;
+    while (n > 0 && Rd<float>(list, 8 * (n - 1)) >= life) --n, InterlockedIncrement(&g_bts.limits);
+}
+inline void NeilOpen(BYTE* part, uint64_t id) {
+    if (part[0x58] && Leads(id)) part[0x58] = 0;
+}
 inline BtBlow BtBefore(BYTE* part) {
     BtBlow w = {};
     Bts& b = g_bts;
-    if (!b.on || b.dead || b.hook_dead || !g_two_pcs || Rd<const BYTE*>(part, 0) != g_echo.base + kBtHarm) return w;
+    ds2more::BtRunBegins();
+    if (!b.on || b.dead || b.hook_dead || !g_two_pcs) return w;
     __try {
         const BYTE* const body = Rd<const BYTE*>(part, 0x48);
+        if (Rd<const BYTE*>(part, 0) != g_echo.base + kBtHarm && !(body && StoryBossId(Rd<uint64_t>(body, 0x320)))) return w;
         const Gauge life = LifeOf(part);
         if (!body || !life.there || life.now <= 0) return w;
         w.id = Rd<uint64_t>(body, 0x320), w.before = life.now, w.on = true;
-        if (!b.dues) return w;
+        bool stale = false;
+        if (IsNeil(part)) stale = Now() - b.neil_at > g_echo.freq, b.neil_at = Now(), NeilLimits(part, life.now), NeilOpen(part, w.id);
+        const bool boss = StoryBossId(w.id);
+        if (!b.dues || (boss && Now() < b.boss_waits)) return w;
         float amount = 0;
         AcquireSRWLockExclusive(&b.lock);
         for (int i = 0; i < b.dues; ++i)
             if (b.due[i].id == w.id) { amount = b.due[i].amount, b.due[i] = b.due[--b.dues]; break; }
         ReleaseSRWLockExclusive(&b.lock);
-        if (!(amount > 0)) return w;
-        w.given = amount < life.now ? amount : life.most + 1;
+        if (!(amount > 0) || stale) return w;
+        w.given = amount < life.now ? amount : life.most + 1, ds2more::g_bt_given += w.given;
+        if (boss) w.asked = amount, ds2more::g_bt_asked += amount;
         alignas(32) BYTE r[0x100];
         Call<void*>(kHarmNew, static_cast<void*>(r));
         memcpy(r, &w.given, 4), memcpy(r + 0x20, body + 0xE8, 24), r[0xFA] = 1;
+        if (boss) memset(r + 0xB0, 0, 8);
         Call<void>(kHarmAdd, static_cast<void*>(part + 0x60), static_cast<const void*>(r));
         InterlockedIncrement(&b.given);
     } __except (FeatureFault(GetExceptionInformation(), &b.hook_dead, "hits on BTs count for both")) {
@@ -351,19 +443,20 @@ inline BtBlow BtBefore(BYTE* part) {
     return w;
 }
 inline void BtAfter(const BYTE* part, const BtBlow& w) {
+    const float given = ds2more::BtRunEnds();
     if (!w.on) return;
     Bts& b = g_bts;
     __try {
         const Gauge life = LifeOf(part);
-        const float lost = life.there ? w.before - (life.now > 0 ? life.now : 0) - w.given : 0;
+        const float now = life.now > 0 ? life.now : 0;
+        if (w.asked > 0 && life.there && now > 0 && !IsNeil(part)) {
+            const float all = ds2more::g_bt_asked, left = all - (w.before - now), mine = left < w.asked ? left : w.asked;
+            if (mine > 0.5f) ds2more::g_bt_asked -= mine, BtGive(b, w.id, mine), b.boss_waits = Now() + g_echo.freq / 4, InterlockedIncrement(&b.kept);
+        }
+        const float lost = life.there ? w.before - now - given : 0;
         if (!(lost > 0.05f)) return;
         InterlockedIncrement(&b.lost);
-        AcquireSRWLockExclusive(&b.lock);
-        int k = 0;
-        while (k < b.dones && b.done[k].id != w.id) ++k;
-        if (k < b.dones) b.done[k].amount += lost;
-        else if (b.dones < kBtHits) b.done[b.dones++] = {w.id, lost};
-        ReleaseSRWLockExclusive(&b.lock);
+        BtDone(b, w.id, lost);
     } __except (FeatureFault(GetExceptionInformation(), &b.hook_dead, "hits on BTs count for both")) {
     }
 }
@@ -385,9 +478,9 @@ inline void LogBts() {
     for (const BtRow& r : b.his) his += r.state == 2;
     if (!b.on || b.dead || b.hook_dead || b.told || his || b.most)
         g_log_now("BTs%s%s: %d told, %d of his, %d in both | %d are where he has them (most %d), %d are mine | from his place %.2f m on average, %.2f at most | taken over %d, jumped %d, changed hands %d | "
-                  "hits: mine %ld, his given %ld | fell here %d, there %d | other mover %d, no news %d, refused %ld, steps of their feet left out %lld",
+                  "hits: mine %ld, his given %ld (a boss of the story had to get the rest later: %ld) | fell here %d, there %d | other mover %d, no news %d, refused %ld, steps of their feet left out %lld",
                   b.on ? "" : " (OFF: the game's code differs)", b.dead || b.hook_dead ? " (OFF AFTER A FAULT)" : "", b.told, his, b.both, b.holding, b.most, b.mine_now, b.seen ? b.sum / static_cast<double>(b.seen) : 0.0, b.worst,
-                  b.begun, b.jumped, b.turns, b.lost, b.given, b.fell, b.fell_there, b.odd_mover, b.old, b.refused, b.feet_out);
+                  b.begun, b.jumped, b.turns, b.lost, b.given, b.kept, b.fell, b.fell_there, b.odd_mover, b.old, b.refused, b.feet_out);
     b.sum = b.worst = 0, b.seen = 0;
 }
 

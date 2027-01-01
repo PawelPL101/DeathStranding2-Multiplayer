@@ -60,6 +60,8 @@ struct SaveCopy {
     uint64_t bytes = 0;
     int kept = 0, deleted = 0, unfinished = 0, not_ours = 0, made = 0, failed = 0;
     double seconds = 0;
+    int shared = 0;
+    uint64_t saved = 0;
 };
 inline SaveCopy g_copy;
 
@@ -392,6 +394,8 @@ inline const char* CopyRun(SaveCopy& s) {
     if (!why && !s.copied) why = "no saves were found";
     if (!why) why = CopyWriteNote(s);
     if (why) return CopyUnmake(s), why;
+    const SameSum same = ShareWithBefore(s.sessions, s.to);
+    s.shared = same.files, s.saved = same.bytes;
     CopyTidy(s);
     return nullptr;
 }

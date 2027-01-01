@@ -27,7 +27,7 @@ constexpr Field kShipOneSent[] = {{offsetof(ShipOne, point), 16, false}, {offset
                                   {offsetof(ShipOne, to), 16, false},    {offsetof(ShipOne, answer), 2, false}, {offsetof(ShipOne, says), 2, false}};
 inline bool GoodShipOne(const ShipOne& s) {
     static const BYTE nowhere[16] = {};
-    return memcmp(s.point, nowhere, 16) && s.moving < 2 && s.down < 6 && s.aboard < 8 && s.says < 4 && (!s.ask || memcmp(s.to, nowhere, 16)) && (!s.says || s.answer);
+    return memcmp(s.point, nowhere, 16) && s.moving < 2 && s.down < 6 && s.aboard < 8 && s.says < 5 && (!s.ask || memcmp(s.to, nowhere, 16)) && (!s.says || s.answer);
 }
 inline void SetShipOneTableAt(Tables* all, ShipOne* one, ShipOnes* with) {
     if (!one || all->tables < 17 || all->tables > kShipOneTable) return;

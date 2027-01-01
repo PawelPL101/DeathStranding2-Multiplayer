@@ -39,6 +39,17 @@ struct LandIn {
 };
 struct LandMetres { float far_, far_after, near_after, near_, area; bool known; };
 inline void LandDrop(BYTE* ship) { Call<void>(kShipGoes, ship, static_cast<BYTE>(0)); }
+constexpr uint32_t kShipSceneWaits = 0xBBE1B0;
+inline bool LandInside() {
+    const BYTE *const m = Global(0x623E5C0), *const all = m ? Rd<const BYTE*>(m, 0x10) : nullptr, *const c = all ? Rd<const BYTE*>(all, 0x30) : nullptr;
+    if (!c) return false;
+    const int n = Rd<int>(c, 0x58);
+    const BYTE* const list = Rd<const BYTE*>(c, 0x60);
+    if (n < 0 || n > 32 || (n && !list) || Call<uint8_t>(kShipSceneWaits, c + 0x48)) return false;
+    for (int i = 0; i < n; ++i)
+        if (Call<uint8_t>(kShipSceneWaits, list + 16 * i)) return false;
+    return true;
+}
 struct ShipLand {
     Detour step, near_, far_;
     bool on = false;
@@ -75,6 +86,7 @@ struct ShipLand {
     bool (*ready)() = &LandButtonReady;
     bool (*warn)(const char*) = &ShowWarning;
     void (*drop)(BYTE*) = &LandDrop;
+    bool (*inside)() = &LandInside;
     int dropped = 0;
     int lines = 0, presses = 0, orders = 0, by_guest = 0, by_boarding = 0, too_soon = 0, landed = 0, rose = 0, refused = 0;
 };
@@ -313,10 +325,13 @@ inline void LandStep(ShipLand& s, const LandIn& in, ShipOne& mine, const ShipOne
         const bool he_asks = in.known && his.land != s.his_land;
         if (in.known) s.his_land = his.land;
         const bool up = LandUp(s.state);
+        const bool me_far = c ? LandFar(s, in.me, s.near_me) : in.world && !in.me.aboard, where = c || in.place_known;
+        const bool both_far = me_far && !in.him.aboard && (in.him.away || (where && LandFar(s, in.him, s.near_him)));
         if (c && s.young) {
             const bool want = s.away_state == 3;
             if (want && !up && (boards || in.me.aboard)) s.young = false, Event("landing: my ship is loaded on the ground, and I am aboard: it stays there, and his comes down");
             else if (want && !up && in.now - s.born > kLandYoung * g_echo.freq) s.young = false, Event("landing: my ship floated, was loaded on the ground and did not rise in %d s (what the game answered to its question: %d; I am %.0f m from it, the area is %.0f m): his comes down to it", kLandYoung, Rd<int>(c, 0x300), LandFlat(s, in.me), s.metres.area);
+            else if (!want && up && both_far) s.young = false;
             else if (!want && up && !s.order) LandOrder(s, mine, "my ship is loaded again, and it was on the ground");
             else if (want == up && in.now - s.born > kLandSettles * g_echo.freq) s.young = false;
         }
@@ -330,8 +345,6 @@ inline void LandStep(ShipLand& s, const LandIn& in, ShipOne& mine, const ShipOne
         if (by_itself && !s.order) ++s.by_boarding, ++mine.land, Event("landing: my ship went down by itself (orders %lX): his follows", orders);
         LandPrompt(s, in, c && s.state == 3 && !s.order && in.free && !orders);
         if (s.offers && s.fired && s.held_since) s.held_since = 0, ++s.presses, LandOrder(s, mine, "I ask for it");
-        const bool me_far = c ? LandFar(s, in.me, s.near_me) : in.world && !in.me.aboard, where = c || in.place_known;
-        const bool both_far = me_far && !in.him.aboard && (in.him.away || (where && LandFar(s, in.him, s.near_him)));
         if (both_far) s.order = false;
         if (!c) {
             if (s.away_state >= 0 && s.order && !(where && someone)) s.away_state = 0, s.order = false;
@@ -374,7 +387,7 @@ inline void LandStep(ShipLand& s, const LandIn& in, ShipOne& mine, const ShipOne
         if (!in.same || his.down == 0 || his.down == 5) s.wanted = false;
         LandTellUnder(s, in, s.asked || s.wanted, someone);
     }
-    if (c && s.drop && s.state == 3 && in.same && !in.apart && in.him.aboard && his.down == 0 && !me_under && !in.me.aboard && !boards && !orders) {
+    if (c && s.drop && (s.state == 4 || (BrokenOnPurpose(kBreakLandInside) && s.state >= 1 && s.state < 4)) && in.same && !in.apart && in.him.aboard && his.down == 0 && !me_under && !in.me.aboard && !boards && !orders && (BrokenOnPurpose(kBreakLandInside) || s.inside())) {
         ++s.dropped, s.order = s.asked = false, near_says = LandSays::No;
         s.drop(c);
         Event("landing: he boarded his ship in the air, and it jumped to the ground: so does mine (state now %d; I am %.0f m from its middle)", c[0x194], in.me.there ? LandFlat(s, in.me) : -1.0);

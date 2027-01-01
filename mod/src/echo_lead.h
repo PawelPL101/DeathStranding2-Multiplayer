@@ -4,6 +4,7 @@ namespace ds2coop {
 
 constexpr bool kLeadPeople = true;
 constexpr uint32_t kMoverStep = 0x1CA3320, kMoverMoves = 0x1CA3AB0;
+constexpr uint32_t kBikeStep = 0x1C92AC0, kBikeMoves = 0x1C93090, kDroneStep = 0x1ADBE60, kDroneMoves = 0x1ADC110;
 constexpr uint32_t kFeetAt = 0x38EC30;
 constexpr uint32_t kBrainPlans = 0x37BEC0;
 constexpr uint32_t kBrainActs = 0x18BAAC0;
@@ -13,7 +14,7 @@ constexpr int kPoseTable = 26, kBonesTable = 27;
 constexpr int kLeadJoints = 120, kLeadMost = 40, kLeadKept = 16, kLeadCount = 1024;
 constexpr double kLeadIn = 265, kLeadOut = 285, kLeadTold = 295, kLeadSoft = 8, kLeadGlide = 5;
 constexpr double kLeadFalls = 8;
-constexpr uint32_t kPoseRides = 1u << 4, kPoseFalls = 1u << 5;
+constexpr uint32_t kPoseRides = 1u << 4, kPoseFalls = 1u << 5, kPoseBound = 1u << 6;
 
 struct LeadPose {
     uint64_t id;
@@ -95,7 +96,7 @@ struct Lead {
     int slot[kLeadMost] = {};
     volatile LONG many = 0;
     volatile LONG64 ticked = 0;
-    Detour hook[4] = {};
+    Detour hook[4] = {}, own[4] = {};
     volatile LONG dead = 0, free_dead = 0, refused = 0;
     volatile LONG64 mover_out = 0, brain_out = 0, shown = 0;
     bool on = false;
@@ -188,7 +189,7 @@ inline void MixQuat(const float* p, const float* q, float w, float* o) {
 inline bool GoodLeadPose(const LeadPose& p) {
     for (int32_t v : p.at)
         if (v > 100000000 || v < -100000000) return false;
-    return p.name && (p.what & 15) < kPuppetLives && !(p.what & 0xC0) && p.what >> 8 >= 1 && p.what >> 8 <= kLeadCount && p.time > 0;
+    return p.name && (p.what & 15) < kPuppetLives && !(p.what & 0x80) && p.what >> 8 >= 1 && p.what >> 8 <= kLeadCount && p.time > 0;
 }
 constexpr Field kPoseSent[] = {{offsetof(LeadPose, name), 8, false}, {offsetof(LeadPose, time), 8, true}, {offsetof(LeadPose, at), 16 + 4 * kLeadJoints, false}};
 constexpr Field kBonesSent[] = {{offsetof(LeadBones, name), 24 + 4 * kLeadJoints, false}};
@@ -255,14 +256,14 @@ inline void MyFalls(const People& people, const LeadPose* his, LONG64 now) {
         MyFall& f = g_my_falls[i];
         BYTE *const body = who.state == 2 && who.id ? PuppetBody(who.id) : nullptr, *const low = body ? PuppetLow(body) : nullptr;
         if (!low) { f = {}; continue; }
-        const int stands = Rd<int>(low, 0x2D8);
+        const int stands = StandsOf(low);
         const bool down = stands == 3 || stands == 4, held = LeadHeld(body);
         if (f.id != who.id) f = {}, f.id = who.id, f.down = down;
         const LONG64 hit = StruckAt(who.id);
         bool shown = false;
         for (int k = 0; k < kPeople && !shown; ++k) shown = his[k].state == 2 && his[k].name == who.name && his[k].what & kPoseFalls;
         if (!f.mine && !shown && (held || (down && !f.down && hit && now - hit < g_echo.freq * 2))) f.mine = true, f.since = now, ++g_falls_shown;
-        if (held) f.since = now;
+        if (held || (f.mine && stands == 4 && BoundByMe(body))) f.since = now;
         if (f.mine && ((!down && !held) || static_cast<double>(now - f.since) > kLeadFalls * static_cast<double>(g_echo.freq))) f.mine = false;
         f.down = down;
     }
@@ -278,11 +279,11 @@ inline bool TellOne(Lead& l, int i, const Person& who, LONG64 now) {
     l.least_joints = !l.least_joints || n < l.least_joints ? n : l.least_joints, l.most_joints = n > l.most_joints ? n : l.most_joints;
     const bool fresh = e.state != 2 || e.id != who.id;
     if (fresh) e = {}, b = {}, e.id = b.id = who.id, e.name = b.name = who.name;
-    BYTE *const mover = PuppetPart(body, kTypeGroundMover), *const used = Rd<BYTE*>(body, 0xC0);
+    BYTE *const mover = MoverOf(body), *const used = Rd<BYTE*>(body, 0xC0);
     const uint32_t life = PuppetState(low);
     b.ride = life == kPuppetUp ? CrewSeat(body) : 0;
     OdradekTold(body, &b.odradek, b.look);
-    e.what = life | (life == kPuppetUp && (b.ride || (used && used != mover)) ? kPoseRides : 0) | (FallsByMe(i, who.id) ? kPoseFalls : 0) | static_cast<uint32_t>(n) << 8;
+    e.what = life | (life == kPuppetUp && (b.ride || (used && used != mover && IsBandit(low))) ? kPoseRides : 0) | (FallsByMe(i, who.id) ? kPoseFalls : 0) | (life == kPuppetDown && FallsByMe(i, who.id) && BoundByMe(body) ? kPoseBound : 0) | static_cast<uint32_t>(n) << 8;
     for (int k = 0; k < 3; ++k) {
         const double v = Rd<double>(body, 0xE8 + static_cast<size_t>(k) * 8);
         if (!(fabs(v) < 1e5)) return false;
@@ -307,7 +308,7 @@ inline void TellLead(Lead& l, const People& people, const LeadIn& in, double dt)
         const Person& who = people.mine[i];
         LeadPose& e = l.mine[i];
         const double off = who.state == 2 ? sqrt(PersonFar2(who.at, in.him)) : 0;
-        const bool tell = who.state == 2 && (FallsByMe(i, who.id) || !(in.theirs && in.theirs[i] == who.id)) && who.name && who.kind >> 8 && who.kind >> 8 != 5 && (e.state == 2 ? off < kLeadTold + 10 : off < kLeadTold);
+        const bool tell = who.state == 2 && (FallsByMe(i, who.id) || !(in.theirs && in.theirs[i] == who.id)) && who.name && who.kind >> 8 && (e.state == 2 ? off < kLeadTold + 10 : off < kLeadTold);
         if (e.state && (!tell || e.id != who.id)) e = {}, l.my_bones[i] = {};
         if (!tell || l.no_pose[i] > in.now) l.no_pose[i] = 0;
         const bool rests = l.no_pose[i] && in.now - l.no_pose[i] < g_echo.freq / 2;
@@ -327,10 +328,11 @@ inline void TellLead(Lead& l, const People& people, const LeadIn& in, double dt)
 }
 
 inline void LeadPlace(Led& d) {
+    const OwnMover* const own = OwnMoverOf(d.mover);
     memcpy(d.place, d.body + 0xE8, 0x40);
-    if (Rd<const void*>(d.mover, 0xC30)) memcpy(d.mover + 0xC38, d.place, 0x40);
+    if (!own && Rd<const void*>(d.mover, 0xC30)) memcpy(d.mover + 0xC38, d.place, 0x40);
     memset(d.mover + 0xE0, 0, 0x20);
-    Call<void>(kFeetAt, static_cast<void*>(d.mover + 0x940), static_cast<const void*>(d.body + 0xE8), false);
+    Call<void>(kFeetAt, static_cast<void*>(d.mover + (own ? own->feet : 0x940)), static_cast<const void*>(d.body + 0xE8), false);
 }
 inline void LeadDrop(Lead& l, Led& d) {
     const int i = static_cast<int>(&d - l.led);
@@ -347,7 +349,7 @@ inline void LeadFree(Lead& l, Led& d, LeadNo why, bool again, LONG64 now) {
     if (again) {
         alignas(32) BYTE place[0x40];
         memcpy(place, body + 0xE8, sizeof(place));
-        Call<void>(kPlacePerson, d.low, static_cast<const BYTE*>(place));
+        PlaceBody(d.low, place);
     }
 }
 inline void LeadNobody(Lead& l, LeadNo why, bool again, LONG64 now) {
@@ -361,7 +363,7 @@ inline bool LeadFind(Led& d, uint64_t id, LeadNo* no) {
     *no = LeadNo::Gone;
     if (!body) return false;
     *no = LeadNo::NoParts;
-    BYTE* const low = PuppetLow(body), *const mover = low ? PuppetPart(body, kTypeGroundMover) : nullptr, *const model = mover ? ModelOf(body) : nullptr;
+    BYTE* const low = PuppetLow(body), *const mover = low ? MoverOf(body) : nullptr, *const model = mover ? ModelOf(body) : nullptr;
     BYTE *const mind = model ? PuppetPart(body, kTypeBrain) : nullptr, *const brain = mind ? Rd<BYTE*>(mind, 0x50) : nullptr;
     if (!brain || Rd<const BYTE*>(brain, 0) != g_echo.base + kBrainVtable) return false;
     if (d.led && (d.body != body || d.mover != mover || d.model != model || d.brain != brain)) return *no = LeadNo::Gone, false;
@@ -458,11 +460,10 @@ inline void LeadFallen(Lead& l, Led& d, const LeadPose& p, const LeadIn& in) {
     float q[4];
     UnpackTurn(p.turn, q), LeadGround(at, q, place);
     d.still_since = 0, d.fallen_at = in.now, ++d.fallen, ++l.fallen_placed;
-    Call<void>(kPlacePerson, d.low, static_cast<const BYTE*>(place));
+    PlaceBody(d.low, place);
 }
 inline LeadNo MayLead(Lead& l, Led& d, const Person& here, const LeadPose& p, const LeadBones& b, const LeadIn& in) {
     LeadNo no;
-    if (here.kind >> 8 == 5) return LeadNo::Boss;
     if (!LeadFind(d, here.id, &no)) return no;
     if (b.state != 2 || b.name != p.name || in.now - d.news > g_echo.freq * 3 / 2 || d.count < 2) return LeadNo::NoNews;
     if ((p.what & 15) == kPuppetTaken) return LeadNo::Taken;
@@ -470,11 +471,11 @@ inline LeadNo MayLead(Lead& l, Led& d, const Person& here, const LeadPose& p, co
     for (int k = 0; k < 3; ++k) me2 += (p.at[k] / 1000.0 - in.me[k]) * (p.at[k] / 1000.0 - in.me[k]);
     const double edge = d.led ? kLeadOut : kLeadIn;
     if (!(me2 < edge * edge)) return LeadNo::Far;
-    const int stands = Rd<int>(d.low, 0x2D8);
+    const int stands = StandsOf(d.low);
     if (stands != 4 && stands != 3) d.down_since = 0;
     if (stands == 3 && !d.down_since) d.down_since = in.now;
     else if (stands == 4 && !d.down_since) d.down_since = in.now;
-    const bool hit_now = (d.led || p.what & kPoseFalls) && (stands == 2 || ((stands == 4 || stands == 3) && static_cast<double>(in.now - d.down_since) < kLeadFalls * static_cast<double>(g_echo.freq)));
+    const bool hit_now = (d.led || p.what & kPoseFalls) && (stands == 2 || ((stands == 4 || stands == 3) && ((stands == 4 && p.what & kPoseBound) || static_cast<double>(in.now - d.down_since) < kLeadFalls * static_cast<double>(g_echo.freq))));
     if (stands != 1 && !hit_now) {
         if ((p.what & 15) != kPuppetUp && !d.led) LeadFallen(l, d, p, in);
         return LeadNo::MineDown;
@@ -488,7 +489,7 @@ inline LeadNo MayLead(Lead& l, Led& d, const Person& here, const LeadPose& p, co
             const double at[3] = {p.at[0] / 1000.0, p.at[1] / 1000.0, p.at[2] / 1000.0};
             float q[4];
             UnpackTurn(p.turn, q), LeadGround(at, q, place), d.out_at = in.now, CrewOut();
-            Call<void>(kPlacePerson, d.low, static_cast<const BYTE*>(place));
+            PlaceBody(d.low, place);
         }
         return LeadNo::Riding;
     }
@@ -524,7 +525,7 @@ inline void FollowLead(Lead& l, const People& people, const LeadIn& in, double d
         }
         if (!Theirs(in, at_mine, here->id) && !shows) {
             BYTE *const body = d.led ? PuppetBody(here->id) : nullptr, *const low = body ? PuppetLow(body) : nullptr;
-            if (low && Rd<int>(low, 0x2D8) != 1) LeadFree(l, d, LeadNo::MineDown, false, in.now);
+            if (low && StandsOf(low) != 1) LeadFree(l, d, LeadNo::MineDown, false, in.now);
             continue;
         }
         if (d.id != here->id || d.there != i) {
@@ -566,7 +567,7 @@ inline void FollowLead(Lead& l, const People& people, const LeadIn& in, double d
             alignas(32) BYTE place[0x40];
             if (jump) LeadGround(at, q, place), ++l.jumped, l.jumped_seen += !unseen;
             else memcpy(place, d.body + 0xE8, sizeof(place));
-            Call<void>(kPlacePerson, d.low, static_cast<const BYTE*>(place));
+            PlaceBody(d.low, place);
             g_falls_seen += shows, --room, ++l.taken, d.led = true, d.led_since = in.now;
             l.slot[k] = at_mine, l.mover[k] = d.mover, l.brain[k] = d.brain, l.model[k] = d.model;
         }
@@ -621,6 +622,10 @@ inline void MoverMovesHook(void* mover, void* message) {
     if (BtHeld(mover)) return;
     if (LeadRuns() && mover && LeadAt(g_lead.mover, mover) >= 0) return;
     reinterpret_cast<void (*)(void*, void*)>(g_lead.hook[1].call_original)(mover, message);
+}
+template <int N> inline void OwnMoverHook(void* mover, void* message) {
+    if (LeadRuns() && mover && LeadAt(g_lead.mover, mover) >= 0) return void(InterlockedIncrement64(&g_lead.mover_out));
+    reinterpret_cast<void (*)(void*, void*)>(g_lead.own[N].call_original)(mover, message);
 }
 inline bool CatcherMind(const void* brain);
 inline bool CatcherAnimated(BYTE* model);
@@ -718,6 +723,12 @@ inline void PrepareLead(NearPage& page) {
     static const struct { uint32_t at; BYTE n, bytes[16]; } known[] = {
         {kMoverStep, 16, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0x01, 0x48, 0x8B, 0xFA}},
         {0x1CA3333, 5, {0xFF, 0x50, 0x68, 0x84, 0xC0}},
+        {kBikeStep, 11, {0x40, 0x53, 0x56, 0x57, 0x48, 0x81, 0xEC, 0x90, 0x00, 0x00, 0x00}},
+        {kBikeMoves, 10, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20}},
+        {kDroneStep, 10, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30}},
+        {kDroneMoves, 10, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20}},
+        {0x1CB6873, 7, {0x48, 0x81, 0xC1, 0x40, 0x09, 0x00, 0x00}},
+        {0x1AE5FE3, 7, {0x48, 0x81, 0xC1, 0x60, 0x09, 0x00, 0x00}},
         {kMoverMoves, 16, {0x48, 0x89, 0x5C, 0x24, 0x10, 0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x01, 0x48, 0x8B, 0xF2}},
         {0x1CA3AC3, 5, {0xFF, 0x50, 0x68, 0x84, 0xC0}},
         {kBrainPlans, 16, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48}},
@@ -741,18 +752,24 @@ inline void PrepareLead(NearPage& page) {
                                                           {kBrainPlans, reinterpret_cast<const void*>(&BrainPlansHook)}, {kBrainActs, reinterpret_cast<const void*>(&BrainActsHook)}};
     for (int i = 0; i < 4; ++i)
         if (!g_lead.hook[i].Prepare(page, g_echo.base + in[i].at, in[i].to, 10)) return;
+    const struct { uint32_t at; const void* to; int steal; } own[] = {{kBikeStep, reinterpret_cast<const void*>(&OwnMoverHook<0>), 11}, {kBikeMoves, reinterpret_cast<const void*>(&OwnMoverHook<1>), 10},
+                                                                       {kDroneStep, reinterpret_cast<const void*>(&OwnMoverHook<2>), 10}, {kDroneMoves, reinterpret_cast<const void*>(&OwnMoverHook<3>), 10}};
+    for (int i = 0; i < 4; ++i)
+        if (!g_lead.own[i].Prepare(page, g_echo.base + own[i].at, own[i].to, own[i].steal)) return;
     g_lead.on = true;
     PrepareMuleOdradeks(page);
 }
 inline void CloseLead() {
     CloseMuleOdradeks();
     for (Detour& d : g_lead.hook) d.Disable();
+    for (Detour& d : g_lead.own) d.Disable();
     g_lead.on = false;
 }
 inline void OpenLead() {
     if (!g_lead.on) return;
     bool in = g_want_apart;
     for (Detour& d : g_lead.hook) in = in && d.Enable();
+    for (Detour& d : g_lead.own) in = in && d.Enable();
     if (!in) return CloseLead();
     OpenMuleOdradeks();
 }

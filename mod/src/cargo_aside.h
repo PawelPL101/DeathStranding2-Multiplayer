@@ -56,9 +56,15 @@ inline void FindLost(Ground& g, Ledger& l, BYTE* m, const GroundIn& in) {
             LedgerEntry& e = l.entry[l.known[i]];
             if (!e.id || e.stand_in) continue;
             if (e.uid && !e.uid_gone && (e.kind == kOnPlayer || e.kind == kOnVehicle)) e.uid_gone = true, ++x.touched, LostIsTaken(x, e.uid, true);
-            if (e.kind != kOnGround || e.order || e.used || GateHolds(e.id)) continue;
+            if (e.kind != kOnGround || (e.order && !OfTakenOrder(e)) || e.used || GateHolds(e.id)) continue;
             const double far2 = NearBoth(e.at, in);
             if (!(far2 < kLostNear * kLostNear)) continue;
+            if (e.order) {
+                if (e.put_down) continue;
+                if (x.seens < kLostSeen) x.seen[x.seens++] = {&e, 0, far2};
+                else ++x.full;
+                continue;
+            }
             const BYTE* const r = LostRecordOf(sys, e.id);
             const LostRecord lost = r ? ReadLost(r) : LostRecord{};
             if (r && !lost.sure) { ++x.unsure; continue; }
@@ -80,7 +86,7 @@ inline void FindLost(Ground& g, Ledger& l, BYTE* m, const GroundIn& in) {
         bool known = IsAside(x, s.e->id);
         for (const Drop& d : g.mine) known = known || (d.state && d.id == s.e->id);
         const BYTE* const p = known ? nullptr : CargoPiece(m, s.e->id);
-        if (!p || Rd<void*>(p, 0x98) || !LostMayMove(p)) continue;
+        if (!p || Rd<void*>(p, 0x98) || !(s.e->order ? MayBeTold(p) : LostMayMove(p))) continue;
         if (rows >= kLostRows || !free) { ++x.full; continue; }
         if (s.far2 < best2) best = s.e, best2 = s.far2, best_uid = s.uid;
     }
@@ -88,7 +94,7 @@ inline void FindLost(Ground& g, Ledger& l, BYTE* m, const GroundIn& in) {
     const BYTE* const p = CargoPiece(m, best->id);
     if (!p) return;
     Drop& d = *free;
-    d = {}, d.id = best->id, d.number = best->name.number, d.state = 1, d.at = in.now, d.lost = true, d.uid = best_uid;
+    d = {}, d.id = best->id, d.number = best->name.number, d.state = 1, d.at = in.now, d.lost = true, d.uid = best_uid, d.order = best->order;
     d.owner = best->owner == kCargoMine ? kDropOfTeller : best->owner ? kDropOfHearer : kDropOfNobody;
     memcpy(d.last, p + 0x40, 24);
     ++x.told;

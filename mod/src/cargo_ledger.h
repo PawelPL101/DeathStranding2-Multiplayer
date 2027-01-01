@@ -34,9 +34,11 @@ struct LedgerEntry {
     bool stand_in;
     bool put_down;
     bool used;
+    BYTE sort;
     bool uid_gone;
     uint32_t uid;
 };
+inline bool OfTakenOrder(const LedgerEntry& e) { return (e.sort >= 1 && e.sort <= 4) || e.sort == 17 || e.sort == 18; }
 struct LedgerIn {
     bool world, title;
 };
@@ -129,6 +131,10 @@ inline bool CarrierOfMine(uint64_t id) {
     const LedgerEntry* const e = g_ledger.entry ? EntryOf(g_ledger, id) : nullptr;
     return e && !e->stand_in && e->owner == kCargoMine;
 }
+inline bool CarrierOfNobody(uint64_t id) {
+    const LedgerEntry* const e = EntryOf(g_ledger, id);
+    return e && !e->stand_in && e->owner != kCargoMine;
+}
 inline CargoAt CargoPlaceOf(const BYTE* slot) {
     const BYTE* const carrier = slot ? Rd<const BYTE*>(slot, 8) : nullptr;
     if (!carrier) return slot ? kElsewhere : kOnGround;
@@ -163,6 +169,7 @@ inline void LookAtPiece(Ledger& l, const BYTE* p, const BYTE* places, int count)
         e = {};
         e.id = id, e.hash = item ? Rd<uint32_t>(item, 0x44) : 0, e.kind = kind;
         e.order = (order & 0x1FFFFFFF) && (order >> 32 & 0x3F);
+        e.sort = e.order ? static_cast<BYTE>(order >> 32 & 0x3F) : BYTE{0};
         ++l.sum.fresh;
         const CargoAlias& a = l.alias[place];
         e.stand_in = a.id == id || GateHolds(id) || ds2more::CargoOfAnother(kSeat, id);

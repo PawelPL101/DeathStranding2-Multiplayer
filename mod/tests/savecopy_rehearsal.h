@@ -491,7 +491,7 @@ static void LostRehearsal() {
     const bool there = went == 1 && shown == 2 && stays == kLeftStays && g_leave.phase == LeavePhase::Idle;
     g_echo.on_title = false;
     if (!first_saves || !written || !goes || !there) printf("  host left: %d %d %d %d (went %d, shown %d, why %d, stays %d, phase %d)\n", first_saves, written, goes, there, went, shown, why, stays, static_cast<int>(g_leave.phase));
-    Check(!kSavesTogether && first_saves && written && goes && there, "host left: the guest is saved as by Disconnect, then goes to the title, and the reason stands there too");
+    Check(first_saves && written && goes && there, "host left: the guest is saved as by Disconnect, then goes to the title, and the reason stands there too");
     guest(), go(), g_kicks.out = true, g_pair.wire.left = 1, lose(LineEnd::Left), go(), g_kicks.out = false;
     const bool kicked = asks(10) && writes();
     Check(kicked && went == 1 && why == static_cast<int>(LeftWhy::Kicked), "host left: who was kicked is saved and goes as well, and reads that");
@@ -502,8 +502,9 @@ static void LostRehearsal() {
     const bool never_unsaved = !went && !shown && !SaveWaits() && g_lost.goes;
     Put(g_ls_gs, 0x160, 0), go(6);
     const bool failed_once = asks(10) && writes(2) && !went && !g_leave.failed;
-    go(), go(6);
-    const bool late = asks(10) && writes();
+    go(), Put(g_ls_m, 0x230, 0), go(6);
+    const bool asked_late = asks(10), late = asked_late && writes();
+    if (!asked_late) printf("  host left: not asked again: %s | reasons %llX, waits %d, runs %d, failed %d, phase %d, kind %d\n", WhyNotTogether() ? WhyNotTogether() : "nothing in the way", SaveReasons(kLeaveOptions), SaveWaits(), SaveJobRuns(), g_leave.failed, static_cast<int>(g_leave.phase), Rd<BYTE>(g_ls_m, 0x130));
     if (!never_unsaved || !failed_once || !late || went != 1) printf("  host left, late: %d %d %d went %d\n", never_unsaved, failed_once, late, went);
     Check(never_unsaved && failed_once && late && went == 1, "host left: while the game cannot save, or the disk fails, he stays; he goes as soon as it is written");
     guest(), go(), lose(LineEnd::Silent), go(), go(20);

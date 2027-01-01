@@ -2,7 +2,7 @@
 
 namespace ds2coop {
 
-constexpr int kMscTabs = 4, kMscMost = 32;
+constexpr int kMscTabs = 4, kMscMost = 48;
 
 constexpr uint32_t kMscData = 0x32E4080, kMscControl = 0x32E44E0, kMscPage = 0x32E4888;
 constexpr uint32_t kMscWrites = 0x160A270, kMscCloses = 0x1602B00, kMscOpens = 0x160E0C0, kMscTicks = 0x160E300;
@@ -47,6 +47,7 @@ inline void MlnPrepare();
 inline void PrepareSavePage(NearPage& page);
 inline void SavePageOn(bool on);
 inline void SavePageTick(BYTE* title);
+inline bool SavePageIdle();
 struct MscList {
     MscRow row[kMscMost];
     bool lost[kMscMost];
@@ -66,6 +67,8 @@ struct MscState {
     const MscSource *source = nullptr, *in_game = nullptr, *now = nullptr;
     bool paused = false;
     char word[64] = {};
+    volatile LONG hold_tab = -1;
+    volatile LONG opens_at = -1;
     volatile LONG say = 0;
     int light_to = -1, tabs_back = 0;
     BYTE* control = nullptr;
@@ -305,7 +308,7 @@ inline bool MscEnd(MscState& s, const char* how) {
           static_cast<double>(Now() - s.asked) / static_cast<double>(g_echo.freq), s.writes, s.made, s.wanted, s.presses, s.light_moved, s.full, s.tabs_back);
     return true;
 }
-inline bool MscAsk(MscState& s, const MscSource* source, bool paused, const char* word, uint32_t options, BYTE* menu) {
+inline bool MscAsk(MscState& s, const MscSource* source, bool paused, const char* word, uint32_t options, BYTE* menu, int tab = 0) {
     MscEnd(s, "it was never said");
     Guarded(&s.dead, "the Multiplayer screen", [&] {
         if ((s.control = MscController()) == nullptr) return Event("multiplayer screen: the game has no Options page");
@@ -314,14 +317,14 @@ inline bool MscAsk(MscState& s, const MscSource* source, bool paused, const char
         s.came = 0, s.data = nullptr, InterlockedExchange(&s.keys_out, 0);
         _snprintf_s(s.word, _TRUNCATE, "%s", word ? word : "");
         s.now = source, s.paused = paused, s.asked = Now(), s.menu_list = paused ? Rd<BYTE*>(menu, 0xB0) : nullptr;
-        Set(s.control, 0x20, static_cast<BYTE>(0));
+        Set(s.control, 0x20, static_cast<BYTE>(tab)), InterlockedExchange(&s.hold_tab, -1);
         InterlockedExchange(&s.seen, 0), InterlockedExchange(&s.page, 1), InterlockedExchange(&s.ours, 1), InterlockedExchange(&s.asks, 1);
         Call<void>(options, menu);
     });
     InterlockedExchange(&s.asks, 0);
     return s.ours && !s.dead;
 }
-inline bool MscOpen(BYTE* title) {
+inline bool MscOpen(BYTE* title, int tab) {
     MscState& s = g_msc;
     if (MscOurs() && !s.seen) return true;
     if (!s.on || s.dead || !s.source) return false;
@@ -329,7 +332,7 @@ inline bool MscOpen(BYTE* title) {
     Guarded(&s.dead, "the Multiplayer screen", [&] { busy = MscBusy(); });
     if (busy) return Event("multiplayer screen: the menus are busy, nothing was asked for"), true;
     if (s.dead) return false;
-    return MscAsk(s, s.source, false, MscOptionsWord(), kMscOptions, title);
+    return MscAsk(s, s.source, false, MscOptionsWord(), kMscOptions, title, tab);
 }
 inline void MscTitleOpened() {
     MscState& s = g_msc;
@@ -391,6 +394,7 @@ inline void MscTick(MscState& s, BYTE* page) {
     BYTE* const control = Rd<BYTE*>(page, 0xD0);
     const int tab = Rd<BYTE>(control, 0x38);
     if (tab == 0xFF || Rd<BYTE>(control, 0x9F)) return;
+    if (const LONG hold = s.hold_tab; hold >= 0 && tab != hold && Rd<BYTE*>(page, 0xD8)) return Call<void>(kMscToTab, Rd<BYTE*>(page, 0xD8), static_cast<int>(hold), 0);
     if (tab >= s.now->tabs) {
         BYTE* const box = Rd<BYTE*>(page, 0xD8);
         if (box && s.tabs_back < 1000) Call<void>(kMscToTab, box, 0, 0), ++s.tabs_back;
@@ -453,6 +457,7 @@ inline uint64_t MscTitleTicksHook(BYTE* title, uint64_t a, uint64_t b, uint64_t 
     MscState& s = g_msc;
     const uint64_t r = reinterpret_cast<MscGame>(s.title_ticker)(title, a, b, c);
     SavePageTick(title);
+    if (s.opens_at >= 0 && !s.page && s.on && !s.dead && SavePageIdle() && !MscBusy()) MscOpen(title, static_cast<int>(InterlockedExchange(&s.opens_at, -1)));
     if (s.say && !s.page && g_mp.ready && !g_mp.dead && InterlockedExchange(&s.say, 0)) Guarded(&g_mp.dead, "the Multiplayer button", [&] { MpSay(g_mp); });
     return r;
 }

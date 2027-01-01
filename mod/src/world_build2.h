@@ -9,7 +9,7 @@ constexpr uint32_t kWearGive = 0x128D010;
 constexpr uint32_t kWearSum = 0x128DA60;
 constexpr uint32_t kWearLevel = 0x128DFA0;
 constexpr uint32_t kWearStrengthIs = 0x128A3B0, kWearStrengthSet = 0x127FD10, kWearRepair = 0x127FBC0;
-constexpr int kWearTable = 23, kMostMaterial = 10000000;
+constexpr int kWearTable = 23, kMostMaterial = 1000000000;
 constexpr int kWearCalm = 2;
 
 struct BuildWear {

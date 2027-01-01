@@ -106,6 +106,7 @@ inline void SetNameTable(Tables* all, const TableSet& in);
 inline void SetKickTable(Tables* all, const TableSet& in);
 inline void SetSpotTable(Tables* all, const TableSet& in);
 inline void SetDoorTable(Tables* all, const TableSet& in);
+inline void SetVisitTable(Tables* all, const TableSet& in);
 inline void SetHarmTable(Tables* all, const TableSet& in);
 inline void SetPuppetTable(Tables* all, const TableSet& in);
 inline void SetHurtTable(Tables* all, const TableSet& in);
@@ -132,9 +133,16 @@ inline void SetStrangerTable(Tables* all, const TableSet& in);
 inline void SetBtTable(Tables* all, const TableSet& in);
 inline void SetCraterTable(Tables* all, const TableSet& in);
 inline void SetCatcherTables(Tables* all, const TableSet& in);
+inline void SetEwTable(Tables* all, const TableSet& in);
+inline void SetSceneTable(Tables* all, const TableSet& in);
+inline void SetCoffinTable(Tables* all, const TableSet& in);
+inline void SetFactTable(Tables* all, const TableSet& in);
+inline void SetMarkTable(Tables* all, const TableSet& in);
+inline void SetRideLikeTable(Tables* all, const TableSet& in);
 inline void SetTarTable(Tables* all, const TableSet& in);
+inline void SetBodyTable(Tables* all, const TableSet& in);
 constexpr int kListsBuilt = 64;
-constexpr bool NobodysList(int i) { return (i >= 35 && i <= 37) || i == 41 || i == 42 || (i >= 51 && i <= 58); }
+constexpr bool NobodysList(int i) { return (i >= 35 && i <= 36) || (i >= 51 && i <= 55) || (i >= 57 && i <= 58); }
 inline bool ListsAreReal(const TableSet& in);
 inline int ListsMissing(const Tables& all) {
     int missing = 0;
@@ -349,9 +357,14 @@ inline void SetTables(Tables* all, const TableSet& in) {
     SetRopeTable(all, in);
     SetCargoTables(all, in);
     SetFoundTable(all, in);
+    SetEwTable(all, in);
+    SetCoffinTable(all, in);
+    SetFactTable(all, in);
     SetRideTable(all, in);
     SetBlowTable(all, in);
     SetSeatTable(all, in);
+    SetMarkTable(all, in);
+    SetRideLikeTable(all, in);
     SetKickTable(all, in);
     SetVolleyTable(all, in);
     SetBtTable(all, in);
@@ -361,9 +374,12 @@ inline void SetTables(Tables* all, const TableSet& in) {
     SetMurmurTable(all, in);
     SetSceneLampTable(all, in);
     SetTrainTable(all, in);
+    SetBodyTable(all, in);
+    SetSceneTable(all, in);
     SetGradeTable(all, in);
     SetSpotTable(all, in);
     SetDoorTable(all, in);
+    SetVisitTable(all, in);
     SetCrewTable(all, in);
     SetStrangerTable(all, in);
     if (ListsAreReal(in)) ListsMissing(*all);

@@ -143,6 +143,7 @@ static void PanelInGame(Line& line) {
 static void PanelNames() {
     static PrPc host;
     static LanFind find;
+    InterlockedExchange(&g_host_loads, 0);
     const uint16_t hp = PrFreePort();
     g_lan_names = {}, strcpy_s(g_lan_names.mine, "Lou"), g_lan_names.about = {200, 1, 2};
     const bool up = PrOpen(&host, PrPair(PairRole::Host, 1, hp, 0, 0), 31, 0x9201) && LfOpen(&find, 0x1108900, 31, {hp});
@@ -245,7 +246,7 @@ static void PanelRehearsal(BYTE* img) {
     };
     const auto open = [&] { g_msc.dead = 0, MnRun(g_mp.line[kMpOpen], 46), MsrFrame(); return g_msc.ours && g_msc.now == &kLanSource; };
     const auto lit = [](int place) { MsrMove(place), MsrFrame(); };
-    const LanGame anna = {PrAddress(1), 1, 1, 1, 0, 1, "Anna", {100, 1, 2}}, ben = {PrAddress(2), 1, 2, 1, 0, 2, "Ben", {200, 1, 2}}, eve = {PrAddress(3), 1, 3, 1, 0, 3, "Eve", {0, 1, 2}},
+    const LanGame anna = {PrAddress(1), 1, 1, 1, 0, 1, "Anna", {100, 1, 4}}, ben = {PrAddress(2), 1, 2, 1, 0, 2, "Ben", {200, 1, 4}}, eve = {PrAddress(3), 1, 3, 1, 0, 3, "Eve", {0, 1, 4}},
                   old = {PrAddress(4), 7, 4, 3, 0, 4, "", {}}, quiet = {PrAddress(5), 7, 5, 1, 0, 5, "", {}};
     g_pictures = {}, g_pictures.on = false;
     BYTE keep[ARRAYSIZE(kPnStands)][14];
@@ -279,9 +280,10 @@ static void PanelRehearsal(BYTE* img) {
     if (!a_game || !b_game || !e_game) printf("      (opened %d: %s | %s)\n", opened, MsrText(PnDetail(), 0x1B192E51), PnAbout());
     Check(opened && a_game && b_game && e_game, "panel: a found game shows its name as the heading, and below it host, players and the region when it is known");
     int empty = 0;
-    for (const int at : {0, 1, 2, 6, 7}) lit(at), empty += !*PnAbout() && PnSees() == -1;
+    for (const int at : {0, 1, 2, 6, 7}) { lit(at); const bool e = !strcmp(PnAbout(), at == 1 ? kAboutHost : "") && PnSees() == -1; empty += e; if (!e) printf("      (line %d says %s, sees %d)\n", at, PnAbout(), PnSees()); }
     fill({}), MsrTab(1), MsrFrame(), MsrTab(0), MsrFrame(), lit(3);
-    Check(empty == 5 && !*PnAbout() && PnSees() == -1, "panel: Host, Back, the bar, a game of another version, one that has told nothing and the note have no text and no frame");
+    if (empty != 5 || strcmp(PnAbout(), kAboutLooking)) printf("      (empty %d, then %s, sees %d)\n", empty, PnAbout(), PnSees());
+    Check(empty == 5 && !strcmp(PnAbout(), kAboutLooking) && PnSees() == -1, "panel: Host and the note say what they are for; the bar, a game of another version and one that has told nothing have no text; none has a frame");
 
     const auto gray = [] { MsrNode* const l = MsrLine(0, 3); return l && !strcmp(MsrText(l, 0x00E1229D), "Anna") && MsrYes(l, 0x6AFFC61C) == 0; };
     fill({anna, ben}), MsrTab(1), MsrFrame(), MsrTab(0), MsrFrame(), lit(3);

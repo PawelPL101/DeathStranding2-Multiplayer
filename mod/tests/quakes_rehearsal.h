@@ -1,5 +1,6 @@
 #pragma once
 
+constexpr Id kRivers[] = {{0xE84770F213B1EFC6ull, 0x8519B6A3FAEF1FBEull}, {0x224C9C8EBF2B3A0Eull, 0x6653D3CC10F10596ull}, {0x7B494B59A9229526ull, 0xCFF83112FBC4AB95ull}, {0x4B459F69E002D3BCull, 0x4D7E88629D524887ull}};
 struct QwRiver { alignas(16) BYTE control[0x40], what[0x40]; bool fact; };
 struct QwWorld {
     alignas(16) BYTE m[0x3800];
@@ -68,7 +69,7 @@ static void QwFresh(QwWorld& w, uint32_t dice, float storm_at) {
     for (int i = 0; i < 4; ++i) {
         const Id id = i == 2 ? kQwMission : kRivers[i];
         Put(w.river[i].control, 0, reinterpret_cast<uint64_t>(table)), memcpy(w.river[i].control + 0x10, &id, 16), Put(w.river[i].control, 0x20, reinterpret_cast<uint64_t>(&w.river[i].fact));
-        Put(w.river[i].what, 0x30, reinterpret_cast<uint64_t>(w.river[i].control)), Put(w.list[i], 0x20, reinterpret_cast<uint64_t>(w.river[i].what)), w.list[i][0] = i < 3;
+        Put(w.river[i].what, 0x30, reinterpret_cast<uint64_t>(w.river[i].control)), Put(w.list[i], 0x20, reinterpret_cast<uint64_t>(w.river[i].what)), w.list[i][0] = i < 3, QwF(w.list[i], 8, 2);
     }
     const Id storm = {77, 88};
     memcpy(w.storm_place + 0x10, &storm, 16), QwF(w.storm_place, 0x98, 60), QwF(w.storm_place, 0x9C, 200), QwF(w.storm_place, 0xA0, 1000);
@@ -93,11 +94,14 @@ static void QwGame(QwWorld& w, float dt) {
         if (!e[0]) continue;
         BYTE* const control = Rd<BYTE*>(Rd<BYTE*>(e, 0x20), 0x30);
         const bool yes = reinterpret_cast<uint8_t (*)(BYTE*)>(Rd<uint64_t>(Rd<BYTE*>(control, 0), 0x20))(control) != 0;
-        if (yes && (e[1] == 0 || e[1] == 3)) e[1] = 1, QwF(e, 0x14, 0);
-        else if (!yes && (e[1] == 1 || e[1] == 2)) e[1] = 3, QwF(e, 0x18, 0);
-        else if (e[1] == 1 && Rd<float>(e, 0x14) > 2) e[1] = 2;
-        else if (e[1] == 3 && Rd<float>(e, 0x18) > 2) e[1] = 0;
-        QwF(e, 0x14, Rd<float>(e, 0x14) + dt), QwF(e, 0x18, Rd<float>(e, 0x18) + dt), ++w.river_steps;
+        const float length = Rd<float>(e, 8);
+        if (e[1] == 0 && yes) e[1] = 1, QwF(e, 0x14, dt);
+        else if (e[1] == 2 && !yes) e[1] = 3, QwF(e, 0x18, dt);
+        else if (e[1] == 1) QwF(e, 0x14, Rd<float>(e, 0x14) + dt);
+        else if (e[1] == 3) QwF(e, 0x18, Rd<float>(e, 0x18) + dt);
+        if (Rd<float>(e, 0x14) > length) e[1] = 2, QwF(e, 0x14, length), QwF(e, 0x18, 0);
+        if (Rd<float>(e, 0x18) > length) e[1] = 0, QwF(e, 0x14, 0), QwF(e, 0x18, 0);
+        ++w.river_steps;
     }
     BYTE message[0x20] = {};
     QwF(message, 0x1C, dt);
@@ -116,7 +120,7 @@ static void QwHear(const char* f, ...) {
 }
 
 static void QuakesRehearsal(BYTE* img) {
-    Check(g_happens.on && img[kNearStart] == 0xE9 && img[kRiverAsks] == 0xE9, "world events: the game's code for quakes, rivers and storms is as read, and all six hooks are placed");
+    Check(g_happens.on && img[kNearStart] == 0xE9 && img[kRiverAsks] == 0xE9, "world events: the game's code for quakes, rivers and storms is as read, and all seven hooks are placed");
     {
         static BYTE kept[sizeof(Happens)];
         CloseHappens();
@@ -124,7 +128,7 @@ static void QuakesRehearsal(BYTE* img) {
         NearPage page;
         page.Allocate(img, 0x10000000);
         PrepareHappens(page);
-        bool off = g_happens.on && page.used == 6 * 64;
+        bool off = g_happens.on && page.used == 7 * 64;
         for (uint32_t at : {kNearStart + 3, kNearSetup + 4, 0x1E25E56u, 0x1E25E82u, 0x1E25EBEu, 0x1E25ED5u, 0x1E25F32u, kFarStart + 8, kFarSetup + 3, 0x1E25BF8u, kQuakeStart + 4, 0x1EB0317u, 0x1EB0360u, kQuakeStartFar + 5, 0x1EA3C74u,
                             0x1EA3C80u, 0x1EA3CE5u, 0x1E0F939u, kStormStep + 13, 0x1E79508u, 0x1E79519u, 0x1E79526u, kRiverAsks + 8, 0x1F1CC02u, 0x1F1CC13u, 0x1F1CC17u, 0x1F1CC50u, 0x1F1CC65u, 0x1F1CC6Eu, 0x339C0D8u, 0x339BDB0u}) {
             DWORD old;
@@ -320,9 +324,9 @@ static void QuakesRehearsal(BYTE* img) {
 
     start_over(61, 62), run(30);
     g.river[1].fact = true, h.river[0].fact = h.river[2].fact = true, run(180);
-    const bool rises = h.list[0][1] == 2 && g.list[0][1] >= 1 && g.list[0][1] <= 2, stays = g.list[1][1] == 0, unknown = !g.list[2][1] && h.list[2][1] == 2;
+    const bool rises = h.list[0][1] == 2 && g.list[0][1] >= 1 && g.list[0][1] <= 2, stays = g.list[1][1] == 0, every = g.list[2][1] == 2 && h.list[2][1] == 2;
     Check(rises && stays && !g.river[0].fact && g.river[1].fact, "world events: a river rises for the guest when it does for the host, and not when only his own game says so; his facts stay as they are");
-    Check(unknown && g.s.n.river_other > 0 && h.s.n.river_other == 0 && h.s.n.rivers_told == 2, "world events: a water that is not one of the four rivers is left to his own game; the host's answers are his game's own");
+    Check(every && g.s.n.river_other > 0 && h.s.n.river_other == 0 && h.s.n.rivers_told == 3, "world events: every water of the game's own list is the host's, whatever its number; the host's answers are his game's own");
     h_bits |= kWordStands, run(120);
     Check(g.list[0][1] == 2, "world events: while the host stands in a pause the river stays as it is");
     h_bits &= ~kWordStands, h.river[0].fact = false, run(200);
@@ -356,6 +360,9 @@ static void QuakesRehearsal(BYTE* img) {
     QwNear(g, kQuakes[0].near_one), h.river[0].fact = true, run(30);
     Check(g.begun == 1 && !g.s.n.held && !g.s.n.storms_set && !g.list[0][1] && fabsf(Rd<float>(g.storm, 0x58) - 401) < 0.1f, "world events: with one PC nothing of the game is changed");
 
+    start_over(63, 64), QwF(h.list[0], 8, 60), QwF(g.list[0], 8, 60), h.list[0][1] = 1, QwF(h.list[0], 0x14, 30), g.list[0][1] = 3, QwF(g.list[0], 0x14, 60), QwF(g.list[0], 0x18, 5), h.river[0].fact = true, run(60);
+    Check(h.list[0][1] == 1 && g.list[0][1] == 1 && fabsf(Rd<float>(h.list[0], 0x14) - Rd<float>(g.list[0], 0x14)) < 1.6f && !Rd<float>(g.list[0], 0x18) && g.s.n.river_set == 1 && !h.s.n.river_set, "world events: his water is as high as the host's, put there once, and the host's is never touched");
+
     {
         Happening q = {};
         q.at = Now(), q.id = kQuakes[0].near_one, q.kind = kHappensNear, q.strength = 5, q.lasts = 13, q.radius = 450, q.area = 200;
@@ -367,8 +374,8 @@ static void QuakesRehearsal(BYTE* img) {
         bad(q, [](Happening& x) { x.kind = 0; }), bad(q, [](Happening& x) { x.kind = 5; }), bad(q, [](Happening& x) { x.id = kQwMission; }), bad(q, [](Happening& x) { x.kind = kHappensFar; }), bad(q, [](Happening& x) { x.on = 2; });
         bad(q, [](Happening& x) { x.strength = NAN; }), bad(q, [](Happening& x) { x.strength = 21; }), bad(q, [](Happening& x) { x.strength = 0; }), bad(q, [](Happening& x) { x.lasts = 601; }), bad(q, [](Happening& x) { x.radius = -1; });
         bad(q, [](Happening& x) { x.middle[1] = NAN; }), bad(q, [](Happening& x) { x.middle[2] = 1e6; }), bad(q, [](Happening& x) { x.at = 0; }), bad(q, [](Happening& x) { x.area = kNoArea; }), bad(q, [](Happening& x) { x.zero[3] = 1; });
-        bad(r, [](Happening& x) { x.id = kQwMission; }), bad(r, [](Happening& x) { x.value = INFINITY; }), bad(d, [](Happening& x) { x.id = {}; }), bad(d, [](Happening& x) { x.value = NAN; }), bad(d, [](Happening& x) { x.lasts = -1; });
-        Check(good && !through && tried == 20, "world events: a kind, id, strength, length, reach, place, time or area that makes no sense is refused");
+        bad(r, [](Happening& x) { x.id = {}; }), bad(r, [](Happening& x) { x.number = 4; }), bad(r, [](Happening& x) { x.value = INFINITY; }), bad(d, [](Happening& x) { x.id = {}; }), bad(d, [](Happening& x) { x.value = NAN; }), bad(d, [](Happening& x) { x.lasts = -1; });
+        Check(good && !through && tried == 21, "world events: a kind, id, strength, length, reach, place, time or area that makes no sense is refused");
         start_over(91, 92), run(10);
         Happening& e = h.s.mine[kHappens - 1];
         e = q, e.id = kQwMission, e.state = 2, e.at = Now(), run(30);

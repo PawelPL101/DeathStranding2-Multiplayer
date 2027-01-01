@@ -56,12 +56,14 @@ struct SteamWire {
     void* volatile batch[kSteamBatch] = {};
     int have = 0, at = 0;
     volatile LONG open = 0;
+    volatile int channel = kSteamChannel;
+    int only = 0;
     bool locked = false;
     const char* volatile refused = nullptr;
     BOOLEAN(NTAPI* ends)() = nullptr;
     int64_t opened = 0, watched = 0, relay_from = 0;
     int relay = 0, whole = 0;
-    int64_t delay_at = 0, delay_for = 0, delay = 0;
+    int64_t delay = 0;
     volatile LONG dropped = 0, unsent = 0, no_seat = 0, unknown = 0, too_long = 0;
     int answer = 0, sessions = 0;
 };
@@ -69,6 +71,7 @@ inline SteamWire g_steam_wire;
 inline thread_local SteamWire* t_steam_for = nullptr;
 inline thread_local int t_steam_error = 0;
 
+inline int SteamChannel(int one, int other) { return kSteamChannel + 8 * (one < other ? one : other) + (one < other ? other : one); }
 inline uint32_t SteamLabel(int seat) {
     const BYTE b[4] = {10, 83, 0, static_cast<BYTE>(seat)};
     uint32_t a;
@@ -193,7 +196,7 @@ inline bool SteamFill(SteamWire& w) {
     SteamLetAllGo(w);
     SteamCall([&] {
         void* const m = w.f->messages();
-        const int n = m ? w.f->Receive(m, kSteamChannel, const_cast<void**>(w.batch), kSteamBatch) : 0;
+        const int n = m ? w.f->Receive(m, w.channel, const_cast<void**>(w.batch), kSteamBatch) : 0;
         w.have = n > 0 && n <= kSteamBatch ? n : 0;
     });
     return w.have > 0;
@@ -249,7 +252,7 @@ inline SOCKET WINAPI SteamMake(int, int, int) {
         if (id) SteamStays(*w, id);
     }
     ReleaseSRWLockExclusive(&w->lock);
-    w->opened = now, w->watched = 0, w->delay_at = w->delay_for = 0;
+    w->opened = now, w->watched = 0;
     return reinterpret_cast<SOCKET>(w);
 }
 inline int WINAPI SteamBind(SOCKET, const sockaddr*, int) { return 0; }
@@ -269,7 +272,7 @@ inline int WINAPI SteamOut(SOCKET s, const char* bytes, int n, int, const sockad
     SteamCall([&] {
         void* const m = w.f->messages();
         const SteamIdentity who = SteamWho(id);
-        if (m) answer = w.f->Send(m, &who, bytes, static_cast<uint32_t>(n), kSteamFlags, kSteamChannel);
+        if (m) answer = w.f->Send(m, &who, bytes, static_cast<uint32_t>(n), kSteamFlags, w.channel);
     });
     if (answer == 1) return n;
     return InterlockedIncrement(&w.unsent), w.answer = answer, -1;
@@ -315,7 +318,7 @@ inline int WINAPI SteamClose(SOCKET s) {
     uint64_t ends[kSteamSeats + 1] = {};
     AcquireSRWLockExclusive(&w.lock);
     for (int i = 1; i <= kSteamSeats; ++i)
-        if (w.seat[i].id) ends[i] = SteamLater(w, w.seat[i].id, at);
+        if (w.seat[i].id && (!w.only || w.only == i)) ends[i] = SteamLater(w, w.seat[i].id, at);
     ReleaseSRWLockExclusive(&w.lock);
     for (const uint64_t id : ends)
         if (id) SteamEnds(w, id);
@@ -338,20 +341,22 @@ inline const char* LoadSteamSockets(PairSockets* f, SteamWire* w) {
 }
 
 constexpr int64_t kSteamDelayMost = 250000, kSteamDelayRoom = 80000, kSteamDelayASecond = 10000;
-inline int64_t SteamDelayFor(int64_t trip) {
-    const int64_t want = trip / 2 + kSteamDelayRoom;
+inline int64_t SteamDelayFor(int64_t trip, int64_t uneven = 0) {
+    const int64_t want = trip / 2 + (uneven * 3 > kSteamDelayRoom ? uneven * 3 : kSteamDelayRoom);
     return want < kPairDelay ? kPairDelay : want > kSteamDelayMost ? kSteamDelayMost : want;
 }
-inline int64_t SteamDelayNext(int64_t was, int64_t trip, int64_t passed) {
-    const int64_t want = SteamDelayFor(trip), by = kSteamDelayASecond * (passed < 0 ? 0 : passed > kSecond ? kSecond : passed) / kSecond;
+inline int64_t SteamDelayNext(int64_t was, int64_t trip, int64_t passed, int64_t uneven = 0) {
+    const int64_t want = SteamDelayFor(trip, uneven), by = kSteamDelayASecond * (passed < 0 ? 0 : passed > kSecond ? kSecond : passed) / kSecond;
     return want > was + by ? was + by : want < was - by ? was - by : want;
 }
-inline void StepSteamDelay(SteamWire* w, Line* l, int64_t now) {
+inline int64_t g_delay_at = 0, g_delay_for = 0;
+inline void StepDelay(SteamWire* w, Line* l, int64_t now) {
     if (l->state != LineState::Open || !l->ready || !l->trip) return;
-    const bool first = w->delay_for != l->opened;
-    if (!first && now - w->delay_at < kSecond / 100) return;
-    l->delay = first ? SteamDelayFor(l->trip) : SteamDelayNext(l->delay, l->trip, now - w->delay_at);
-    w->delay_for = l->opened, w->delay_at = now, w->delay = l->delay;
+    const bool first = g_delay_for != l->opened;
+    if (!first && now - g_delay_at < kSecond / 100) return;
+    l->delay = first ? SteamDelayFor(l->trip) : SteamDelayNext(l->delay, l->trip, now - g_delay_at, l->uneven);
+    g_delay_for = l->opened, g_delay_at = now;
+    if (w) w->delay = l->delay;
     g_show.lag = FromMicro(l->delay);
 }
 

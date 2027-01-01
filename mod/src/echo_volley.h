@@ -426,7 +426,7 @@ inline int VolleyIsDue(Volleys& v, const Volley& e, const VolleyIn& in) {
     if (static_cast<double>(moment - e.when) > kVolleyLate * f) return never(VolleyNo::Late);
     BYTE *const body = here ? PuppetBody(here->id) : nullptr, *const low = body ? PuppetLow(body) : nullptr;
     if (!low) return never(VolleyNo::NotHere);
-    if (Rd<int>(low, 0x2D8) != 1) return never(VolleyNo::Down);
+    if (StandsOf(low) != 1) return never(VolleyNo::Down);
     if (!led) {
         double off2 = 0;
         for (int k = 0; k < 3; ++k) off2 += (e.at[k] * 1e-3 - Rd<double>(body, 0xE8 + static_cast<size_t>(k) * 8)) * (e.at[k] * 1e-3 - Rd<double>(body, 0xE8 + static_cast<size_t>(k) * 8));

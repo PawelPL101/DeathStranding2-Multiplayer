@@ -476,6 +476,7 @@ inline void KeepNumbers(BYTE* sam) {
 
 }
 #include "echo_wear.h"
+#include "far_seen.h"
 #include "echo_far.h"
 #include "echo_apart.h"
 #include "world_sky.h"
@@ -492,6 +493,7 @@ inline void KeepNumbers(BYTE* sam) {
 #include "echo_hurt.h"
 #include "player_name.h"
 #include "world_terminal.h"
+#include "orders_story.h"
 #include "building_owner.h"
 #include "title_look.h"
 #include "intro_window.h"
@@ -503,6 +505,8 @@ inline void KeepNumbers(BYTE* sam) {
 #include "save_pick.h"
 #include "save_page.h"
 #include "lan_page.h"
+#include "online_page.h"
+#include "bad_line.h"
 #include "players_page.h"
 namespace ds2coop {
 inline bool RidesStandStill();
@@ -513,9 +517,11 @@ inline bool SeatHolds();
 #include "leave_save.h"
 #include "cargo_ledger.h"
 #include "map_player.h"
+#include "his_markers.h"
 #include "world_events.h"
 #include "enemy_look.h"
 #include "echo_harm.h"
+#include "echo_bodies.h"
 #include "echo_spot.h"
 #include "scene_doors.h"
 #include "echo_lift.h"
@@ -534,11 +540,13 @@ inline bool SeatHolds();
 #include "cargo_owner.h"
 #include "cargo_lost.h"
 #include "cargo_ground.h"
+#include "cargo_box.h"
 #include "cargo_hands.h"
 #include "cargo_aside.h"
 #include "cargo_found.h"
 #include "world_same.h"
 #include "world_old_roads.h"
+#include "world_mines.h"
 #include "echo_lead.h"
 #include "echo_bts.h"
 #include "echo_mule_odradek.h"
@@ -549,6 +557,7 @@ inline bool SeatHolds();
 #include "echo_scanned.h"
 #include "save_materials.h"
 #include "save_gate.h"
+#include "same_copies.h"
 #include "save_copy.h"
 #include "save_clock.h"
 #include "save_lost.h"
@@ -556,6 +565,8 @@ inline bool SeatHolds();
 #include "echo_crater.h"
 #include "echo_catcher.h"
 #include "echo_tar.h"
+#include "echo_ewmine.h"
+#include "echo_coffin.h"
 #include "world_ride_swap.h"
 #include "world_ride_life.h"
 #include "world_ride_dirt.h"
@@ -563,9 +574,16 @@ inline bool SeatHolds();
 #include "world_ride_lead.h"
 #include "world_ride_seat.h"
 #include "world_ride_near.h"
+#include "world_ride_likes.h"
 #include "echo_crew.h"
 #include "ride_watch.h"
 #include "more_seat.h"
+#include "story_blob.h"
+#include "story_trophies.h"
+#include "story_steps.h"
+#include "host_facts.h"
+#include "host_scenes.h"
+#include "story_visit.h"
 namespace ds2coop {
 
 inline bool Pressed(int key) {
@@ -650,6 +668,7 @@ inline bool GearBorrowed() {
     return g_echo.s.menu_sam_state != 2 || (menu && menu[0xC7250] != 0);
 }
 inline bool KeepsHisGear() { return (g_apart || (g_echo.s.bits0 & 3)) && GearBorrowed(); }
+inline bool LendsGear() { return g_apart && !(g_echo.s.bits0 & 3) && !BrokenOnPurpose(kBreakMenuGear); }
 inline void Live(BYTE* sam) {
     if (g_body.suit && !KeepsHisGear()) KeepStyle(), KeepLook(), KeepSkeleton(), g_apart ? WearShades() : KeepNumbers(sam);
     else Unlist();
@@ -680,6 +699,7 @@ inline void BodyStep(bool world, BYTE* sam, bool f5, bool f6, bool f7, bool f9) 
     f5 = f6 = f7 = f9 = false;
 #endif
     Guarded(&g_pauses.dead, "pausing together", [] { PauseStep(); });
+    if (kSeat == 1) MenuHold();
     const bool scene = (g_echo.s.bits0 & kLeaveBits) && !g_stays;
     const bool calm = world && sam && !scene;
     g_body.world = calm;
@@ -774,17 +794,19 @@ inline void SeatWorld(bool world, BYTE* sam, bool seen) {
     BuildStep(world), WearStep(world), OwnerStep(world), GuardStep(world);
     CargoGateStep(), LedgerStep(world), GroundStep(world, sam), FoundStep(world);
     PeopleStep(world), HarmStep(world);
-    if (host) PuppetsStep(world), PresentStep(world);
+    if (host) PuppetsStep(world), BodiesStep(world), PresentStep(world);
     CrewStep(world);
     if (host) LeadStep(world);
-    BtsStep(world), CratersStep(world), CatchersStep(world), TarsStep(world);
+    BtsStep(world), CratersStep(world), CatchersStep(world), TarsStep(world), EwStep(world), CoffinStep(world);
     if (host) HappenStep(world);
+    HostFactsStep(world), HostScenesStep(world);
     HurtStep(world), VolleyStep(world), ScannedStep(world);
     if (host) NoticedStep(world);
-    NamesStep(world);
+    PlayersStep(world), NamesStep(world);
     if (host) ShipLookStep(world), ShipPlaceStep(world, sam), LandStep(world), CourseStep(world);
     RidesStep(world), SeatStep(world, sam, seen), RideWatchStep(world, sam), RopeStep(world, sam, seen), DoorsStep(world), GateStep(world, sam);
     if (host) SpotStep(world), LiftStep(world), RoadsStep(world), SameStep(world);
+    if (host) StoryStep(world);
 }
 inline void BodyTick(bool world, BYTE* sam) {
     SkyTickBegins();
@@ -795,9 +817,9 @@ inline void BodyTick(bool world, BYTE* sam) {
 #endif
     g_items.fresh = false;
     if (kSeat == 1) ArriveTick(world ? sam : nullptr);
-    if (world && sam && g_echo.sam_model && g_items.on && *g_my_poses && (!(g_echo.s.bits0 & kLeaveBits) || g_arriving) && !KeepsHisGear()) {
+    if (world && sam && g_echo.sam_model && g_items.on && *g_my_poses && (!(g_echo.s.bits0 & kLeaveBits) || g_arriving) && (!KeepsHisGear() || LendsGear())) {
         BYTE *equip = static_cast<BYTE*>(FindComponent(sam, kTypeEquipment)), *worn = equip ? Rd<BYTE*>(equip, 0xF8) : nullptr;
-        RecordItems(sam, worn ? worn - 0x20 : nullptr, g_my_ring[(*g_my_poses - 1) % kRing].qpc);
+        RecordItems(sam, worn ? worn - 0x20 : nullptr, g_my_ring[(*g_my_poses - 1) % kRing].qpc, KeepsHisGear());
         Guarded(&g_streams.rec_dead, "my flames for him", [&] { if (g_items.fresh) RecordStreams(sam, NewestFrame()); });
     }
     Guarded(&g_voices.rec_dead, "my sounds for him", [&] { RideSounds(world && sam && g_echo.sam_model && (!(g_echo.s.bits0 & kLeaveBits) || g_arriving) ? sam : nullptr); });
@@ -807,6 +829,7 @@ inline void BodyTick(bool world, BYTE* sam) {
     if (kSeat == 1) Guarded(&g_more.dead, "more players", [] { MoreStep(); });
     SortSounds();
     BodyStep(world, sam, f5, f6, f7, f9);
+    if (world) Guarded(&g_far.dead, "seen from far away", [&] { FarSeenStep(sam); });
     const bool here = !g_two_pcs || !PairAway();
     const bool seen = world && sam && g_body.entity && g_body.suit && !g_body.leaving && g_body.dress_in <= 0 && g_body.blend_ok && here, solid = seen && !g_stays && !(g_body.mode == 1 && g_show.mode == kFootsteps);
     Guarded(&g_solid.dead, "soft collision", [&] { WatchSolid(world ? sam : nullptr); });
@@ -830,14 +853,19 @@ inline void BodyTick(bool world, BYTE* sam) {
     PeopleStep(world);
     HarmStep(world);
     PuppetsStep(world);
+    BodiesStep(world);
     PresentStep(world);
     CrewStep(world);
     LeadStep(world);
     BtsStep(world);
     CatchersStep(world);
     TarsStep(world);
+    EwStep(world);
+    CoffinStep(world);
     CratersStep(world);
     HappenStep(world);
+    HostFactsStep(world);
+    HostScenesStep(world);
 #ifndef DS2COOP_RELEASE
     EnemyLookStep(world);
 #endif
@@ -847,6 +875,8 @@ inline void BodyTick(bool world, BYTE* sam) {
     SceneLampStep(world);
     ScannedStep(world);
     NoticedStep(world);
+    StoryStep(world);
+    StoryOrdersStep(world, SkyInNow(world && g_echo.sam_model));
     PlayersStep(world);
     NamesStep(world);
     VersionsTick(world, kVersionWordsApproved, &ShowInFeed);
@@ -867,9 +897,11 @@ inline void BodyTick(bool world, BYTE* sam) {
     LiftStep(world);
     JoinStep(world);
     MapStep(world);
+    MarksStep(world);
     RoadsStep(world);
     SameStep(world);
     if (kSeat == 1) OldRoadsStep(world);
+    if (kSeat == 1) MinesStep(world);
 }
 
 }

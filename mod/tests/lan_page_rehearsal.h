@@ -75,13 +75,16 @@ static void PageRehearsal(BYTE* img) {
     const uint16_t ap = PrFreePort(), bp = PrFreePort(), cp = PrFreePort();
     const int opens = g_msr_opens, wrote = g_msr_real_writes, took_over = g_msr_takes_over;
     PgOpen({ap, bp, cp}), PgStep();
-    const bool empty = MsrSays(0, {"=Your Game", "Host Game", "Back", "=Open Games", "-Looking for games..."});
+    const bool empty = MsrSays(0, {"=Your Game", "Host Game", "=Open Games", "-Looking for games..."});
     MsrTab(1), MsrFrame();
-    const bool online = MsrSays(1, {"-Online"}) && !strcmp(MsrText(MsrFind(g_msr_config, 0x39927D90, 0), 0x41E2ECB0), "LAN") && !strcmp(MsrText(MsrFind(g_msr_config, 0x39927D90, 1), 0x41E2ECB0), "Online");
+    const bool online = MsrSays(1, {"=Your Game", "Steam is not connected"}) && !strcmp(MsrText(MsrFind(g_msr_config, 0x39927D90, 0), 0x41E2ECB0), "LAN") && !strcmp(MsrText(MsrFind(g_msr_config, 0x39927D90, 1), 0x41E2ECB0), "Online");
     g_msr_nothing = 0, MsrMove(0), MsrDo(0x160E830);
     const bool grey = g_msr_nothing == 1 && g_msc.ours;
     MsrTab(0), MsrFrame();
-    Check(g_msr_opens == opens + 1 && empty && online && grey && MsrMany(g_msr_config, 0x39927D90) == 2 && MsrMany(g_msr_config, 0x2E6D4D60) == 2, "lan page: two tabs; LAN has Host, Back and the list, which is still looking; Online is grey and does nothing");
+    if (!empty || !online || !grey) printf("      (opens %d of %d, empty %d, online %d, grey %d: nothing %d ours %d, tabs %d icons %d)\n", g_msr_opens, opens + 1, empty, online, grey, g_msr_nothing, static_cast<int>(g_msc.ours), MsrMany(g_msr_config, 0x39927D90), MsrMany(g_msr_config, 0x2E6D4D60));
+    if (!online) { MsrTab(1), MsrFrame(); printf("      (says %d, tabs '%s' '%s')\n", MsrSays(1, {"=Your Game", "Steam is not connected"}), MsrText(MsrFind(g_msr_config, 0x39927D90, 0), 0x41E2ECB0), MsrText(MsrFind(g_msr_config, 0x39927D90, 1), 0x41E2ECB0)); MsrTab(0), MsrFrame(); }
+    if (!online || !grey) { MsrTab(1), MsrFrame(); for (int i = 0; MsrLine(1, i); ++i) printf("      (online %d: %s | %s)\n", i, MsrText(MsrLine(1, i), 0x00E1229D), MsrText(MsrLine(1, i), 0x57EA77E2)); MsrTab(0), MsrFrame(); }
+    Check(g_msr_opens == opens + 1 && empty && online && grey && MsrMany(g_msr_config, 0x39927D90) == 2 && MsrMany(g_msr_config, 0x2E6D4D60) == 2, "lan page: two tabs; LAN has Host, Back and the list, which is still looking; Online says that Steam is not connected, and a press there does nothing");
 
     static PrPc anna, ben, old;
     const auto up = [&](PrPc* p, uint16_t port, uint64_t mod, uint64_t mark) { return PrOpen(p, PrPair(PairRole::Host, 1, port, 0, 0), mod, mark, g_echo.size); };
@@ -90,17 +93,19 @@ static void PageRehearsal(BYTE* img) {
     char at_old[32], at_ben[32], at_anna[32];
     _snprintf_s(at_old, _TRUNCATE, "127.0.0.1:%d", cp), _snprintf_s(at_ben, _TRUNCATE, "127.0.0.1:%d", bp), _snprintf_s(at_anna, _TRUNCATE, "127.0.0.1:%d", ap);
     const auto telling = [&](PrPc* p, const char* name) { AcquireSRWLockExclusive(&p->wire.lock), memset(g_lan_names.mine, 0, kNameRoom), strcpy_s(g_lan_names.mine, name), ReleaseSRWLockExclusive(&p->wire.lock); };
+    const LONG loads_was = InterlockedExchange(&g_host_loads, 0);
     bool found = up(&anna, ap, kModBuild, 0x9101);
-    found = found && look([&] { return PgPlace(at_anna) == 4; });
-    const bool nameless = MsrSays(0, {"=Your Game", "Host Game", "Back", "=Open Games", at_anna}) && !strcmp(MsrText(MsrLine(0, 4), 0x57EA77E2), "");
+    found = found && look([&] { return PgPlace(at_anna) == 3; });
+    const bool nameless = MsrSays(0, {"=Your Game", "Host Game", "=Open Games", at_anna}) && !strcmp(MsrText(MsrLine(0, 3), 0x57EA77E2), "");
     telling(&anna, "Anna");
-    found = found && look([&] { return PgPlace("Anna") == 4; }) && up(&old, cp, kModBuild + 1, 0x9103) && look([&] { return PgPlace(at_old) == 5; });
+    found = found && look([&] { return PgPlace("Anna") == 3; }) && up(&old, cp, kModBuild + 1, 0x9103) && look([&] { return PgPlace(at_old) == 4; });
     telling(&anna, "Ben");
-    found = found && up(&ben, bp, kModBuild, 0x9102) && look([&] { return PgPlace("Ben") == 6; });
+    found = found && up(&ben, bp, kModBuild, 0x9102) && look([&] { return PgPlace("Ben") == 5; });
     char grey_old[40];
     _snprintf_s(grey_old, _TRUNCATE, "-%s", at_old);
-    const bool listed = MsrSays(0, {"=Your Game", "Host Game", "Back", "=Open Games", "Anna", grey_old, "Ben"}) && !strcmp(MsrText(MsrLine(0, 4), 0x57EA77E2), at_anna) && !strcmp(MsrText(MsrLine(0, 6), 0x57EA77E2), at_ben) && !strcmp(MsrText(MsrLine(0, 5), 0x57EA77E2), "Other mod version");
+    const bool listed = MsrSays(0, {"=Your Game", "Host Game", "=Open Games", "Anna", grey_old, "Ben"}) && !strcmp(MsrText(MsrLine(0, 3), 0x57EA77E2), at_anna) && !strcmp(MsrText(MsrLine(0, 5), 0x57EA77E2), at_ben) && !strcmp(MsrText(MsrLine(0, 4), 0x57EA77E2), "Other mod version");
     if (!found || !listed) for (int i = 0; MsrLine(0, i); ++i) printf("      (line %d: %s | %s)\n", i, MsrText(MsrLine(0, i), 0x00E1229D), MsrText(MsrLine(0, i), 0x57EA77E2));
+    (void)loads_was;
     Check(found && nameless && listed, "lan page: every open game is a line: its address until the host has told a name, then the name with the address beside it; another version of the mod is grey and says so");
     const bool no_old = !PgPress(at_old) && g_lan_page.wish == Wish::None;
     Check(no_old, "lan page: a game that does not fit cannot be pressed");
@@ -116,7 +121,7 @@ static void PageRehearsal(BYTE* img) {
     Check(before_tick && ticks && !strcmp(MnSays(g_mp.text), "Multiplayer: Join"), "lan page: the title's button says it at the title's own next step, and the title's step runs as before");
 
     PgOpen({ap, bp}), PgStep();
-    const bool leaves = PgPlace("Disconnect") == 1 && PgPlace("Back") == 2 && PgPlace("Host Game") < 0;
+    const bool leaves = PgPlace("Disconnect") == 1 && PgPlace("Host Game") < 0;
     telling(&anna, "Anna"), look([&] { return PgPlace("Anna") >= 0; });
     const bool full_gone = PgPlace("Ben") < 0 && PgPlace(at_ben) < 0;
     PgPress("Anna");
@@ -131,7 +136,8 @@ static void PageRehearsal(BYTE* img) {
     LanLocked([](LanPage& p) { p.count = 0; });
     const bool late = !PgPress("Anna") && g_msc.ours && g_lan_page.wish == Wish::None;
     MsrFrame();
-    const bool back = PgPress("Back");
+    MsrDo(0x160EBA0);
+    const bool back = !g_msc.ours;
     LanPageStep();
     Check(late && back && g_lan.wants == PairRole::Alone && g_lan_page.find.s == INVALID_SOCKET && !g_lan_page.count, "lan page: a game that is gone when he presses it chooses nothing and the screen stays; Back closes it, and the search ends with it");
     ClosePairWire(&anna.wire), ClosePairWire(&ben.wire), ClosePairWire(&old.wire);
@@ -146,7 +152,7 @@ static void PageRehearsal(BYTE* img) {
     from.sin_family = AF_INET, from.sin_port = NetOrder(1234), memcpy(&from.sin_addr, &a, 4);
     FindPacket(q, kIHost, g_echo.size, kModBuild, g_net.play->me.mark, g_lan_page.find.mark), TakeGame(&g_lan_page.find, q, kHelloBytes, from, ToMicro(Now()));
     PgStep();
-    Check(hosts && g_lan_page.find.count == 1 && MsrSays(0, {"=Your Game", "Disconnect", "Back", "=Open Games", "-Looking for games..."}), "lan page: Host opens the line and has a name to tell; his own game is not in his list");
+    Check(hosts && g_lan_page.find.count == 1 && MsrSays(0, {"=Your Game", "Disconnect", "=Open Games", "-Looking for games..."}), "lan page: Host opens the line and has a name to tell; his own game is not in his list");
     PgPress("Disconnect"), LanPageStep(), LineStep(false, nullptr, true);
     bool secret = true;
     for (LONG e = said; e < g_events_written; ++e) secret = secret && !strstr(g_events[e % kEvents], "127.") && !strstr(g_events[e % kEvents], "Anna") && !strstr(g_events[e % kEvents], "Ben") && !strstr(g_events[e % kEvents], "Me3");
@@ -416,7 +422,7 @@ static void PageRehearsal(BYTE* img) {
     KickIn mine = {false, true, false, true, false, 1, false, nullptr, 1000 * kSecond};
     KickStep(near_k, mine), KickStep(near_k, mine);
     Check(wired && nothing_yet && heard && PgFed("You were kicked") == 1 && g_pg_fed == 1 && near_k.was_kicked == 1, "kick: it arrives over a bad line, once, and the other player reads that he was kicked");
-    KickWord odd = {1, 2};
+    KickWord odd = {1, 9};
     const bool nonsense = !tin.table[43].good(tin.table[43], reinterpret_cast<const BYTE*>(&odd)) && near_k.refused == 1;
     near_k = {}, near_k.his[0] = {2, 1}, mine.guest = false, mine.host = true;
     Check(nonsense && KickStep(near_k, mine) == KickDo::Nothing && !near_k.tell_me, "kick: a word that makes no sense is refused, and a host is kicked by nobody");

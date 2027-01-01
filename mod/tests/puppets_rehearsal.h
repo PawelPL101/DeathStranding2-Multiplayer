@@ -165,6 +165,7 @@ static void PuppetsRehearsal(BYTE* img) {
     guest.low[g[3]][0x68] = 0, guest.mover[g[3]][0x68] = 0, run(6);
     const bool rides = x_of(guest, g[3]) == 860 && gu.not_walking == 1;
     guest.mover[g[3]][0x68] = 1;
+    if (!aside || !scene || !rides) printf("  together: aside %d scene %d rides %d | asleep %d bound %d not walking %d\n", aside, scene, rides, gu.asleep, gu.bound, gu.not_walking);
     Check(aside && scene && rides, "together: nobody is moved whom the game has put aside, who is in a scene, or who is not on his feet");
     run(5);
     const int once = gu.placed;
@@ -351,6 +352,7 @@ static void PuppetsRehearsal(BYTE* img) {
         host_x = 1010, watch(12);
         const bool in_scene = !hu.took && hu.waited == 1 && hu.busy_here == 1 && hu.busy_bits == 4 && guest_has(1);
         host.low[hc][0x68] = 0, watch(3);
+        if (!given || !in_scene) printf("  one owner: gave %d waited %d has %d %d %d | took %d waited %d busy %d bits %X\n", hu.gave, hu.waited, guest_has(1), guest_has(2), guest_has(3), hu.took, hu.waited, hu.busy_here, hu.busy_bits);
         Check(given, "one owner: somebody who is busy is given all the same (16 of 21 were not in build 59); a name that is there twice or a boss's warrior never is");
         Check(in_scene && hu.took == 1 && host_has(1) && !guest_has(1), "one owner: but he is not taken back in a scene");
         open = false, run(1);

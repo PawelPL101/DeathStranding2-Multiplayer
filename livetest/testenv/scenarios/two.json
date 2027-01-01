@@ -1,6 +1,6 @@
 {
  "text": "Host and joiner on this PC, both in the world; stays open for commands (tools/ask.py -g host|g1); ends with: st2-testenv stop",
- "user_settings": true, "timeout": 5400, "stagger": 5, "leave_cpus": 6, "ram_gb": 7.5,
+ "user_settings": true, "timeout": 5400, "hang": 150, "stagger": 5, "leave_cpus": 6, "ram_gb": 7.5,
  "games": [
   {"name": "host", "save": "start", "set": {"game": {"start": "continue"}}},
   {"name": "g1", "save": "start", "set": {"game": {"start": "continue"}}}

@@ -709,28 +709,26 @@ int wmain(int argc, wchar_t** argv) {
             for (const ButtonSpec& b : v.buttons) all += L"[" + b.label + L"]";
             return all;
         };
-        const wchar_t* const no_saving = L"TEST BUILD: the game saves only when you press Disconnect in a multiplayer game.";
         State s;
         s.mode = Mode::Main, s.look.game = s.look.known = true, s.look.version = "1.10.89.0";
         const View ready = BuildView(s, p);
         s.look.logs = true;
         const View ready_logs = BuildView(s, p);
-        Check(ready.headline == L"READY TO INSTALL" && ready.notice.find(no_saving) == 0 && ready.notice.find(L"press REMOVE") != wstring::npos && buttons(ready) == L"[INSTALL]" && buttons(ready_logs) == L"[INSTALL][GET LOG]" &&
+        Check(ready.headline == L"READY TO INSTALL" && ready.notice.empty() && buttons(ready) == L"[INSTALL]" && buttons(ready_logs) == L"[INSTALL][GET LOG]" &&
                   ready_logs.buttons[1].cmd == kGetLog,
-              "window: before the first click it already says that the test build does not save; logs left from before (after REMOVE) can still be fetched");
+              "window: before the first click nothing is said about not saving; logs left from before (after REMOVE) can still be fetched");
         auto has_remove = [&](const View& v) { return buttons(v).find(L"[REMOVE]") != wstring::npos; };
-        auto open_again = [](const View& v) { return v.notice.find(L"open this file again") != wstring::npos; };
         s.look.mod.state = ModState::Older, s.look.mod.build = "echo-test-31";
         const View update = BuildView(s, p);
-        Check(update.headline == L"UPDATE READY" && update.notice.find(no_saving) == 0 && buttons(update) == L"[UPDATE][GET LOG][REMOVE]" && update.buttons[0].cmd == kInstall, "window: UPDATE READY says the same before the click");
+        Check(update.headline == L"UPDATE READY" && update.notice.empty() && buttons(update) == L"[UPDATE][GET LOG][REMOVE]" && update.buttons[0].cmd == kInstall, "window: UPDATE READY says nothing about it either");
         s.look.mod.state = ModState::Same, s.look.mod.build = "echo-test-32", s.look.coop_fits = true;
         const View same = BuildView(s, p);
-        Check(same.headline == L"ALREADY INSTALLED" && same.notice.find(no_saving) == 0 && same.notice.find(L"press REMOVE") != wstring::npos && buttons(same) == L"[GET LOG][INSTALL AGAIN][REMOVE]" && same.lit == 5,
-              "window: ALREADY INSTALLED says that the game does not save and that REMOVE ends it (the screen somebody sees who opens the file again later)");
+        Check(same.headline == L"ALREADY INSTALLED" && same.notice.empty() && buttons(same) == L"[GET LOG][INSTALL AGAIN][REMOVE]" && same.lit == 5,
+              "window: ALREADY INSTALLED says nothing about not saving either, and offers REMOVE");
         s.look.coop_fits = false;
         const View stale = BuildView(s, p);
         Check(stale.headline == L"UPDATE READY" && stale.buttons.size() == 3 && stale.buttons[0].label == L"UPDATE" && stale.buttons[0].cmd == kInstall && says(stale, L"missing or old") && stale.lit == 1 && stale.tone != Tone::Good &&
-                  stale.notice.find(no_saving) == 0,
+                  stale.notice.empty(),
               "window: this build with a coop.txt that does not fit is not called installed: the main button sets it right, and the strand is not lit to the end");
         State job = s;
         job.mode = Mode::Working, job.job = Job::Install, job.updating = UpdateWaits(s.look);
@@ -742,8 +740,8 @@ int wmain(int argc, wchar_t** argv) {
         const View moved = BuildView(s, p);
         s.look.role = Role(), s.look.role.same_network = false;
         const View away = BuildView(s, p);
-        Check(!says(moved, L"address") && moved.notice.find(no_saving) == 0 && !says(away, L"host PC") && away.notice.find(no_saving) == 0,
-              "window: no address and no host PC is spoken of any more; the note that the game does not save stays");
+        Check(!says(moved, L"address") && moved.notice.empty() && !says(away, L"host PC") && away.notice.empty(),
+              "window: no address and no host PC is spoken of any more, and nothing of not saving");
         s.look.role = Role(), s.look.logs = true, s.look.mod.state = ModState::Foreign;
         const View foreign = BuildView(s, p);
         s.look.mod.state = ModState::Unreadable;
@@ -758,14 +756,14 @@ int wmain(int argc, wchar_t** argv) {
         for (const View* v : {&ready, &ready_logs, &update, &same, &stale, &newer, &moved, &away, &foreign, &unreadable, &other_version, &runs})
             no_address = no_address && !says(*v, L"192.168") && !says(*v, L"10.31");
         Check(no_address, "window: none of these screens holds an address");
-        bool wording = open_again(ready) && open_again(ready_logs) && !open_again(update) && !open_again(same) && !open_again(stale);
+        bool wording = true;
         for (const View* v : {&ready, &ready_logs, &update, &same, &stale, &newer, &moved, &away, &foreign, &unreadable, &other_version, &runs})
-            wording = wording && (v->notice.find(L"press REMOVE") == wstring::npos || open_again(*v) || has_remove(*v));
+            wording = wording && v->notice.find(L"save") == wstring::npos && v->notice.find(L"REMOVE") == wstring::npos;
         State installed = s;
         installed.mode = Mode::Result, installed.job = Job::Install, installed.outcome.ok = true, installed.outcome.title = L"INSTALLED";
         const View done_view = BuildView(installed, p);
-        Check(wording && open_again(done_view) && !has_remove(done_view) && done_view.notice.find(no_saving) == 0,
-              "window: \"press REMOVE\" alone is only said on a screen that has the REMOVE button; the others say to open this file again first");
+        Check(wording && !has_remove(done_view) && done_view.notice.empty(),
+              "window: no screen says any more that the game does not save, or to remove the mod because of it");
     }
 
     {
@@ -1035,14 +1033,14 @@ int wmain(int argc, wchar_t** argv) {
                 x.look.mod.build = mod == ModState::Older ? "echo-test-31" : mod == ModState::Same ? "echo-test-32" : mod == ModState::Newer ? "echo-test-34" : "";
                 return BuildView(x, p);
             };
-            const wchar_t* const there = L"TEST BUILD: the game saves only when you press Disconnect in a multiplayer game. Before you play alone, open uninstall.exe and press REMOVE.";
+            const wchar_t* const there = L"";
             const ModState no_mod = ModState::None, same = ModState::Same, older = ModState::Older, newer = ModState::Newer;
 
             const View s_ready = view(Part::Setup, no_mod, true, true), s_update = view(Part::Setup, older, true, true), s_same = view(Part::Setup, same, true, true), s_newer = view(Part::Setup, newer, true, true);
             Check(buttons(s_ready) == L"[INSTALL]" && buttons(s_update) == L"[UPDATE]" && buttons(s_same) == L"[CLOSE][INSTALL AGAIN]" && buttons(s_newer) == L"[CLOSE][INSTALL THIS OLDER BUILD]" && s_same.buttons[0].cmd == kClose &&
                       s_update.buttons[0].cmd == kInstall && s_update.headline == L"UPDATE READY" && s_same.headline == L"ALREADY INSTALLED",
                   "setup.exe: with uninstall.exe and get-log.exe beside it, it offers its install button and nothing else; where that button was not the main one, CLOSE stands first");
-            Check(s_ready.notice == there && s_update.notice == there && s_same.notice == there && s_newer.notice.empty(), "setup.exe: ... and the amber line names uninstall.exe, because REMOVE is not on the screen");
+            Check(s_ready.notice == there && s_update.notice == there && s_same.notice == there && s_newer.notice.empty(), "setup.exe: ... and no amber line about saving stands there");
             const View a_ready = view(Part::Setup, no_mod, false, false), a_update = view(Part::Setup, older, false, false), a_same = view(Part::Setup, same, false, false), a_newer = view(Part::Setup, newer, false, false);
             Check(buttons(a_ready) == L"[INSTALL][GET LOG]" && a_ready.notice == kNoSaving && buttons(a_update) == L"[UPDATE][GET LOG][REMOVE]" && a_update.notice == kNoSavingHere && buttons(a_same) == L"[GET LOG][INSTALL AGAIN][REMOVE]" &&
                       a_same.notice == kNoSavingHere && buttons(a_newer) == L"[GET LOG][INSTALL THIS OLDER BUILD][REMOVE]",
@@ -1147,14 +1145,14 @@ int wmain(int argc, wchar_t** argv) {
                             if (part == Part::GetLog && (b.cmd == kInstall || b.cmd == kRemove || b.cmd == kGetLog)) only_its_own = false;
                             if (part == Part::Setup && ((b.cmd == kRemove && x.look.un_beside) || (b.cmd == kGetLog && x.look.log_beside))) only_its_own = false;
                         }
-                        wording = wording && (v.notice != kNoSavingHere || has_remove) && (v.notice != kNoSavingThere || (!has_remove && x.look.un_beside)) && (v.notice != kNoSaving || (!has_remove && !x.look.un_beside));
+                        wording = wording && v.notice.find(L"save") == wstring::npos;
                         way_out = way_out && !v.headline.empty() && v.can_close;
                         no_address = no_address && !says(v, L"192.168") && !says(v, L"10.31");
                     }
             Check(seen == 3 * 6 * 64 && only_its_own,
                   "all three: in every state of the PC, uninstall.exe never shows an install or GET LOG button, get-log.exe no button of the other two, and setup.exe neither REMOVE nor GET LOG when their own program stands beside it");
             Check(wording && way_out && no_address,
-                  "all three: \"press REMOVE\" alone only where REMOVE is on that screen, \"open uninstall.exe\" only where that file is beside it, \"open this file again\" otherwise; every screen can be closed and none holds an address");
+                  "all three: nothing says that the game does not save; every screen can be closed and none holds an address");
             {
                 State x = s;
                 x.part = Part::Setup, x.look.un_beside = x.look.log_beside = true, x.look.mod.state = older;
@@ -1167,7 +1165,7 @@ int wmain(int argc, wchar_t** argv) {
                 const View log_part = BuildView(x, p);
                 Check(buttons(before) == L"[UPDATE]" && before.notice == there && buttons(asked) == L"[UPDATE][REMOVE]" && asked.notice == kNoSavingHere &&
                           buttons(nothing_in).find(L"[REMOVE]") == wstring::npos && buttons(log_part).find(L"[REMOVE]") == wstring::npos,
-                      "setup.exe: once uninstall.exe was opened while its window stood open, the window offers REMOVE itself and says \"press REMOVE\"; never where no mod is in, never in get-log.exe");
+                      "setup.exe: once uninstall.exe was opened while its window stood open, the window offers REMOVE itself; never where no mod is in, never in get-log.exe");
             }
         }
     }

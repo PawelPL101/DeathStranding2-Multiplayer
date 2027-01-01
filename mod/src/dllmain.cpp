@@ -2,6 +2,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include "known_game.h"
+#include "log_keep.h"
 #ifdef DS2COOP_HIDDEN
 #include "../hidden/hidden.h"
 #define GetModuleFileNameW ds2coop::HiddenFileName
@@ -77,6 +78,10 @@ void Log(const char* fmt, ...) {
 #endif
     buf[n++] = '\r';
     buf[n++] = '\n';
+#if !defined(DS2COOP_RELEASE) && !defined(DS2COOP_HIDDEN)
+    static volatile LONG64 all = 0;
+    if (InterlockedAdd64(&all, n) > ds2coop::kLogRoom && strstr(buf, " | ")) return;
+#endif
     DWORD written = 0;
     WriteFile(g_log, buf, (DWORD)n, &written, nullptr);
 }
@@ -93,19 +98,15 @@ bool GameDir(wchar_t* out, size_t cap) {
 void OpenLog() {
     wchar_t dir[MAX_PATH * 2];
     if (!GameDir(dir, ARRAYSIZE(dir))) return;
-    wchar_t mod_dir[MAX_PATH * 2], log_path[MAX_PATH * 2], prev_path[MAX_PATH * 2];
+    wchar_t mod_dir[MAX_PATH * 2], log_path[MAX_PATH * 2];
     if (_snwprintf_s(mod_dir, _TRUNCATE, L"%sds2coop", dir) < 0) return;
     if (_snwprintf_s(log_path, _TRUNCATE, L"%s\\ds2coop.log", mod_dir) < 0) return;
-    if (_snwprintf_s(prev_path, _TRUNCATE, L"%s\\ds2coop.prev.log", mod_dir) < 0) return;
     CreateDirectoryW(mod_dir, nullptr);
-    wchar_t older[MAX_PATH * 2], newer[MAX_PATH * 2];
-    for (int i = 5; i >= 2; --i) {
-        if (_snwprintf_s(older, _TRUNCATE, L"%s\\ds2coop.prev%d.log", mod_dir, i) < 0) return;
-        if (i > 2 ? _snwprintf_s(newer, _TRUNCATE, L"%s\\ds2coop.prev%d.log", mod_dir, i - 1) < 0 : wcscpy_s(newer, prev_path) != 0) return;
-        MoveFileExW(newer, older, MOVEFILE_REPLACE_EXISTING);
-    }
-    MoveFileExW(log_path, prev_path, MOVEFILE_REPLACE_EXISTING);
-    g_log = CreateFileW(log_path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    FILETIME now = {};
+    GetSystemTimeAsFileTime(&now);
+    ds2coop::KeepLogs(mod_dir, log_path, static_cast<uint64_t>(now.dwHighDateTime) << 32 | now.dwLowDateTime);
+    g_log = CreateFileW(log_path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (g_log != INVALID_HANDLE_VALUE) ds2coop::PackLog(g_log);
 }
 
 void Utf8(const wchar_t* w, char* out, int cap) {

@@ -1,12 +1,25 @@
 #pragma once
 
 static SteamLobby& SlOf(int pc) { return g_ps.pc[pc].lobby; }
-static void SlWish(int pc, PairRole role, LobbyPick pick = {}) {
-    LobbyLocked(SlOf(pc), [&] { SlOf(pc).want = {role, pick, SlOf(pc).want.number + 1}; });
+static void SlWish(int pc, PairRole role, LobbyPick pick = {}, HostRules rules = {}) {
+    LobbyLocked(SlOf(pc), [&] { SlOf(pc).want.role = role, SlOf(pc).want.pick = pick, SlOf(pc).want.rules = rules, ++SlOf(pc).want.number; });
+}
+static void SlDoors() {
+    PsHold hold;
+    for (PsLobby& l : g_ps.lobbies) {
+        if (!l.id || !l.hand) continue;
+        DoorLine line[kDoorRoom];
+        int n = 0;
+        for (int i = 0; i < l.members; ++i)
+            if (l.member[i] != l.owner && n < 3) line[n] = {MarkOf(g_ps.pc[l.member[i]].id, l.id), n + 2, 0}, ++n;
+        char text[400];
+        DoorText(line, n, text, sizeof(text)), PsPut(l, "door", text);
+    }
 }
 template <class Done> static bool SlRun(int ms, Done&& done, int pcs = 3) {
     for (const ULONGLONG until = GetTickCount64() + static_cast<ULONGLONG>(ms); GetTickCount64() < until;) {
         for (int i = 1; i <= pcs; ++i) PsPump(i), SteamTidy(SwOf(i), ToMicro(Now()));
+        SlDoors();
         if (done()) return true;
         Sleep(3);
     }
@@ -28,7 +41,7 @@ static int SlMade(int owner, int kind, int most, const char* game, const char* m
         PsLobby& l = g_ps.lobbies[i];
         if (l.id) continue;
         l = {}, l.id = 0x0186000000000000ull + 5000 + ++g_ps.lobby_ids, l.kind = kind, l.most = most, l.owner = owner, l.member[0] = owner, l.members = 1, l.since[owner] = PsNow();
-        PsPut(l, "ds2coop", "1"), PsPut(l, "game", game), PsPut(l, "mod", mod), PsPut(l, "players", players), PsPut(l, "most", seats);
+        PsPut(l, "ds2coop", "1"), PsPut(l, "game", game), PsPut(l, "mod", mod), PsPut(l, "players", players), PsPut(l, "most", seats), PsPut(l, "kind", "1"), PsPut(l, "lock", "0"), l.hand = true;
         return i;
     }
     return -1;
@@ -41,9 +54,10 @@ static void SlFresh() {
 }
 static bool SlNobodyNamed() {
     bool clean = SwNobodyNamed();
-    for (int l = 0; l < 512 && l < g_pr_lines; ++l) clean = clean && !strstr(g_pr_said[l], "Porter") && !strstr(g_pr_said[l], "10977524") && !strstr(g_pr_said[l], "18600000");
+    for (int l = 0; l < 512 && l < g_pr_lines; ++l) clean = clean && !strstr(g_pr_said[l], "Porter") && !strstr(g_pr_said[l], "10977524") && !strstr(g_pr_said[l], "18600000") && !strstr(g_pr_said[l], "SECRET7");
     return clean;
 }
+static void SteamDoorRehearsal();
 static LONG g_sl_originals = 0;
 static void SlOriginal() { ++g_sl_originals, PsRunCallbacks(1); }
 
@@ -51,10 +65,11 @@ static void SteamLobbyRehearsal(BYTE* img) {
     void (*const log_was)(const char*, ...) = g_log_now;
     const LONG64 ahead_was = g_time_ahead;
     g_lobby_waits = false;
+    g_event_count = 0;
     static PrPc host, guest;
     g_log_now = PrHear, g_steam.dead = 0;
-    static_assert(kNameRoom == kFriendNameRoom && !kSteamOnline, "the mod is given out with Online off");
-    Check(!g_steam_online && !g_pump.slot && !g_steam_lobby.want.number, "steam lobby: Online is off as built: nothing of the game was changed and nothing was wished for");
+    static_assert(kNameRoom == kFriendNameRoom);
+    Check(!g_pump.slot && !g_steam_lobby.want.number, "steam lobby: before anything is chosen nothing of the game was changed and nothing was wished for");
 
     BYTE* const slot = ImportSlot(img, "steam_api64.dll", "SteamAPI_RunCallbacks");
     Check(slot == img + 0x2C17D10 && !ImportSlot(img, "steam_api64.dll", "SteamAPI_RunCallback") && !ImportSlot(img, "steam_api65.dll", "SteamAPI_RunCallbacks"),
@@ -65,6 +80,7 @@ static void SteamLobbyRehearsal(BYTE* img) {
     img[kPumpCall + 2] ^= 8, g_pump = {}, OpenPump(img);
     const bool differs = !g_pump.slot && g_pump.tried && Rd<uint64_t>(slot, 0) == slot_was && PrSaid("no playing online") == 1;
     img[kPumpCall + 2] ^= 8, VirtualProtect(img + kPumpCall, 8, old, &old);
+    if (!differs) printf("      (slot %d, tried %d, same %d, said %d of %d lines)\n", g_pump.slot != nullptr, g_pump.tried, Rd<uint64_t>(slot, 0) == slot_was, PrSaid("no playing online"), g_pr_lines);
     Check(differs, "steam lobby: another call there, and the pointer stays as it is");
 
     SlFresh();
@@ -72,20 +88,20 @@ static void SteamLobbyRehearsal(BYTE* img) {
     SlWish(1, PairRole::Host);
     const bool open = SlRun(40000, [] { return SlReady(1); });
     const PsLobby* const l1 = SlLobbyOf(1);
-    Check(open && l1 && l1->kind == 1 && l1->most == 2 && l1->members == 1 && g_ps.made == 1 && PrSaid("steam: lobby open (friends only)") == 1 && PrSaid("usual upper half: yes") == 1 && SwOf(1).locked && g_ps.pc[1].direct == 0 && !g_ps.sent,
-          "steam lobby: Host makes one lobby, for friends only and for two, after direct connections were switched off");
+    Check(open && l1 && l1->kind == 1 && l1->most == kLobbyCrowd && l1->members == 1 && g_ps.made == 1 && PrSaid("steam: lobby open (friends only)") == 1 && PrSaid("usual upper half: yes") == 1 && SwOf(1).locked && g_ps.pc[1].direct == 0 && !g_ps.sent,
+          "steam lobby: Host makes one lobby, for friends only, after direct connections were switched off");
     SlWish(2, PairRole::Join);
     const bool in = SlRun(40000, [] { return SlReady(2) && SwOf(1).seat[2].id != 0; });
     Check(in && l1->members == 2 && SwOf(2).seat[1].id == g_ps.pc[1].id && SwOf(1).seat[2].id == g_ps.pc[2].id && !SwOf(1).seat[1].id && !SwOf(1).seat[3].id && !SwOf(2).seat[2].id && SlOf(1).players == 2,
           "steam lobby: Join finds the friend's game, goes in, and each has the other at his seat and nobody else");
     Check(in && SwMeet(&host, &guest, 0x3101), "steam lobby: and over these seats the line opens");
     SlRun(1500, [] { return SlOf(1).count + SlOf(2).count > 90; }, 2);
-    Check(SlOf(2).players == 2 && SlOf(1).players == 2 && PrSaid("steam: in the host's lobby (2 of 2)") == 1, "steam lobby: the guest, too, knows that two are in the lobby, though the host had not counted him yet when he was let in");
+    Check(SlOf(2).players == 2 && SlOf(1).players == 2 && PrSaid("steam: in the host's lobby (2 of 4)") == 1, "steam lobby: the guest, too, knows that two are in the lobby, though the host had not counted him yet when he was let in");
     Check(g_ps.made == 1 && g_ps.entered == 1 && !g_ps.left && PrOpenBoth(&host, &guest), "steam lobby: afterwards nothing is made or entered again");
-    { PsHold hold; if (PsLobby* const l = SlLobbyOf(1)) l->most = 4, l->member[l->members++] = 4, l->since[4] = PsNow(); }
+    { PsHold hold; if (PsLobby* const l = SlLobbyOf(1)) l->member[l->members++] = 4, l->since[4] = PsNow(); }
     SlRun(1000, [] { return SlOf(2).players == 3; }, 2);
     const int three = SlOf(2).players;
-    { PsHold hold; if (PsLobby* const l = SlLobbyOf(1)) PsGo(*l, 4), l->most = 2; }
+    { PsHold hold; if (PsLobby* const l = SlLobbyOf(1)) PsGo(*l, 4); }
     SlRun(1000, [] { return SlOf(2).players == 2; }, 2);
     Check(three == 3 && SlOf(2).players == 2, "steam lobby: the guest's number follows who comes and goes");
 
@@ -145,24 +161,24 @@ static void SteamLobbyRehearsal(BYTE* img) {
     g_ps.pc[1].friends[2] = false;
     SlWish(1, PairRole::Host);
     SlRun(40000, [] { return SlReady(1); });
-    if (PsLobby* const l = SlLobbyOf(1)) l->most = 4, l->member[l->members++] = 2, l->since[2] = PsNow();
+    if (PsLobby* const l = SlLobbyOf(1)) l->member[l->members++] = 2, l->since[2] = PsNow();
     SlRun(400, [] { return false; });
     const bool no_seat = !SwOf(1).seat[2].id && PrSaid("he gets no seat") == 1;
-    if (PsLobby* const l = SlLobbyOf(1)) l->member[l->members++] = 3, l->since[3] = PsNow(), l->member[l->members++] = 4, l->since[4] = PsNow();
-    SlRun(1000, [] { return SwOf(1).seat[2].id != 0 && SlOf(1).no_seat > 0; });
-    Check(no_seat && SwOf(1).seat[2].id == g_ps.pc[3].id && !SwOf(1).seat[3].id && !SwOf(1).seat[4].id && SlOf(1).no_seat > 0 && SlOf(1).players == 4, "steam lobby: who is in the lobby and no friend of the host gets no seat; a friend does, as long as there is one");
+    if (PsLobby* const l = SlLobbyOf(1)) for (int i = 3; i <= 6; ++i) l->member[l->members++] = i, l->since[i] = PsNow();
+    SlRun(1000, [] { return SwOf(1).seat[4].id != 0 && SlOf(1).no_seat > 0; });
+    Check(no_seat && SwOf(1).seat[2].id == g_ps.pc[3].id && SwOf(1).seat[3].id == g_ps.pc[4].id && SwOf(1).seat[4].id == g_ps.pc[5].id && SlOf(1).no_seat > 0 && SlOf(1).players == 4, "steam lobby: who is in the lobby and no friend of the host gets no seat; a friend does, as long as there is one");
     if (PsLobby* const l = SlLobbyOf(1)) PsGo(*l, 3);
-    SlRun(1000, [] { return SwOf(1).seat[2].id == g_ps.pc[4].id; });
-    Check(SwOf(1).seat[2].id == g_ps.pc[4].id && PrSaid("a player left the lobby") == 1, "steam lobby: who leaves gives his seat back, to the next one");
+    SlRun(1000, [] { return SwOf(1).seat[2].id == g_ps.pc[6].id; });
+    Check(SwOf(1).seat[2].id == g_ps.pc[6].id && PrSaid("a player left the lobby") == 1, "steam lobby: who leaves gives his seat back, to the next one");
 
     const int made = g_ps.made;
     if (PsLobby* const l = SlLobbyOf(1)) *l = PsLobby{};
     SlRun(300, [] { return SlOf(1).lost > 0; });
-    const bool kept = SlOf(1).lost == 1 && SwOf(1).seat[2].id == g_ps.pc[4].id && !SlLobbyOf(1);
+    const bool kept = SlOf(1).lost == 1 && SwOf(1).seat[2].id == g_ps.pc[6].id && !SlLobbyOf(1);
     g_time_ahead += 5 * g_echo.freq;
     const bool anew = SlRun(2000, [] { return SlReady(1); }) && g_ps.made == made + 1;
     SlRun(200, [] { return false; });
-    const bool grace = SwOf(1).seat[2].id == g_ps.pc[4].id;
+    const bool grace = SwOf(1).seat[2].id == g_ps.pc[6].id;
     g_time_ahead += 31 * g_echo.freq;
     SlRun(400, [] { return !SwOf(1).seat[2].id; });
     Check(kept && anew && grace && !SwOf(1).seat[2].id && !PsBad(), "steam lobby: a lost lobby is made anew; who played keeps his seat meanwhile, and loses it half a minute later if he did not come back");
@@ -307,6 +323,7 @@ static void SteamLobbyRehearsal(BYTE* img) {
     SlRun(40000, [] { return SlReady(1) && SlReady(2); });
     Check(second && SlReady(2) && SlOf(2).lobby != second && SwOf(2).seat[1].id == g_ps.pc[1].id, "steam lobby: and also when that friend's lobby was made anew before he was let in");
     Check(!PsBad(), "steam lobby: nothing was asked of Steam in a wrong way");
+    SteamDoorRehearsal();
     for (int i = 1; i <= kPsPcs; ++i) SlWish(i, PairRole::Alone);
     SlRun(100, [] { return false; });
     g_log_now = log_was, g_time_ahead = ahead_was;
@@ -332,6 +349,8 @@ static void OnlineMenuPart(BYTE* img) {
     const uint64_t slot_was = Rd<uint64_t>(slot, 0);
     const auto online_line = [&](int which) { MnRun(g_mp.line[kMpOpen], 46), MnRun(g_mp.line[kMpOnline], 46), MnRun(g_mp.line[which], 46); };
     const auto lan_line = [&](int which) { MnRun(g_mp.line[kMpOpen], 46), MnRun(g_mp.line[kMpLan], 46), MnRun(g_mp.line[which], 46); };
+    g_lobby_waits = false;
+    g_event_count = 0;
     SlFresh();
     g_log_now = PrHear;
     for (int i = 1; i <= 2; ++i) SlOf(i).game = g_echo.size, SlOf(i).mod = kModBuild;
@@ -397,6 +416,7 @@ static void OnlineMenuPart(BYTE* img) {
     static PrPc his;
     SlWish(2, PairRole::Join);
     run(5000, [] { return SlReady(2); });
+    SwOf(2).channel = SteamChannel(2, 1), SwOf(2).only = 1;
     Pair to_me = SwPair(PairRole::Join, 2, 1);
     const bool calls = PrOpen(&his, to_me, kModBuild, 0x4101, static_cast<uint64_t>(g_echo.size));
     const auto he_too = [&](auto&& done) { return [&] { return PrStep(&his, nullptr), done(); }; };
@@ -407,6 +427,7 @@ static void OnlineMenuPart(BYTE* img) {
         return s;
     };
     run(6000, he_too([&] { return mine() == LineState::Open && PrState(&his) == LineState::Open; }));
+    if (mine() != LineState::Open || OnlineNow().players != 2) printf("      (calls %d, mine %d, his %d, players %d, his seat ready %d, loads %ld)\n", calls, static_cast<int>(mine()), static_cast<int>(PrState(&his)), OnlineNow().players, SlReady(2), g_host_loads), SlTell(false, 24);
     Check(calls && mine() == LineState::Open && PrState(&his) == LineState::Open && OnlineNow().players == 2, "online: the friend finds the game, is let in, and the line between the two is open");
     lan_line(kMpHost);
     const bool other = g_lan.wants == PairRole::Host && !g_lan.online;
@@ -438,7 +459,7 @@ static void OnlineMenuPart(BYTE* img) {
     FriendGame list[4];
     OnlineLooks(true);
     run(4000, [&] { return FriendGames(list, 4) == 1; });
-    const bool listed = FriendGames(list, 4) == 1 && list[0].fit == 1 && list[0].players == 1 && list[0].most == 2 && list[0].number && !strcmp(list[0].name, "Porter2");
+    const bool listed = FriendGames(list, 4) == 1 && list[0].fit == 1 && list[0].players == 1 && list[0].most == 4 && list[0].number && !strcmp(list[0].name, "Porter2");
     const bool not_that = !JoinOnline(0) && !JoinOnline(list[0].number + 1) && g_lan.wants == PairRole::Alone;
     const bool that = JoinOnline(list[0].number);
     run(5000, [] { return g_pair.open; });

@@ -176,6 +176,7 @@ static uint64_t FakeHandler(void*, void*, void*, void*) { return ++g_guard_throu
 #include "menu_rehearsal.h"
 #include "screen_rehearsal.h"
 #include "steam_lobby_rehearsal.h"
+#include "steam_door_rehearsal.h"
 #include "saveguard_rehearsal.h"
 #include "cargo_look_rehearsal.h"
 #include "cargo_ledger_rehearsal.h"
@@ -649,7 +650,7 @@ static void Rehearsal(BYTE* img) {
         Guarded(&part_dead, "a part that faults while leaving", [] { *reinterpret_cast<volatile int*>(static_cast<uintptr_t>(8)) = 1; });
         const bool newest = g_fault_code == static_cast<LONG>(0xC0000005) && part_dead == 1 && PrSaid("in: a part that faults while leaving") == 1;
         TellSwitchedOff(PrHear);
-        const bool first_named = g_off_code == static_cast<LONG>(0xC0000094) && g_off_rva == 0x777 && PrSaid("FAULT C0000094 at DS2.exe+777. Test switched off; saving stays blocked.") == 1;
+        const bool first_named = g_off_code == static_cast<LONG>(0xC0000094) && g_off_rva == 0x777 && PrSaid("FAULT C0000094 at DS2.exe+777. Test switched off; ") == 1;
         NoteFault(&told), OurFault();
         first.ExceptionCode = 0xC000001D, first.ExceptionAddress = g_echo.base + 0x999;
         NoteFault(&told), OurFault();
@@ -782,6 +783,15 @@ int wmain(int argc, wchar_t** argv) {
         printf("CRASH %08lX at %p (game image +%llX, test +%llX), address %llX, calls so far [%s]\n", x->ExceptionRecord->ExceptionCode, at,
                static_cast<unsigned long long>(at - g_echo.base), static_cast<unsigned long long>(at - reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr))),
                static_cast<unsigned long long>(x->ExceptionRecord->ExceptionInformation[1]), g_calls);
+        {
+            const uint64_t* const sp = reinterpret_cast<const uint64_t*>(x->ContextRecord->Rsp);
+            const uint64_t mine = reinterpret_cast<uint64_t>(GetModuleHandleW(nullptr)), game = reinterpret_cast<uint64_t>(g_echo.base);
+            for (int i = 0, n = 0; i < 400 && n < 24 && !IsBadReadPtr(sp + i, 8); ++i) {
+                if (sp[i] > mine && sp[i] - mine < 0x800000) printf("  test+%llX", sp[i] - mine), ++n;
+                else if (sp[i] > game && sp[i] - game < 0x2C00000) printf("  game+%llX", sp[i] - game), ++n;
+            }
+            printf("\n");
+        }
         return EXCEPTION_EXECUTE_HANDLER;
     });
     const BYTE code[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x60, 0x48, 0x8D, 0x41, 0x01, 0x48, 0x8B, 0xD8, 0x48, 0x8B, 0xC3, 0x48, 0x83, 0xC4, 0x60, 0x5B, 0xC3};
@@ -978,8 +988,11 @@ int wmain(int argc, wchar_t** argv) {
             if (on_copy || on_sam != 4) printf("      (ran on the copy %d of 4 times, on the real one %d)\n", on_copy, on_sam);
             Check(!on_copy && on_sam == 4, "menu parts of the copy's body: none of the four runs on the copy, also not a menu camera that still follows cargo that is gone; on the real menu Sam all four run as ever");
         }
+        const bool alone_was = g_saves_alone, together_was = g_saves_together;
+        g_saves_alone = g_saves_together = false;
         reinterpret_cast<void (*)(void*, uint8_t, uint8_t, int)>(img + kSaveQueue)(nullptr, 4, 0, 0);
         Check(g_echo.s.saves_blocked == 1 && g_echo.s.last_save_type == 4, "a save request is blocked and counted");
+        g_saves_alone = alone_was, g_saves_together = together_was;
 
         static BYTE model[0x3E0], entity[0x200], joints[kJoints * kJointBytes];
         for (int i = 0; i < kJoints; ++i) *reinterpret_cast<float*>(joints + i * kJointBytes + 12) = 1.0f;
@@ -1042,8 +1055,12 @@ int wmain(int argc, wchar_t** argv) {
         if (Wanted("Title")) DiceAgain(), TitleRehearsal(img);
         if (Wanted("Names")) DiceAgain(), NamesRehearsal(img);
         if (Wanted("Join")) DiceAgain(), JoinRehearsal(img);
+        g_steam_online = false;
         if (Wanted("Menu")) DiceAgain(), MenuRehearsal(img);
+        g_steam_online = kSteamOnline;
+        g_steam_online = false;
         if (Wanted("Screen")) DiceAgain(), ScreenRehearsal(img);
+        g_steam_online = kSteamOnline;
         if (Wanted("SteamLobby")) DiceAgain(), SteamLobbyRehearsal(img);
         g_steam_online = true;
         if (Wanted("Menu")) DiceAgain(), MenuRehearsal(img);

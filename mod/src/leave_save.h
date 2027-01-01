@@ -64,7 +64,7 @@ inline bool RoomOfHis() {
 inline uint64_t WhatRefuses() {
     BYTE* const m = Global(kSaveManager);
     if (!m || !g_echo.unsave_mask.call_original) return ~0ull;
-    if (RoomOfHis() || ds2more::OthersRoom(kSeat)) return 1ull << 63;
+    if (RoomOfHis() || ds2more::OthersRoom(kSeat) || ds2more::g_story_visits) return 1ull << 63;
     if (ShipRefusesSave()) return 1ull << 63;
     alignas(16) uint64_t allow[5] = {8ull | 3ull << 57 | 1ull << 60, 0, 8, 0, 0}, why = 0;
     reinterpret_cast<uint64_t* (*)(void*, uint64_t*, const void*)>(g_echo.unsave_mask.call_original)(m, &why, allow);
@@ -148,6 +148,11 @@ inline bool LeaveBegins(LeaveSave& s) {
 inline bool LeavePressed(LeaveSave& s, BYTE* menu, bool together) {
     if (!together || !TitleAsked()) return false;
     if (s.phase == LeavePhase::Gone) return false;
+    if (ds2more::g_story_visits) {
+        if (!InterlockedExchange(&ds2more::g_story_leave, 1)) Event("disconnect: pressed in the host's story: home first, then the game saves");
+        Call<void>(kSayNo, menu);
+        return true;
+    }
     if (s.phase != LeavePhase::Idle) return true;
     if (s.told) return Event("disconnect: leaves without a save, as the question said"), s.told = s.failed = false, s.phase = LeavePhase::Gone, s.since = Now(), false;
     s.by_itself = false, s.menu = menu, s.thread = GetCurrentThreadId(), s.since = Now(), s.passed = s.saw = s.asked = false, s.top = 0;
@@ -172,6 +177,7 @@ inline void LeaveStep(LeaveSave& s) {
     }
     if (!s.by_itself && !TitleAsked()) return LeaveEnds(s, "taken back, he stays", false);
     if (s.phase == LeavePhase::Clear) {
+        if (ds2more::g_story_visits) return LeaveEnds(s, "NOT SAVED: the host's story is loaded here", true);
         if (CopyHolds() && waited < kClearLimit) return;
         GuardNumbers();
         const int coming = HideHisBuilds(g_builds, true);
@@ -267,14 +273,28 @@ inline void AskTitleHook(BYTE* menu) {
         if (s.phase != LeavePhase::Idle) return;
         s.told = false;
         if (!SavesOnLeaving() || !TitleAsked()) return;
-        const uint64_t why = s.failed ? 0 : WhatRefuses();
+        const uint64_t why = s.failed || ds2more::g_story_visits ? 0 : WhatRefuses();
         if (!s.failed && !why) return SayInQuestion(kWillSave);
         Event("disconnect: the question says that it cannot save (%s, reasons %llX)", s.failed ? "the last try failed" : "the game would refuse", why);
         SayInQuestion(s.failed ? kNotSaved : RoomOfHis() || ds2more::OthersRoom(kSeat) ? kNotSavedRoom : kNotSavedNow);
         s.told = true, s.failed = false;
     });
 }
+inline void LeavesFromStory() {
+    static LONG64 home = 0, next = 0;
+    if (!ds2more::g_story_leave || ds2more::g_story_visits) return void(home = next = 0);
+    const LONG64 now = Now();
+    if (!home) home = now, next = now + g_echo.freq;
+    if (g_echo.on_title || now - home > 60 * g_echo.freq) {
+        if (!g_echo.on_title) Event("disconnect: NOT SAVED: the game would not, he stays in his own world");
+        return void((InterlockedExchange(&ds2more::g_story_leave, 0), home = 0));
+    }
+    if (now < next || g_leave.phase != LeavePhase::Idle || !g_echo.sam_model || g_echo.s.bits0 & kLeaveBits || SaveWaits() || SaveJobRuns()) return;
+    next = now + g_echo.freq;
+    if (!WhatRefuses() && LeaveBegins(g_leave)) InterlockedExchange(&ds2more::g_story_leave, 0), home = 0;
+}
 inline void LeaveStep() {
+    if (kSeat == 1 && g_leave_hooks.on) Guarded(&g_leave_dead, "leaving the host's story", [] { LeavesFromStory(); });
     if (g_leave_hooks.on) Guarded(&g_leave_dead, "the save on Disconnect", [] { LeaveStep(g_leave); });
     if (g_leave_dead) g_leave.open = false, g_leave.phase = LeavePhase::Idle;
 }

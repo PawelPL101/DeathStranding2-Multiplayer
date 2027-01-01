@@ -107,6 +107,8 @@ struct Rides {
     volatile LONG no_save = 0, no_board = 0, no_cargo = 0;
 };
 struct RidesIn;
+inline void RideLikesStep(LONG64 now);
+inline void LogRideLikes();
 inline bool RideCopyShown(const RideRow& r, const RidesIn& in);
 inline bool RideLeavesNow(RidesHis& h, const RideRow& r, const RideStand& s, const RidesIn& in);
 inline void RideAges(RideMine* m, const RideRow& now);
@@ -203,6 +205,12 @@ inline RideCount CountRides(const BYTE* m, const BYTE* v) {
     return c;
 }
 constexpr uint32_t kRideOwner = 0x1070;
+inline int RideOwners(int* out, int room) {
+    int n = 0;
+    for (const RideMine& m : g_my_rides.ride)
+        if (n < room && m.row.number && m.row.whose[0] && RideAlive(m.v, m.weak)) out[n++] = Rd<int>(m.v, kRideOwner);
+    return n;
+}
 inline void ReadRide(const BYTE* v, RideRow* r) {
     memset(r->whose, 0, sizeof(r->whose));
     if (Rd<int>(v, 0x498) == 2 && Rd<int>(v, kRideOwner) && !NameOfOwner(Rd<int>(v, kRideOwner), r->whose)) memset(r->whose, 0, sizeof(r->whose));
@@ -257,7 +265,7 @@ inline BYTE* MakeRide(const RideRow& r) {
 inline void RideOut(RidesHis& h, RideStand& s) {
     BYTE *const v = s.v, *const em = Global(kEntityManager);
     if (s.state == kNoRide || s.state == kRideGoes) return;
-    if (s.state == kRideStands && RideAlive(v, s.weak) && SomebodyRides(v)) return;
+    if (s.state == kRideStands && RideAlive(v, s.weak) && (SomebodyRides(v) || (RidesAlong(v) && !BrokenOnPurpose(kBreakRideTaken)))) return;
     s.state = kRideGoes, ++h.taken;
     if (!RideAlive(v, s.weak) || !em) return;
     SetBits(v, 0x4E8, 0x20);
@@ -277,7 +285,7 @@ inline int RidesLent(const RidesMine& a) {
 }
 inline int RidesSatOn(const RidesHis& h) {
     int n = 0;
-    for (const RideStand& s : h.stand) n += s.state == kRideStands && RideAlive(s.v, s.weak) && SomebodyRides(s.v);
+    for (const RideStand& s : h.stand) n += s.state == kRideStands && RideAlive(s.v, s.weak) && (SomebodyRides(s.v) || RidesAlong(s.v));
     return n;
 }
 inline bool RidesStandStill() { return RidesHere(g_his_rides) != RidesSatOn(g_his_rides) || RidesLent(g_my_rides); }
@@ -725,7 +733,13 @@ inline void RidesNamed(LONG64 now) {
         Call<void>(kAccountDrop, &handle), ++n.given;
     }
 }
+#ifdef DS2COOP_HIDDEN
+inline volatile size_t g_audit_rides[2] = {};
+#endif
 inline void RidesStep(bool world) {
+#ifdef DS2COOP_HIDDEN
+    g_audit_rides[0] = reinterpret_cast<size_t>(g_his_rides.row), g_audit_rides[1] = sizeof(RideRow);
+#endif
     if (!g_rides.on) return;
     if (!g_rides.dead) Guarded(&g_rides.dead, "the other player's vehicles", [&] {
         const SkyIn line = SkyInNow(world && g_echo.sam_model);
@@ -747,7 +761,7 @@ inline void RidesStep(bool world) {
             if (in.my_ride && s.v == in.my_ride && s.state == kRideStands) in.his_ride = s.number;
         if (g_two_pcs) RidesTell(g_my_rides, in);
         RidesPlay(g_his_rides, in);
-        if (g_two_pcs && line.world) RidesLend(g_my_rides, g_his_rides, in), Guarded(&g_ride_names.dead, "the name on his vehicle", [&] { RidesNamed(in.now); });
+        if (g_two_pcs && line.world) RidesLend(g_my_rides, g_his_rides, in), Guarded(&g_ride_names.dead, "the name on his vehicle", [&] { RidesNamed(in.now); }), RideLikesStep(in.now);
         if (g_two_pcs) RideLeadStep(in), RideLifeStep(in.my_ride);
     });
     if (g_rides.dead) RidesTidy();
@@ -803,6 +817,7 @@ inline void LogRides() {
     g_log_now("  his: in the list %d, stand here %d; made %d, taken out %d, stood anew %d, lost %d, no room %d, not made %d, nothing to make it from %d, refused %ld | getting in refused %ld, kept out of the save %ld, boards kept off the cargo list %ld | this PC's own vehicles: %d before the first, %d now",
               rows, up, h.made, h.taken, h.remade, h.lost, h.no_room, h.not_made, h.no_recipe, h.refused, g_rides.no_board, g_rides.no_save, g_rides.no_cargo, h.before, h.after);
     g_log_now("  whose: his name put on %d of his vehicles here, no account for it %d%s", g_ride_names.given, g_ride_names.none, g_ride_names.dead ? " (OFF AFTER A FAULT)" : "");
+    LogRideLikes();
     g_log_now("  lending: my own ones near my Sam told %d | he drove off with one of mine %d times, it came back where he left it %d, where he was last seen on it %d, now %d; in use by me at that moment %d | I drove off with one of his %d times, his PC took it back %d, did not %d",
               m.near_ones, m.lent, m.back, m.back_seen, RidesLent(m), m.kept, h.borrowed, h.handed, h.not_taken);
     g_log_now("  the change: his picture held %d times, let go too early %d, he drove off without a picture %d, the picture came first %d, waited for my Sam %d and for a vehicle of this PC %d, moved here and put back %d; slowest to stand %.2f s, not awake in time %d, worst height off %.0f cm", h.held, h.held_long, h.no_copy, h.early, h.waited, h.blocked, h.put_back,

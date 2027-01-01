@@ -5,6 +5,7 @@ namespace ds2coop {
 constexpr uint32_t kLoadPage = 0x14DE300, kFlow = 0x623E338;
 constexpr BYTE kPageLoad = 0x12, kPageTitle = 0x25;
 constexpr char kWordLoadPage[] = "Load", kWordHostWith[] = "Host: Pick a Save", kWordJoinWith[] = "Join: Pick a Save";
+inline bool g_lan_online_saves = false;
 struct SavePage {
     bool ready = false, on = false, hosts = false;
     volatile LONG dead = 0, stage = 0, picked = 0;
@@ -22,6 +23,7 @@ inline BYTE SavePageNow() {
     const BYTE* const root = manager ? Rd<BYTE*>(manager, 0x19B8) : nullptr;
     return root ? Rd<BYTE>(root, 0x66) : 0;
 }
+inline bool SavePageIdle() { return !g_save_page.stage && SavePageNow() == kPageTitle; }
 inline bool SavePageMay() { return g_save_page.on && !g_save_page.dead; }
 inline void SavePageAsk(bool hosts) {
     SavePage& s = g_save_page;
@@ -63,7 +65,7 @@ inline void SavePageTick(BYTE* title) {
         if (now != kPageTitle || MscBusy()) return;
         s.stage = 0, ++s.backs;
         if (s.head && s.game_word) SaveHeading(s, s.hosts ? kWordHostWith : kWordJoinWith, s.game_word, s.head);
-        MscOpen(title);
+        MscOpen(title, g_lan_online_saves ? 1 : 0);
     });
 }
 inline void LoadOneHook(BYTE* ui, BYTE sort, BYTE number, BYTE reason, BYTE more) {

@@ -165,20 +165,24 @@ inline bool ReadStranger(int handle, GradeRow* out) {
     }
     return found && GoodGrade(r) && (*out = r, true);
 }
+inline int RideOwners(int* out, int room);
 inline void TellStrangers(Grades& g, const Owners& w) {
     bool here[kStrangers] = {};
-    int none = 0;
-    for (const OwnerDone& d : w.done) {
-        if (!d.builder || Ours(w, d.builder)) continue;
+    int none = 0, ride[32];
+    const int rides = RideOwners(ride, static_cast<int>(ARRAYSIZE(ride)));
+    const auto tell = [&](int builder) {
+        if (!builder || Ours(w, builder)) return;
         int at = -1, free = -1;
         for (int i = 0; i < kStrangers && at < 0; ++i) {
-            if (g.known[i] == d.builder) at = i;
+            if (g.known[i] == builder) at = i;
             else if (!g.known[i] && free < 0) free = i;
         }
-        if (at < 0 && free < 0) { ++none; continue; }
-        if (at < 0) g.known[at = free] = d.builder;
+        if (at < 0 && free < 0) return void(++none);
+        if (at < 0) g.known[at = free] = builder;
         here[at] = true;
-    }
+    };
+    for (const OwnerDone& d : w.done) tell(d.builder);
+    for (int i = 0; i < rides; ++i) tell(ride[i]);
     g.no_stranger_room = none, g.not_known = 0;
     for (int i = 0; i < kStrangers; ++i) {
         if (!here[i]) g.known[i] = 0;
