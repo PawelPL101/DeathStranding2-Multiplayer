@@ -64,7 +64,10 @@ static void FakeType(BYTE* mc, uint8_t t) { Note(mc == g_mc_echo && t == 3 && g_
 static uint8_t FakeTell(BYTE* e, void* p) { return Note(e == g_ent && p && Rd<BYTE*>(g_mc_echo, 0x2E18) == g_table ? "tell " : "tell-WRONG "), uint8_t{1}; }
 static void FakeRemove(void* em, BYTE* e, uint32_t a, uint32_t b) { if (e == g_boots) return Note(em == g_em && a == 0 && b == 1 ? "bootsremove " : "bootsremove-WRONG ");
     Note(em == g_em && e == g_ent && a == 0 && b == 1 ? "remove " : "remove-WRONG "); }
-static void FakeWeak(WeakPtr* w, BYTE* target) { w->target = target, Note(target == g_ent + 0x20 ? "weak " : target == g_boots + 0x20 ? "bootsweak " : "weak-WRONG "); }
+static void FakeWeak(WeakPtr* w, BYTE* target) {
+    if (!target && !w->target) return;
+    w->target = target, Note(target == g_ent + 0x20 ? "weak " : target == g_boots + 0x20 ? "bootsweak " : "weak-WRONG ");
+}
 static BYTE* g_capsule_of = nullptr;
 static void* g_capsule = nullptr;
 static void* FakeFind(BYTE* list, const BYTE* type) {
@@ -769,7 +772,7 @@ static void Rehearsal(BYTE* img) {
 
 static void DiceAgain() { g_pk_seed = 20261225; }
 static bool Wanted(const char* name) {
-    static char only[512];
+    static char only[4096];
     static const DWORD n = GetEnvironmentVariableA("DS2_ONLY", only, sizeof(only));
     char part[80];
     sprintf_s(part, ",%s,", name);

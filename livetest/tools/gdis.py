@@ -1,5 +1,5 @@
 import mmap,struct,capstone
-_f=open(__import__("os").environ.get("DS2_EXE","C:/Program Files (x86)/Steam/steamapps/common/DEATH STRANDING 2 - ON THE BEACH/DS2.exe"),"rb"); m=mmap.mmap(_f.fileno(),0,access=mmap.ACCESS_READ)
+_f=open("E:/SteamLibrary/steamapps/common/DEATH STRANDING 2 - ON THE BEACH/DS2.exe","rb"); m=mmap.mmap(_f.fileno(),0,access=mmap.ACCESS_READ)
 pe=struct.unpack_from("<I",m,0x3c)[0]; oh=struct.unpack_from("<H",m,pe+20)[0]; va,rs,ra=struct.unpack_from("<III",m,pe+24+oh+12)
 md=capstone.Cs(capstone.CS_ARCH_X86,capstone.CS_MODE_64)
 def dis(a,n=60):

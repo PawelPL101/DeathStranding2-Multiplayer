@@ -191,9 +191,10 @@ static void KindsRehearsal(BYTE* img) {
     for (int i = 1; i < 8; ++i) theirs[i] = at_x(guest, 1000 + i * 10, 2), stand = stand && theirs[i] && theirs[i][0x28] == kinds[i];
     Check(stand, "more building kinds: zipline, transponder, shield, fixed gun, water gun, shock cannon and light stand for the other player too");
     bool out = true;
-    for (int k : {2, 5, 0xE, 0x1A, 0xD, 0x19}) out = out && (k == kCatapult || (!at_x(guest, 5000 + k, 2) && !BuildKind(static_cast<BYTE>(k))));
+    for (int k : {5, 0xE, 0x1A, 0xD, 0x19}) out = out && (k == kCatapult || (!at_x(guest, 5000 + k, 2) && !BuildKind(static_cast<BYTE>(k))));
     const BYTE* const catapult = at_x(guest, 5000 + kCatapult, 2);
-    Check(catapult && catapult[0x28] == kCatapult && out && hb.other_kind == 5, "more building kinds: safe house, the shell of a catapult, boring machine, road and monorail stay out");
+    const BYTE* const house = at_x(guest, 5002, 2);
+    Check(house && house[0x28] == 2 && catapult && catapult[0x28] == kCatapult && out && hb.other_kind == 4, "more building kinds: a safe house stands for the other player too; the shell of a catapult, boring machine, road and monorail stay out");
     if (stand) {
         const BYTE* far_line = at_x(guest, 1200, 2);
         Check(theirs[1][0x428] == 2 && Rd<int>(theirs[1], 0x430) == 77 && far_line && far_line[0x428] == 3 && Rd<int>(far_line, 0x430) == 12, "more building kinds: ziplines keep their curve and which of them is the newer");

@@ -58,6 +58,7 @@ struct RideMine {
     LONG64 wanted, gone;
     bool led;
     bool kept;
+    bool both;
     BYTE seen[0x40];
     RideWear wear;
 };
@@ -87,11 +88,23 @@ struct RideStand {
     LONG64 other;
     int other_serial;
 };
+struct RideBoth {
+    int number;
+    BYTE* v;
+    WeakPtr weak;
+    char whose[kNameRoom];
+    int serial;
+    bool mine, drove;
+    LONG64 drives, two, apart, gone;
+    int not_number, not_serial;
+};
 struct RidesHis {
     RideRow row[kRideRows] = {};
     RideStand stand[kRideRows] = {};
     bool plays = false;
     bool out[kRideRows] = {};
+    RideBoth both[kRideRows] = {};
+    int both_made = 0, both_parted = 0;
     int borrowed = 0, handed = 0, not_taken = 0;
     LONG64 roomed = 0;
     int cleared = 0;
@@ -118,6 +131,11 @@ inline bool SomebodyRides(const BYTE* v) { return Rd<uint64_t>(v, 0x4B0) != ~0ul
 inline bool RideIsBorrowed(RidesHis& h, RideStand& s, const RideRow& r, const RidesIn& in);
 inline void RidesLend(RidesMine& a, RidesHis& h, const RidesIn& in);
 inline void RidesTakenBack(RidesMine& a, RidesHis& h);
+inline bool RideIsMine(const RidesHis& h, int i);
+inline void RideBothStep(RidesMine& a, RidesHis& h, const RidesIn& in);
+inline void RideHomesStep(bool world);
+inline void RideHomesAtOnce();
+inline bool RideHomesWait();
 inline void RideLifeStep(const BYTE* my_ride);
 inline bool RidesAlong(const BYTE* v);
 inline bool RideIsLed(const BYTE* v);
@@ -288,7 +306,7 @@ inline int RidesSatOn(const RidesHis& h) {
     for (const RideStand& s : h.stand) n += s.state == kRideStands && RideAlive(s.v, s.weak) && (SomebodyRides(s.v) || RidesAlong(s.v));
     return n;
 }
-inline bool RidesStandStill() { return RidesHere(g_his_rides) != RidesSatOn(g_his_rides) || RidesLent(g_my_rides); }
+inline bool RidesStandStill() { return RidesHere(g_his_rides) != RidesSatOn(g_his_rides) || RidesLent(g_my_rides) || RideHomesWait(); }
 
 inline bool RidesKeptOut() { return g_rides.saved.written; }
 
@@ -576,7 +594,7 @@ inline void RidesPlay(RidesHis& h, const RidesIn& in) {
             if (s.state == kNoRide) s.number = r.number, s.serial = r.serial, s.tries = 0, s.next = 0, s.waited = s.blocked = false, s.put_back = 0;
         }
         const bool leads = r.how == kRideDriven && RideCanLead(r);
-        const bool same = r.number && r.number == s.number, here = in.plays && r.number && !r.of && r.how != kRideAway && r.area == in.area;
+        const bool same = r.number && r.number == s.number, here = in.plays && r.number && !RideIsMine(h, i) && r.how != kRideAway && r.area == in.area;
         if (s.state == kRideStands && same && here && leads) {
             s.led = true, s.driven = 0;
             KeepRideShut(s.v, RideSeatFree(s.v) || RidesAlong(s.v));
@@ -708,7 +726,7 @@ inline bool RideBoardHook(BYTE* v, void* rider, uint8_t on, void* driver, uint8_
 inline void RidesTidy() {
     if (g_rides.tidied) return;
     g_rides.tidied = true, RideLeadStops();
-    Guarded(&g_rides.tidy_dead, "his vehicles are taken out", [] { RidesTakenBack(g_my_rides, g_his_rides), RidesAllOut(g_his_rides); });
+    Guarded(&g_rides.tidy_dead, "his vehicles are taken out", [] { RidesTakenBack(g_my_rides, g_his_rides), RidesAllOut(g_his_rides), RideHomesAtOnce(); });
 }
 struct RideNames {
     volatile LONG dead = 0;
@@ -760,11 +778,13 @@ inline void RidesStep(bool world) {
         for (const RideStand& s : g_his_rides.stand)
             if (in.my_ride && s.v == in.my_ride && s.state == kRideStands) in.his_ride = s.number;
         if (g_two_pcs) RidesTell(g_my_rides, in);
+        RideBothStep(g_my_rides, g_his_rides, in);
         RidesPlay(g_his_rides, in);
         if (g_two_pcs && line.world) RidesLend(g_my_rides, g_his_rides, in), Guarded(&g_ride_names.dead, "the name on his vehicle", [&] { RidesNamed(in.now); }), RideLikesStep(in.now);
         if (g_two_pcs) RideLeadStep(in), RideLifeStep(in.my_ride);
     });
     if (g_rides.dead) RidesTidy();
+    if (kSeat == 1) Guarded(&ds2more::g_ride_homes_dead, "the way back of a vehicle that went along", [&] { RideHomesStep(world); });
 }
 inline void PrepareRides(NearPage& page) {
     static const struct { uint32_t at; BYTE n, bytes[20]; } known[] = {
@@ -812,8 +832,8 @@ inline void LogRides() {
     int rows = 0, up = 0;
     for (const RideRow& r : h.row) rows += r.number != 0;
     for (const RideStand& s : h.stand) up += s.state == kRideStands;
-    g_log_now("vehicles: %s | mine: told %d times that one stands (%d while it still rolled), moved %d, special ones not told %d, no place in the list %d", !g_rides.on ? "OFF (the game's code differs)" : g_rides.dead ? "OFF AFTER A FAULT" : "on",
-              m.told, m.rolled, m.moved, m.special, m.pushed_out);
+    g_log_now("vehicles: %s | mine: told %d times that one stands (%d while it still rolled), moved %d, special ones not told %d, no place in the list %d | the same one in both worlds: linked %d times, parted %d, back at its own place %d, left where it was %d, no room to remember the place %d%s", !g_rides.on ? "OFF (the game's code differs)" : g_rides.dead ? "OFF AFTER A FAULT" : "on",
+              m.told, m.rolled, m.moved, m.special, m.pushed_out, h.both_made, h.both_parted, ds2more::g_homes_back, ds2more::g_homes_left, ds2more::g_homes_full, ds2more::g_ride_homes_dead ? " (THE WAY BACK IS OFF AFTER A FAULT)" : "");
     g_log_now("  his: in the list %d, stand here %d; made %d, taken out %d, stood anew %d, lost %d, no room %d, not made %d, nothing to make it from %d, refused %ld | getting in refused %ld, kept out of the save %ld, boards kept off the cargo list %ld | this PC's own vehicles: %d before the first, %d now",
               rows, up, h.made, h.taken, h.remade, h.lost, h.no_room, h.not_made, h.no_recipe, h.refused, g_rides.no_board, g_rides.no_save, g_rides.no_cargo, h.before, h.after);
     g_log_now("  whose: his name put on %d of his vehicles here, no account for it %d%s", g_ride_names.given, g_ride_names.none, g_ride_names.dead ? " (OFF AFTER A FAULT)" : "");

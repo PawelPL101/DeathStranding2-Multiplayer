@@ -19,7 +19,11 @@ static void RideBoardRehearsal(BYTE* img) {
     VhRun(p, 60);
     bool open = false, stands = false;
     for (const RideStand& s : p.his[1].stand) open = open || (s.v && s.open), stands = stands || s.state == kRideStands;
-    Check(stands && !open, "Coffin Board: nobody but its owner gets onto it");
+    p.rides[0] = b, VhRun(p, 60);
+    bool open_then = false;
+    for (const RideStand& s : p.his[1].stand) open_then = open_then || (s.v && s.open);
+    p.rides[0] = nullptr, VhRun(p, 120);
+    Check(stands && open && !open_then, "Coffin Board: my Sam gets onto it while it stands alone, and nobody but its owner while he rides it");
     VhPlace(b, 1000.04, 1000, 10), VhRun(p, 120);
     const bool little = at() == 1000;
     VhPlace(b, 1000.08, 1000, 10), VhRun(p, 120);

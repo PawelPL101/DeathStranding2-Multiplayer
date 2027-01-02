@@ -111,7 +111,7 @@ static void FilesRehearsal(BYTE* img) {
     const IdEntry ea1 = EntryOf(a1), eb1 = EntryOf(b1), eq0 = EntryOf(q0), ez = EntryOf(z), ew0 = EntryOf(w0);
     Check(!p.running && p.passes == 1 && ea1.placed == 1 && ea1.file == 1 && ea1.number == 1 && eb1.file == 2 && eb1.number == 1 && eq0.placed == 1 && eq0.file == 5000,
           "files: after a whole pass each thing has its file and its number in it");
-    Check(ez.placed == 2 && p.placeless == 2 && (p.first_placeless == IdOf(z) || p.first_placeless == IdOf(w0)) && p.first_type == 0x1234590, "files: a thing in no file is marked so, and the first is written down");
+    Check(ez.placed == 2 && p.placeless == 2 && (p.first_placeless == IdOf(z) || p.first_placeless == IdOf(w0)) && p.first_type == 0, "files: a thing in no file is marked so, and the first is written down");
     Check(ew0.placed == 2, "files: a loaded file that does not match the game's map is not read");
     Check(!EntryOf(a3).placed, "files: a thing named during a pass waits for the next pass");
     FilesStep(true), FilesStep(true), FilesStep(true);

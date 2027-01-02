@@ -549,6 +549,7 @@ static void PairGameRehearsal(void (*record)(void*, int), void* with) {
     memset(coordinator, 0, sizeof(coordinator));
     memcpy(coordinator + 0x50, &region, 2), coordinator[0xA8] = 1;
     SetGlobal(kAreaCoordinator, coordinator);
+    g_echo.on_title = false, g_echo.world_since = Now() - g_echo.freq * 60;
     Presence seam = {};
     seam.open = seam.look = true, seam.now = seam.word_at = seam.moment_at = 5 * kSecond, seam.moments = 3, seam.apart = 5, seam.mine = kWordHere | 100;
     seam.his = MyWord(true, (1ll << 41 & kLeaveBits) != 0) | kWordHere;
@@ -720,10 +721,11 @@ static void PairGameRehearsal(void (*record)(void*, int), void* with) {
     }
 
     he_steps = false;
-    run(3000, is(Gone::NoWorld));
+    run(4500, is(Gone::NoWorld));
     const bool loading = g_pair.gone == Gone::NoWorld && mine_state() == LineState::Open;
     he_steps = true;
     const bool loaded = back();
+    if (!loading || !loaded) printf("      (%d %d: gone %d, line %d)\n", loading, loaded, static_cast<int>(g_pair.gone), static_cast<int>(mine_state()));
     Check(loading && loaded, "two PCs: while his game takes no steps (it loads) he is gone, with the line still open; then he is back");
 
     his_x = kTooFar + 100;

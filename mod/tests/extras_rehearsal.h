@@ -229,6 +229,13 @@ static void IdsRehearsal() {
     VirtualProtect(g_img + kRelease, 14, PAGE_EXECUTE_READWRITE, &was), memcpy(g_img + kRelease, saved, 14), VirtualProtect(g_img + kRelease, 14, was, &was);
 }
 #include "direct_rehearsal.h"
+static float g_heard_at;
+static float HeardInStep(BYTE* i, float body = 1) {
+    const void *works_out = reinterpret_cast<const void*>(+[](BYTE* x, float) { g_heard_at = Rd<float>(x, 0x124); }), *const keep = g_loudness.hook.call_original;
+    memcpy(&g_loudness.hook.call_original, &works_out, 8), memcpy(i + 0x124, &body, 4), g_heard_at = -1;
+    LevelHook(i, 0.016f);
+    return memcpy(&g_loudness.hook.call_original, &keep, 8), g_heard_at;
+}
 static void SoundRehearsal() {
     StandIn(kPlayOnce, reinterpret_cast<const void*>(&SOnce)), StandIn(kMakeLoop, reinterpret_cast<const void*>(&SMake)), StandIn(kStartLoop, reinterpret_cast<const void*>(&SStart));
     StandIn(kStopLoop, reinterpret_cast<const void*>(&SStop)), StandIn(kSoundNumber, reinterpret_cast<const void*>(&SNumber)), StandIn(kRelease, reinterpret_cast<const void*>(&XRelease));
@@ -560,7 +567,7 @@ static void SoundRehearsal() {
     static BYTE run[5][0x200];
     sounding(run[0], 3, 0x01, 1), sounding(run[1], 3, 0x11, 2);
     g_voices.away = 37.5f;
-    FadeHis(run[0], true), FadeHis(run[1], true);
+    FadeHis(run[0], true, nullptr, false), FadeHis(run[1], true, nullptr, false);
     Check(Rd<float>(run[0], 0x124) == 0.25f && Rd<float>(run[1], 0x124) == 1, "range: his lasting sound is softer, mine is never touched");
     g_voices.away = 3;
     FadeLoops();
@@ -592,6 +599,48 @@ static void SoundRehearsal() {
     Check(!IsHis(fired), "shots: when it ends nothing is remembered");
     play(g_techo.e, 3, 0x33, fired), sounding(fired, 3, 0x11, 1), play(g_tsam.e, 3, 0x3A, fired);
     Check(!g_s_shot && !IsHis(fired) && Rd<float>(fired, 0x124) == 1, "shots: a shot of mine in the same place of memory is mine again");
+    {
+        const bool on_was = g_loudness.on;
+        g_loudness.on = true;
+        static BYTE short_one[0x200], my_one[0x200], placed[0x200];
+        sounding(short_one, 3, 0x11, 1), sounding(my_one, 3, 0x11, 2), sounding(placed, 3, 0x01, 3);
+        g_voices.away = 37.5f;
+        play(g_techo.e, 3, 0x33, short_one);
+        const bool softer = HeardInStep(short_one, 1) == 0.25f && HeardInStep(short_one, 1) == 0.25f, mine_full = HeardInStep(my_one, 1) == 1, unseen = HeardInStep(short_one, 0) == 0;
+        g_voices.away = 3, FadeLoops();
+        const bool near_him = HeardInStep(short_one, 1) == 1;
+        g_voices.away = 90, FadeLoops();
+        const bool far_off_him = HeardInStep(short_one, 1) == 0;
+        if (!softer || !mine_full || !unseen || !near_him || !far_off_him) printf("      (softer %d, mine %d, hidden %d, near %d, far %d)\n", softer, mine_full, unseen, near_him, far_off_him);
+        Check(softer && mine_full && unseen && near_him && far_off_him, "loudness: the game sets a sound of his body back to full in every step, and it is heard as soft as he is far all the same; mine is not touched, and a hidden body stays silent");
+        g_voices.away = 37.5f, FadeHis(placed, true, nullptr, false);
+        const bool as_before = Rd<float>(placed, 0x124) == 0.25f && HeardInStep(placed, 0.25f) == 0.25f && HeardInStep(placed, 0.5f) == 0.5f;
+        ForgetHis(short_one), ForgetHis(placed);
+        Check(as_before && HeardInStep(short_one, 1) == 1, "loudness: a sound of his that no body plays is left as it is there, and one that has ended is never touched again");
+        Hush(my_one), Hush(my_one);
+        const bool silent = Hushed(my_one) && HeardInStep(my_one, 1) == 0 && HeardInStep(short_one, 1) == 1;
+        ForgetHis(my_one);
+        Check(silent && !Hushed(my_one) && HeardInStep(my_one, 1) == 1, "loudness: one that is to be silent is silent in every step, only that one, and not what comes after it in the same place");
+        g_loudness.on = false, g_voices.away = 37.5f, sounding(short_one, 3, 0x11, 1), play(g_techo.e, 3, 0x33, short_one);
+        const bool fallback = Rd<float>(short_one, 0x124) == 0.25f && HeardInStep(short_one, 1) == 1;
+        g_voices.away = 3, FadeLoops();
+        Check(fallback && Rd<float>(short_one, 0x124) == 1, "loudness: where the game's code differs his sounds are turned down as they were until then");
+        ForgetHis(short_one), g_loudness.on = on_was;
+        static NearPage level_page;
+        const bool room = level_page.Allocate(g_img, 0x10000000);
+        g_loudness.hook.Disable();
+        const HowLoud was = g_loudness;
+        bool off = room;
+        for (const uint32_t at : {kLevel, 0x2693F1Du, 0x26940F7u, 0x1EF473u}) {
+            const BYTE byte = g_img[at], other = static_cast<BYTE>(byte ^ 1);
+            PutBack(g_img + at, &other, 1), level_page.used = 0, g_loudness.ready = false, PrepareLevel(level_page), off = off && !g_loudness.ready, PutBack(g_img + at, &byte, 1);
+        }
+        level_page.used = 0, g_loudness.hook = {}, PrepareLevel(level_page);
+        const bool as_read = g_loudness.ready;
+        memcpy(static_cast<void*>(&g_loudness), &was, sizeof(was));
+        if (on_was) g_loudness.hook.Enable();
+        Check(off && as_read, "loudness: the game's code is as it was read; one byte that differs, and only this part stays off");
+    }
     g_voices.away = 50;
     memset(Res(3) + 0xC0, 0, 4), memset(Res(2) + 0xC0, 0, 4);
     static BYTE* playing[4];
@@ -617,7 +666,7 @@ static void SoundRehearsal() {
     const bool shot_is_his = ask(2, &stop) == 0 && !stop;
     t_his_shot = false;
     Check(shot_is_his, "limits: a shot of his never uses up the place of mine");
-    playing[2] = run[3], FadeHis(run[3], true);
+    playing[2] = run[3], FadeHis(run[3], true, nullptr, false);
     Check(ask_his(4, &stop) == 1 && !stop, "limits: his second one is refused (the game's rule for this sound)");
     Check(ask(2, &stop) == 1 && !stop, "limits: my second one is refused as well, as without him");
     Res(3)[0x78] = 1;
@@ -676,7 +725,7 @@ static void SoundRehearsal() {
         Check(said == 50 && said_usual == 0 && PaceNow() == 0 && PaceOf(50) == crawl && PaceOf(0) == 1 && PaceOf(1) == 1, "slow motion: what is told of my time: its pace, and nothing at normal speed or in a pause");
         mine(usual), g_pace.his = crawl;
         for (int i = 0; i < 2; ++i) sounding(slow[i], 3, i ? 0x11 : 0x01, 1), memcpy(slow[i] + 0x198, &one_and_a_half, 4);
-        FadeHis(slow[0], true), FadeHis(slow[1], true);
+        FadeHis(slow[0], true, nullptr, false), FadeHis(slow[1], true, nullptr, false);
         const bool at_birth = fabsf(speed_of(0) - 0.075f) < 1e-5f;
         Check(at_birth && speed_of(1) == 1.5f, "slow motion: he is slow and I am not: his sound is slow from its first moment, mine is not touched");
         FadeLoops(), FadeLoops();
@@ -696,7 +745,7 @@ static void SoundRehearsal() {
         ForgetHis(slow[0]), g_pace.his = crawl, FadeLoops();
         Check(speed_of(0) == 2, "slow motion: a sound that ended is never written to again");
         Res(3)[0x77] = 0;
-        FadeHis(slow[0], true), FadeLoops();
+        FadeHis(slow[0], true, nullptr, false), FadeLoops();
         Check(speed_of(0) == 2, "slow motion: a sound that does not go with the time (music, voices in the ear) keeps its speed");
         ForgetHis(slow[0]);
         static float ran;
@@ -704,7 +753,7 @@ static void SoundRehearsal() {
         memcpy(&g_pace.run.call_original, &runs, 8);
         const float clock_now = 0.25f;
         memcpy(g_img + kGraphPace, &clock_now, 4), mine(clock_now), g_pace.his = 1;
-        Res(3)[0x77] = 1, FadeHis(slow[0], true);
+        Res(3)[0x77] = 1, FadeHis(slow[0], true, nullptr, false);
         const auto graph = [&](BYTE* i, bool in_its_step) {
             memcpy(g_img + kGraphPace, &clock_now, 4);
             if (in_its_step) PaceGraph(i);
@@ -712,7 +761,7 @@ static void SoundRehearsal() {
             return Rd<float>(g_img, kGraphPace);
         };
         const bool his_ran = graph(slow[0], true) == 1, elsewhere = graph(slow[0], false) == clock_now && ran == clock_now, mine_ran = graph(slow[1], true) == clock_now;
-        Res(3)[0x77] = 0, ForgetHis(slow[0]), FadeHis(slow[0], true);
+        Res(3)[0x77] = 0, ForgetHis(slow[0]), FadeHis(slow[0], true, nullptr, false);
         Check(his_ran && elsewhere && mine_ran && graph(slow[0], true) == clock_now, "slow motion: a sound with a clock of its own takes its step at his pace; mine, one that does not go with the time, and other questions stay as the game says");
         memcpy(&g_pace.run.call_original, &keep_run, 8);
         ForgetHis(slow[0]), mine(usual), memcpy(g_img + kGraphPace, &usual, 4);
@@ -801,7 +850,7 @@ static void SoundRehearsal() {
         play(g_techo.e, 3, 0x31, made);
         const bool near_full = Rd<float>(made, 0x124) == 1;
         g_show.at[0] = 410, step(Clock());
-        Check(near_full && Rd<float>(made, 0x124) == 0, "range: a sound on his body with the one-shot mark is followed too: begun next to me, silent when he is 90 m away");
+        Check(near_full && HeardInStep(made) == 0, "range: a sound on his body with the one-shot mark is followed too: begun next to me, silent when he is 90 m away");
         ForgetHis(made), g_x[0] = 0;
     }
     {
@@ -1006,17 +1055,17 @@ static void SoundRehearsal() {
         const bool only_kept = Xs("buckle ") && g_s_kepts == 1 && !t_for_him;
         sounding(burst, 2, 0, 1);
         const int made_later = later(burst);
-        const bool loud_here = Rd<float>(burst, 0x124) == 1;
+        const bool loud_here = HeardInStep(burst) == 1;
         step(Clock());
-        Check(only_kept && made_later == 1 && loud_here && Rd<float>(burst, 0x124) == 1,
+        Check(only_kept && made_later == 1 && loud_here && HeardInStep(burst) == 1,
               "range: a sound of his at a place of its own next to me is at full loudness, and stays so, although he is 90 m away and the game makes the sound only after the mod's call has returned");
         play(grenade, 3, 0x1D, inst[1]), step(Clock());
         const bool loop_kept = Xs("loop start ") && g_s_kepts == 2;
         sounding(hiss, 3, 0, 1);
         const int started_later = later(hiss);
-        const bool full_at_5 = Rd<float>(hiss, 0x124) == 1;
+        const bool full_at_5 = HeardInStep(hiss) == 1;
         g_show.at[0] = 380, step(Clock());
-        const float at_35 = Rd<float>(hiss, 0x124);
+        const float at_35 = HeardInStep(hiss);
         Check(loop_kept && started_later == 1 && full_at_5 && fabsf(at_35 - Loudness(35, 60)) < 1e-4f && at_35 > 0.25f,
               "range: a lasting sound of his at a place of its own is turned down in every step by how far that place is from me, not by how far he is");
         Check(g_voices.own_place == own_before + 2 && g_voices.own_faded == faded_before + 2,
@@ -1029,11 +1078,11 @@ static void SoundRehearsal() {
             play(grenade, 3, 0x1D, inst[1]), step(Clock());
             const bool lr_kept = Xs("loop start ");
             sounding(hiss, 3, 0, 1);
-            const bool lr_full = later(hiss) == 1 && Rd<float>(hiss, 0x124) == 1;
+            const bool lr_full = later(hiss) == 1 && HeardInStep(hiss) == 1;
             g_show.at[0] = 215, step(Clock());
-            const bool lr_far_full = Xs("") && Rd<float>(hiss, 0x124) == 1;
+            const bool lr_far_full = Xs("") && HeardInStep(hiss) == 1;
             g_show.at[0] = 65, step(Clock());
-            const float lr_at_350 = Rd<float>(hiss, 0x124);
+            const float lr_at_350 = HeardInStep(hiss);
             const bool lr_soft = Xs("") && fabsf(lr_at_350 - 0.25f) < 1e-3f;
             g_show.at[0] = -5, step(Clock());
             Check(lr_kept && lr_full && lr_far_full && lr_soft && Xs("stop ") && g_voices.left_range == lr_left0 + 1,

@@ -1,8 +1,6 @@
 // Copyright (C) 2026 TrollTaylor and contributors, GPL-3.0. Stranded Together 2.
 // Includes code from Stranded Together 2 by TrollTaylor, https://github.com/TrollTaylor/stranded-together-2 (changed for Death Stranding 2: Multiplayer).
 #pragma once
-// A small JSON value: enough for scenarios, status.json and pipe answers. Objects keep their order; numbers keep their text,
-// so that a 64-bit id survives being read and written again.
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
@@ -21,7 +19,7 @@ public:
     Type type = Type::null;
     bool b = false;
     double n = 0;
-    std::string s;                                  // the string, or the number as text
+    std::string s;
     std::vector<Json> a;
     std::vector<std::pair<std::string, Json>> o;
 
@@ -48,7 +46,7 @@ public:
         for (const auto& [k, v] : o) if (k == key) return &v;
         return nullptr;
     }
-    const Json& operator[](std::string_view key) const {  // null when missing
+    const Json& operator[](std::string_view key) const {
         static const Json none;
         const Json* v = find(key);
         return v ? *v : none;
@@ -61,7 +59,6 @@ public:
     }
     Json& push(Json v) { type = Type::array; a.push_back(std::move(v)); return *this; }
 
-    // A scalar as plain text (for messages and comparisons); the rest as JSON.
     std::string text() const { return type == Type::string ? s : dump(); }
 
     std::string dump(int indent = 0) const {
@@ -70,7 +67,7 @@ public:
         return out;
     }
 
-    static Json parse(std::string_view text) {  // throws std::runtime_error
+    static Json parse(std::string_view text) {
         if (text.substr(0, 3) == "\xEF\xBB\xBF") text.remove_prefix(3);
         Parser p{text};
         Json v = p.value(0);
@@ -218,4 +215,4 @@ private:
     };
 };
 
-} // namespace te
+}

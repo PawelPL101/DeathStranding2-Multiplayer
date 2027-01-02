@@ -293,7 +293,7 @@ static void SameRehearsal(BYTE* img) {
     g_roads.peer = 7, g_roads.run = 8;
     for (int i = 0; i < 5; ++i) g_roads.his[i + 1] = {}, g_roads.his[i + 1].state = 2, g_roads.his[i + 1].number = 2600 + i, g_roads.his[i + 1].run = 7, g_roads.his[i + 1].to = 8, g_roads.his[i + 1].level = i == 1 ? 1 : 2;
     run(5);
-    Check(s.kinds[2] == 2 && s.kinds[0xE] == 1 && s.kinds[0x1A] == 1 && !s.kinds[3] && !s.kinds[kCatapult], "same: the log says which of his own kinds are not sent");
+    Check(!s.kinds[2] && s.kinds[0xE] == 1 && s.kinds[0x1A] == 1 && !s.kinds[3] && !s.kinds[kCatapult], "same: the log says which of his own kinds are not sent; the safe houses are, since each player's stand for the other too");
     Check(s.roads == 2 && s.rails == 1 && s.roads_his == 2 && s.rails_his == 1, "same: the log says how many roads and how many monorails the host has finished and the guest has not");
     LogSame();
     memcpy(g_roads.his, roads_were, sizeof(roads_were)), g_roads.peer = peer, g_roads.run = counting;

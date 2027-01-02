@@ -51,6 +51,8 @@ struct FellThere {
 };
 constexpr int kFellRoom = 64;
 constexpr double kFellKept = 300;
+constexpr double kBrokenKept = 3600;
+inline bool IsMachine(uint32_t kind) { return kind >> 8 == kSneakType && (kind & 0xFF) >= 33 && (kind & 0xFF) <= 37; }
 struct Tied {
     uint64_t id;
     LONG64 asked;
@@ -488,8 +490,29 @@ inline void TiedAsThere(Puppets& p, int mine, const Person& here, const Puppet& 
     if (t.asked && now - t.asked < g_echo.freq * 3 / 2) return;
     if (TiePuppet(body, now)) t.asked = now, ++t.asks;
 }
+inline void StaysDown(Puppets& p, BYTE* body, const BYTE* low) {
+    BYTE* const part = Rd<uint32_t>(low, 0x68) & 0x14 ? nullptr : PuppetPart(body, kTypeBanditDamage);
+    BYTE* const gauges = part ? Rd<BYTE*>(part, 0x168) : nullptr;
+    if (!gauges || !(Rd<BYTE>(gauges, 0x50) & 1)) return;
+    const auto hold = [&](size_t now_at, size_t most_at) {
+        const float most = Rd<float>(gauges, most_at), holds = most * 0.97f;
+        if (most > 0 && most < 1e6f && Rd<float>(gauges, now_at) > holds) memcpy(gauges + now_at, &holds, 4), ++p.held_down;
+    };
+    hold(0x5C, 0x60);
+    if (IsTied(low) && Rd<BYTE>(gauges, 0xA0) & 1) hold(0xAC, 0xB0);
+}
 inline void BrokenAsThere(Puppets& p, int mine, const Person& here, const Puppet& told, LONG64 now) {
     Broken& b = p.broken[mine];
+    if (here.kind >> 8 && here.kind >> 8 <= 6 && here.kind >> 8 != 4 + 1 && !BrokenOnPurpose(kBreakDeadStay)) {
+        BYTE *const person = told.life == kPuppetDead ? PuppetBody(here.id) : nullptr, *const his = person ? PuppetLow(person) : nullptr;
+        const BYTE* const mover = his ? MoverOf(person) : nullptr;
+        if (his && IsBandit(his) && StandsOf(his) == 4) StaysDown(p, person, his);
+        if (!his || !IsBandit(his) || StandsOf(his) != 1 || Rd<uint32_t>(his, 0x68) & 0x14 || Rd<uint64_t>(person, 0x98) >> 9 & 1 || !mover || !mover[0x68]) { b = {}; return; }
+        if (b.id != here.id) b = {here.id, now, 0, 0};
+        if (now - b.since < g_echo.freq * 12 || b.hits >= 5 || (b.at && now - b.at < g_echo.freq * 3)) return;
+        ++b.hits, b.at = now, HitPuppet(person, now) ? ++p.hit : ++p.no_hit;
+        return;
+    }
     BYTE *const body = here.kind >> 8 == kSneakType && told.life == kPuppetDead ? PuppetBody(here.id) : nullptr, *const low = body ? PuppetLow(body) : nullptr;
     if (!low || StandsOf(low) == 3 || SneakOf(low)->vtable == kNeilLow || Rd<uint32_t>(low, 0x68) & 0x14 || Rd<uint64_t>(body, 0x98) >> 9 & 1) { b = {}; return; }
     if (b.id != here.id) b = {here.id, now, 0, 0};
@@ -589,7 +612,8 @@ inline void RememberFallen(Puppets& p, const People& people, const PuppetIn& in)
         int mine = -1;
         for (int i = 0; i < kPeople; ++i)
             if (SamePerson(there, people.mine[i])) mine = i;
-        if (mine >= 0 && !Theirs(in, mine, people.mine[mine].id)) continue;
+        const bool machine = IsMachine(there.kind) && !BrokenOnPurpose(kBreakBrokenKept);
+        if (mine >= 0 && !machine && !Theirs(in, mine, people.mine[mine].id)) continue;
         FellThere *m = nullptr, *free = nullptr;
         for (FellThere& x : p.fell_there) {
             if (SameFell(x, there)) { m = &x; break; }
@@ -605,7 +629,8 @@ inline void RememberFallen(Puppets& p, const People& people, const PuppetIn& in)
     p.kept_fell = 0;
     for (FellThere& m : p.fell_there) {
         if (!m.heard) continue;
-        if (static_cast<double>(in.now - m.heard) > kFellKept * static_cast<double>(g_echo.freq)) { m = {}; continue; }
+        const double kept = IsMachine(m.kind) && !BrokenOnPurpose(kBreakBrokenKept) ? kBrokenKept : kFellKept;
+        if (static_cast<double>(in.now - m.heard) > kept * static_cast<double>(g_echo.freq)) { m = {}; continue; }
         ++p.kept_fell;
         int mine = -1, found = 0;
         bool told = false;
@@ -636,7 +661,7 @@ inline void PuppetsStep(Puppets& p, const People& people, const PuppetIn& in) {
     if (in.theirs) in.decides ? DecideOwners(p, people, in) : ReadOwners(p, people);
     if (in.tells) TellPuppets(p, people, in);
     if (in.follows) FollowPuppets(p, people, in);
-    if (in.theirs) RememberFallen(p, people, in);
+    if (in.theirs || (!in.follows && !BrokenOnPurpose(kBreakBrokenKept))) RememberFallen(p, people, in);
 }
 
 inline bool GuestElsewhere(const SkyIn& line, double apart, bool was) {

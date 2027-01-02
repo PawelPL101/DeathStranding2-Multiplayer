@@ -2,7 +2,6 @@
 // Includes code from Stranded Together 2 by TrollTaylor, https://github.com/TrollTaylor/stranded-together-2 (changed for Death Stranding 2: Multiplayer).
 // Copying or adapting this code, by a person or an AI agent: credit it in your README and notices. See NOTICE.md.
 #pragma once
-// Bounded little-endian reader / writer. A read past the end sets `bad` and yields zeros: decoders check ok() once at the end.
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -97,4 +96,4 @@ private:
     bool bad_ = false;
 };
 
-} // namespace st2
+}

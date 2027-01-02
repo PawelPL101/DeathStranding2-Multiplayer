@@ -106,7 +106,8 @@ static void PuppetsRehearsal(BYTE* img) {
         const int hits = g_pus.hits;
         PuppetsStep(u, p, q);
         apart = apart && g_pus.hits == hits;
-        for (int i = 0; i < w.count; ++i) SleepHere(w.damage[i]);
+        const int worked_off = 0;
+        for (int i = 0; i < w.count; ++i) SleepHere(w.damage[i]), memcpy(w.damage[i] + 0x60, &worked_off, 4);
     };
     const auto run = [&](double seconds) {
         for (int s = 0; s < static_cast<int>(seconds * 60); ++s) {
@@ -158,15 +159,18 @@ static void PuppetsRehearsal(BYTE* img) {
     sees = true, cam_x = 1049.5, run(6);
     Check(blind && x_of(guest, g[3]) == 860, "together: without a camera, or with one that stands in Sam, nobody is moved");
     cam_x = 1045;
-    Put(guest.body[g[3]], 0x98, 1ull << 9), run(6);
-    const bool aside = x_of(guest, g[3]) == 860 && gu.asleep == 1;
+    Put(guest.body[g[3]], 0x98, 1ull << 9), Put(guest.body[g[3]], 0x80, reinterpret_cast<uint64_t>(guest.body[g[4]])), run(6);
+    const bool aside = x_of(guest, g[3]) == 860 && gu.asleep == 1 && !gu.porters_moved;
+    Put(guest.body[g[3]], 0x80, 0), run(6);
+    Check(fabs(x_of(guest, g[3]) - 912) < 0.3 && gu.asleep == 1 && gu.porters_moved == 1 && gu.placed == 2, "together: one the game has put aside, and who rides nothing, is laid where the other PC has him, once");
+    put(guest, g[3], 860);
     Put(guest.body[g[3]], 0x98, 0), guest.low[g[3]][0x68] = 4, run(6);
     const bool scene = x_of(guest, g[3]) == 860 && gu.bound == 1;
     guest.low[g[3]][0x68] = 0, guest.mover[g[3]][0x68] = 0, run(6);
     const bool rides = x_of(guest, g[3]) == 860 && gu.not_walking == 1;
     guest.mover[g[3]][0x68] = 1;
     if (!aside || !scene || !rides) printf("  together: aside %d scene %d rides %d | asleep %d bound %d not walking %d\n", aside, scene, rides, gu.asleep, gu.bound, gu.not_walking);
-    Check(aside && scene && rides, "together: nobody is moved whom the game has put aside, who is in a scene, or who is not on his feet");
+    Check(aside && scene && rides, "together: nobody is moved whom the game has put aside on what he rides, who is in a scene, or who is not on his feet");
     run(5);
     const int once = gu.placed;
     for (int i = 0; i < 100; ++i) put(guest, g[3], 860), run(1);
@@ -186,18 +190,28 @@ static void PuppetsRehearsal(BYTE* img) {
     Check(g_pus.hits == 2, "together: a hit that both PCs had anyway is not given twice");
     state(host, h[9], 1), run(10);
     Check(g_pus.hits == 2 && Rd<int>(guest.low[g[9]], 0x2D8) == 4 && gu.only_here_down == 1, "together: who is down only here is left to the game, which wakes him");
-    state(guest, g[9], 1), g_pus.falls = false, state(host, h[10], 3), run(30);
-    Check(g_pus.hits == 5 && gu.would_not_fall == 1, "together: dead there is asleep here, and after three hits it is given up");
+    state(guest, g[9], 1), g_pus.falls = false, state(host, h[10], 4), run(30);
+    Check(g_pus.hits == 5 && gu.would_not_fall == 1, "together: who lies there and will not fall here is given up after three hits");
+    state(host, h[10], 1), run(2), state(host, h[10], 3), run(11.6);
+    if (g_pus.hits != 8 || gu.would_not_fall != 1) printf("  together: dead there: %d hits, would not fall %d\n", g_pus.hits, gu.would_not_fall);
+    Check(g_pus.hits == 8 && gu.would_not_fall == 1, "together: dead there is asleep here: three hits at first, as for anybody");
+    run(30);
+    const int dead_hits = g_pus.hits;
+    run(20);
+    Check(dead_hits == 13 && g_pus.hits == 13 && gu.would_not_fall == 2, "together: and five more, because the dead do not get up again; then it is given up");
     state(host, h[10], 1), run(2), state(host, h[10], 5), run(10);
-    Check(g_pus.hits == 5, "together: who was taken away there is left alone here");
+    Check(g_pus.hits == 13, "together: who was taken away there is left alone here");
     state(host, h[10], 1), guest.low[g[10]][0x68] = 0x10, run(2), state(host, h[10], 4), run(10);
-    Check(g_pus.hits == 5, "together: and nobody is hit in a scene");
+    const bool lies_in_scene = g_pus.hits == 13;
+    state(host, h[10], 3), run(30);
+    Check(lies_in_scene && g_pus.hits == 13, "together: and nobody is hit in a scene, also not who is dead there");
+    state(host, h[10], 1), run(2), state(host, h[10], 4), run(1);
     guest.low[g[10]][0x68] = 0;
     const uint16_t gone_number = 8;
     memcpy(row[2] + 0x20, &gone_number, 2), g_pus.falls = true, run(6);
-    const bool other = g_pus.hits == 6 && g_pus.attack == 122;
+    const bool other = g_pus.hits == 14 && g_pus.attack == 122;
     memcpy(row[1] + 0x20, &gone_number, 2), state(host, h[11], 4), run(6);
-    Check(other && g_pus.hits == 6 && gu.no_hit > 0, "together: the next tranquilizer the game knows is taken; if it knows none, nothing is done");
+    Check(other && g_pus.hits == 14 && gu.no_hit > 0, "together: the next tranquilizer the game knows is taken; if it knows none, nothing is done");
     memcpy(row[1] + 0x20, &numbers[1], 2), memcpy(row[2] + 0x20, &numbers[2], 2);
 
     start(), cam_x = 1045, sees = true;
@@ -226,13 +240,20 @@ static void PuppetsRehearsal(BYTE* img) {
     g_pk_seed = dice;
 
     start();
-    const int hd = PuAdd(host, 1, 900, 5, 1), ha = PuAdd(host, 2, 900, 5, 2), hk = PuAdd(host, 3, 900, 5, 3), hb = PuAdd(host, 4, 900, 4, 4), gd = PuAdd(guest, 1, 800, 5, 1), gd2 = PuAdd(guest, 1, 810, 5, 2),
-              ga = PuAdd(guest, 5, 820, 5, 3), gk = PuAdd(guest, 3, 830, 3, 4), gb = PuAdd(guest, 4, 840, 4, 5);
+    const int hd = PuAdd(host, 1, 900, 5, 1), ha = PuAdd(host, 2, 900, 5, 2), hk = PuAdd(host, 3, 900, 5, 3), gd = PuAdd(guest, 1, 800, 5, 1), gd2 = PuAdd(guest, 1, 810, 5, 2), ga = PuAdd(guest, 5, 820, 5, 3),
+              gk = PuAdd(guest, 3, 830, 3, 4);
     PuAdd(host, 6, 900, -1, 6), PuAdd(guest, 6, 800, -1, 6);
-    for (int i : {hd, ha, hk, hb}) state(host, i, 4);
+    for (int i : {hd, ha, hk}) state(host, i, 4);
     picture(was[0]), run(12), picture(was[1]);
-    Check(hu.told == 4 && gu.twice == 1 && gu.alone == 1 && gu.other_kind == 2 && !gu.same && gd != gd2 && ga != gk && gb && !memcmp(was[0], was[1], sizeof(was[0])) && !g_pus.hits && !g_pus.moved,
-          "together: who is there twice, on one PC only or of another kind is left alone, and so are a boss's warriors");
+    Check(hu.told == 3 && gu.twice == 1 && gu.alone == 1 && gu.other_kind == 1 && !gu.same && gd != gd2 && ga != gk && !memcmp(was[0], was[1], sizeof(was[0])) && !g_pus.hits && !g_pus.moved,
+          "together: who is there twice, on one PC only or of another kind is left alone");
+    start(), g_pus.falls = true;
+    const int hb = PuAdd(host, 4, 900, 4, 4), gb = PuAdd(guest, 4, 840, 4, 5);
+    run(6);
+    const bool warrior_placed = gu.same == 1 && !gu.other_kind && fabs(x_of(guest, gb) - 900) < 0.3;
+    state(host, hb, 4), run(6);
+    Check(warrior_placed && g_pus.hits == 1 && Rd<int>(guest.low[gb], 0x2D8) == 4, "together: a boss's warrior is placed and falls as on the other PC, like all others");
+    g_pus.falls = false;
 
     int ends = 0;
     for (int way_out = 0; way_out < 4; ++way_out) {
@@ -348,13 +369,13 @@ static void PuppetsRehearsal(BYTE* img) {
         const int hc = PuAdd(host, 1, 1040, 5, 1);
         PuAdd(guest, 1, 1040, 5, 9), PuAdd(host, 2, 1040, 5, 2), PuAdd(guest, 2, 1040, 5, 8), PuAdd(guest, 2, 1041, 5, 7), PuAdd(host, 3, 1040, 4, 3), PuAdd(guest, 3, 1040, 4, 6);
         host.low[hc][0x68] = 4, watch(12);
-        const bool given = hu.gave == 1 && !hu.waited && guest_has(1) && !guest_has(2) && !guest_has(3);
+        const bool given = hu.gave == 2 && !hu.waited && guest_has(1) && !guest_has(2) && guest_has(3);
         host_x = 1010, watch(12);
-        const bool in_scene = !hu.took && hu.waited == 1 && hu.busy_here == 1 && hu.busy_bits == 4 && guest_has(1);
+        const bool in_scene = hu.took == 1 && host_has(3) && !guest_has(3) && hu.waited == 1 && hu.busy_here == 1 && hu.busy_bits == 4 && guest_has(1);
         host.low[hc][0x68] = 0, watch(3);
         if (!given || !in_scene) printf("  one owner: gave %d waited %d has %d %d %d | took %d waited %d busy %d bits %X\n", hu.gave, hu.waited, guest_has(1), guest_has(2), guest_has(3), hu.took, hu.waited, hu.busy_here, hu.busy_bits);
-        Check(given, "one owner: somebody who is busy is given all the same (16 of 21 were not in build 59); a name that is there twice or a boss's warrior never is");
-        Check(in_scene && hu.took == 1 && host_has(1) && !guest_has(1), "one owner: but he is not taken back in a scene");
+        Check(given, "one owner: somebody who is busy is given all the same (16 of 21 were not in build 59); a boss's warrior too; a name that is there twice never is");
+        Check(in_scene && hu.took == 2 && host_has(1) && !guest_has(1), "one owner: but he is not taken back in a scene");
         open = false, run(1);
         int kept_ones = 0;
         for (int i = 0; i < kPeople; ++i) kept_ones += hu.theirs[i] != 0 || hu.owned[i].given;

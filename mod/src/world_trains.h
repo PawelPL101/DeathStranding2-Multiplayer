@@ -218,6 +218,7 @@ inline void FollowTrains(ds2more::Trains& all, ds2more::OneTrain* mine, const do
             const double near2 = Apart2(here_pos, me), far2 = Apart2(there_pos, me);
             const bool unseen = near2 > kTrainSeen * kTrainSeen && far2 > kTrainSeen * kTrainSeen;
             const bool ridden = his->rides != 0, close = near2 < 80 * 80;
+            const bool stand = his->speed < 0.1f && t.speed < 0.1f && off < 3;
             o.at = now, o.pace = 1;
             if (!t.keeps && !t.rides && ((off > 25 && unseen) || (ridden && off > 6))) {
                 o.put = true, o.stop = his->stop, o.speed = his->speed;
@@ -231,7 +232,7 @@ inline void FollowTrains(ds2more::Trains& all, ds2more::OneTrain* mine, const do
                 const double speed = t.speed > 4 ? t.speed : 4;
                 o.pace = static_cast<float>(1 + ahead / ((ridden ? 0.4 : 3) * speed));
             }
-            if (his->look != t.look && !t.keeps && !t.rides && (unseen || ridden || o.put) && now - t.dressed > 5 * g_echo.freq) o.dress = true, o.look = his->look;
+            if (his->look != t.look && !t.keeps && !t.rides && (unseen || ridden || o.put || stand || near2 > 200.0 * 200.0) && now - t.dressed > 5 * g_echo.freq) o.dress = true, o.look = his->look;
             const float low = ridden ? 0.0f : close ? 0.8f : 0.4f, high = ridden ? 3.0f : close ? 1.25f : 2.0f;
             o.pace = o.pace < low ? low : o.pace > high ? high : o.pace;
             if (off > worst) worst = off;

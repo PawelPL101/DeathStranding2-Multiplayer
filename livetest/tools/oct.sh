@@ -1,5 +1,4 @@
 #!/bin/bash
-# the joiner comes with the older save (second of the list), out of its private room to the surface: the host's newer buildings are copies there
 cd "$(dirname "$0")"; bash title.sh || exit 1
 O="${TEMP:-/tmp}/oct.png"
 timeout 50 python menu.py g1 "$O" down down down a wait:3 down down a wait:1 down a >/dev/null

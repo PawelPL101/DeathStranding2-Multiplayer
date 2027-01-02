@@ -429,7 +429,10 @@ static void HurtRehearsal(BYTE* img) {
             const HurtIn a = HurtInNow(true);
             bad += !a.tells || !a.plays;
             const auto off = [&](auto change, bool other = false) { fresh(role), change(); const HurtIn b = HurtInNow(!other); bad += b.tells || b.plays; };
-            for (int bit : {2, 3, 6, 7, 13, 14, 24, 30, 31}) off([&] { g_echo.s.bits0 = 1ll << bit; });
+            fresh(role), g_echo.s.bits0 = 1ll << 2;
+            const HurtIn menu = HurtInNow(true);
+            bad += !menu.tells || !menu.plays;
+            for (int bit : {3, 6, 7, 13, 14, 24, 30, 31}) off([&] { g_echo.s.bits0 = 1ll << bit; });
             off([&] { g_leave.phase = static_cast<LeavePhase>(static_cast<int>(LeavePhase::Idle) + 1); }), off([&] { g_two_pcs = false; }), off([&] { line.state = LineState::Closed; }), off([&] { g_echo.sam_entity = nullptr; });
             off([&] { g_echo.sam_model = nullptr; }), off([&] { co[0xA8] = 0; }), off([&] { g_his_stands = true; }), off([] {}, true), off([&] { g_pair.open = false; });
             if (owner) off([&] { g_pair.gone = Gone::NoWorld; });

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 TrollTaylor and contributors, GPL-3.0. Stranded Together 2.
 // Includes code from Stranded Together 2 by TrollTaylor, https://github.com/TrollTaylor/stranded-together-2 (changed for Death Stranding 2: Multiplayer).
 // Copying or adapting this code, by a person or an AI agent: credit it in your README and notices. See NOTICE.md.
+#include "ear.hpp"
 #include "platform.hpp"
 
 #include <shlobj.h>
@@ -407,7 +408,7 @@ void EveryFrame() {
     if (g_set.mute || !g_set.window.empty()) {
         static u64 again = 0;
         static float is = -1;
-        const float want = g_set.mute || !Front() ? 0.0f : 1.0f;
+        const float want = ear::Open() ? 1.0f : g_set.mute || !Front() ? 0.0f : 1.0f;
         if (want != is || NowMs() > again) {
             again = NowMs() + 1000;
             Guarded("volume", [&] { if (WwiseReady()) { SetOutputVolume(0, want); is = want; } });

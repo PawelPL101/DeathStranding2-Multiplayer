@@ -52,7 +52,7 @@ inline void MurmurSays(CrowdOne* who, BYTE* sound) {
 inline void MurmurSilent(BYTE* inst) {
     const float none = 0;
     if (const float own = Rd<float>(inst, 0x124); !(own >= 0 && own <= 4)) return;
-    memcpy(inst + 0x124, &none, 4), InterlockedIncrement(&g_murmurs.muted);
+    Hush(inst), memcpy(inst + 0x124, &none, 4), InterlockedIncrement(&g_murmurs.muted);
 }
 inline bool MurmurMutes(CrowdOne* who) { return who->led && g_murmurs.on && !g_murmurs.dead; }
 
@@ -131,6 +131,7 @@ inline int MurmurPlay(Murmurs& m, const Murmur& e, const VolleyIn& in) {
     if (!(far2 < static_cast<double>(reach) * reach)) return ++m.out_of_reach, -1;
     alignas(16) BYTE joint[0x50], shape[0x20] = {};
     Identity(joint, 0, 0.1f, e.voice ? 1.6f : 1.0f);
+    ModAsks(comp, sound);
     reinterpret_cast<void (*)(BYTE*, BYTE*, uint32_t, const BYTE*, const BYTE*)>(g_echo.base + kPlayOnce)(comp, sound, kOfMod | kThreeD, joint, shape);
     return ++m.played, m.played_voices += e.voice, 1;
 }

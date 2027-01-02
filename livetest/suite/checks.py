@@ -1,4 +1,5 @@
 from core import *
+import core
 hours = lambda g: f32(g, M(g).q(M(g).q(M(g).base + 0x623E338) + 0x58) + 0x20)
 inn = lambda g: int(rides(g)["in"], 16)
 his = lambda g: ask(g, "status")["his"]
@@ -182,6 +183,72 @@ def gear_goes_on(which):
         for k, w in ((0, "are shown"), (1, "move")): must(n[k] >= min(f[k], z[k]) - abs(f[k] - z[k]), "%s is in %s: on the other screen %d of his pieces %s (before %d, after %d)" % (g, which, n[k], w, f[k], z[k]))
         out.append("%s: shown %d/%d/%d, moving %d/%d/%d" % (g, f[0], n[0], z[0], f[1], n[1], z[1]))
     return "before/in it/after: " + "; ".join(out)
+ROOM_DOOR = (-299.21, -987.26, 201.52)
+def sky_of(h): return "morning" if 6 <= h < 12 else "day" if 12 <= h < 16 else "evening" if 16 <= h < 18 else "night"
+def set_hour(g, h):
+    m = M(g); c = m.q(m.q(m.base + 0x623E338) + 0x58); poke(g, c + 0x20, struct.pack("<f", h)); poke(g, c + 0x2C, struct.pack("<iii", int(h), int(h % 1 * 60), 0)); poke(g, c + 0x48, m.rd(c + 0x20, 0x18))
+def ashore():
+    for g in G: put(g, -450 + 4 * G.index(g), -955, 207); time.sleep(2); awake(g)
+def at_door(g):
+    for i in range(8):
+        put(g, *ROOM_DOOR, 0, exact=True); time.sleep(3)
+        if buttons(g) == ["0xd5"]: return
+        if "0x174" in buttons(g): pad(g, buttons="x", ms=2500); until(lambda: phase(g) != "world", 10, .3); until(lambda: phase(g) == "world", 60, .5); time.sleep(4)
+    need(0, "%s is not offered his private room" % g)
+def into_room(g, ask=need):
+    at_door(g); pad(g, buttons="x", ms=2500); need(until(lambda: phase(g) != "world", 15, .3), "%s: the button does nothing at the door of his private room" % g); ask(until(lambda: phase(g) == "room", 60, .3), "%s does not get into his private room: %s" % (g, phase(g))); time.sleep(12)
+def out_of_room(g):
+    if phase(g) == "world": return True
+    if not until(lambda: phase(g) == "room", 30, .5): return False
+    import surf
+    if surf.surface(g):
+        for i in range(3):
+            pad(g, buttons="a", ms=250)
+            if until(lambda: phase(g) != "room", 6, .3): break
+    film = not buttons(g)
+    for i in range(40):
+        if phase(g) != "room":
+            if not until(lambda: phase(g) in ("room", "world"), 60, .3): return False
+            film = True
+        if phase(g) == "world": return True
+        if film: time.sleep(1); pad(g, buttons="b", ms=250); time.sleep(4); film = False; [(pad(g, rx=.6, ms=250), time.sleep(.5)) for k in range(4)]
+        for k in range(2): pad(g, rx=.6, ms=250); time.sleep(.5)
+        pad(g, buttons="a", ms=250); until(lambda: phase(g) != "room", 2.5, .3)
+    return False
+
+def room_again(g):
+    was = core._broken_now[0]; broken("none")
+    if phase(g) != "gone": run_step({"kill": g}); time.sleep(3)
+    started(g); need(until(lambda: phase(g) in ("room", "world"), 150, .5), "%s does not come back: %s" % (g, phase(g))); time.sleep(5); need(out_of_room(g), "%s does not get out of the room after a new start" % g); broken(was)
+def room_to_be_seen(g, name):
+    import PIL.Image; p = shot(name, (g,))[0]; time.sleep(1); im = PIL.Image.open(p).convert("L").resize((320, 180)); return sum(im.getdata()) / 57600.0
+@check("a guest gets into his private room while the host is in none, sees it, and comes out again", "OwnScenes")
+def guests_room_is_there():
+    ashore()
+    try:
+        into_room("g1", must); light = room_to_be_seen("g1", "RS"); must(light > 3, "the guest's private room is black (%.1f of 255)" % light); must(out_of_room("g1"), "the guest does not get out of his private room: %s" % phase("g1")); return "seen (%.0f of 255), and out again" % light
+    finally:
+        if phase("g1") != "world": room_again("g1")
+        put("g1", -446, -955, 207)
+@check("a rest in a private room does not move the shared clock: both windows are picked by the host's hour", "RoomHour")
+def rooms_have_the_hosts_hour():
+    ashore()
+    was = hours("host"); gap = lambda a, b: abs((a - b + 12) % 24 - 12)
+    try:
+        set_hour("host", 12.5); need(until(lambda: gap(hours("g1"), hours("host")) < .05, 20), "the guest's clock does not follow the host's outside")
+        put("host", ROOM_DOOR[0] - 8, ROOM_DOOR[1] + 3, ROOM_DOOR[2]); into_room("g1"); g, h = hours("g1"), hours("host")
+        need(12.4 < h < 15.5, "the host's hour ran too far for this check: %.2f" % h)
+        must(12.4 < g <= h + .05, "the host's world has %.2f h, the guest's room %.2f h" % (h, g)); must(sky_of(g) == sky_of(h), "the guest's window shows %s, the host's world has %s" % (sky_of(g), sky_of(h)))
+        into_room("host"); g, h2 = hours("g1"), hours("host"); shot("RH")
+        must(gap(h2, h) < 2, "the host's rest moved the shared clock from %.2f h to %.2f h" % (h, h2)); must(sky_of(g) == sky_of(h2), "the guest's window shows %s, the host's %s" % (sky_of(g), sky_of(h2)))
+        need(out_of_room("g1"), "the guest does not find the way out"); into_room("g1"); g, h3 = hours("g1"), hours("host")
+        must(gap(g, h3) < .05, "the host's room has %.2f h, the room of the guest who went in after him %.2f h" % (h3, g))
+        return "the host's world %.2f h as the guest went in; the host's room %.2f h; the guest after him %.2f h" % (h, h3, g)
+    finally:
+        lost = [x for x in G if not out_of_room(x)]
+        for x in lost: room_again(x)
+        for x in G: put(x, -450 + 4 * G.index(x), -955, 207)
+        set_hour("host", was)
 @check("he stands in the Ring Terminal (TAB): the gear on him goes on moving with him on the other screen, all of it", "MenuGear")
 def gear_goes_on_behind_terminal(): return gear_goes_on("TAB")
 @check("he stands in the Esc menu: the gear on him goes on moving with him on the other screen, all of it")
@@ -240,6 +307,20 @@ def no_double_truck():
     need(len(na) > 3 and len(nb) > 3, "too few parts found"); two = {i: (a.get(i, 0), n) for i, n in b.items() if n > a.get(i, 0) and nb[i] > na.get(i, 0)}
     must(not two, "%d kinds of parts stand twice (pairs in his own game, on my screen): %s" % (len(two), list(two.items())[:5])); return "%d kinds of parts, stacked pairs in his own game %d, on my screen %d" % (len(nb), sum(a.values()), sum(b.values()))
 
+def gun_sounds(g):
+    m = M(g); n = m.i(var(g, "ds2coop::g_maker_kinds")); b = need(m.rd(var(g, "ds2coop::g_makers"), 76 * 256), "the sounds do not read"); o = {}
+    for i in range(min(n, 256)):
+        k = b[76 * i:76 * i + 56].split(b"\0")[0].decode("latin1")
+        if "veh_weapon" in k: o[k] = struct.unpack_from("<5i", b, 76 * i + 56)
+    return o
+@check("the gun of his truck makes no sound on my screen that he does not hear himself", "TwinSound")
+def truck_gun_sounds_once():
+    driver(); pad("g1", ly=1, ms=150); beside("g1", sx=-5); time.sleep(3); silent = lambda: M("g1").i(var("g1", "ds2coop::g_twins_silent"))
+    a, left = {g: gun_sounds(g) for g in G}, silent()
+    for i in range(3): pad("host", lt=1, ms=1500); time.sleep(1.5)
+    time.sleep(1); left = silent() - left; new = {g: {k: [y - x for x, y in zip(a[g].get(k, (0,) * 5), v)] for k, v in gun_sounds(g).items()} for g in G}
+    made, his_own = sum(v[4] for v in new["g1"].values()), sum(sum(v) for v in new["host"].values()); need(made, "my copy of the gun made no sound of its own, there was nothing to keep silent: %s" % new); sent = sum(v[1] + v[2] for v in new["g1"].values())
+    heard = max(0, made - left) + sent; must(heard <= his_own, "%d sounds of the gun are heard here, %d in his own game: %s" % (heard, his_own, new)); return "my copy made %d, all kept silent; his own game made %d, sent %d" % (made, his_own, sent)
 @check("walking: his picture goes where he goes, without jumps, and they do not walk through each other")
 def walk_smooth_and_solid():
     a = pos("host"); put("host", -426.6, -970, 204.5, 0); put("g1", -432, -970, 204.5, 0); time.sleep(4); need(dist(pos("host"), pos("g1")) > 3, "not placed"); rows = []; go = [1]
@@ -294,9 +375,10 @@ def nothing_one_sided():
                 else: out[g].append(x)
         return out
     STONE, OWN = "49334ba8", ("DSPlayerEntity", "DSPlayerAKukanEntity"); L = {g: shown(g) for g in G}; stones = {g: sum(x[0] == STONE for x in L[g]) for g in G}; must(max(stones.values()) <= VANILLA["stones"], "loose stones: %s, vanilla has %s" % (stones, VANILLA["stones"]))
-    L = {g: [x for x in L[g] if x[0] != STONE and x[2] not in OWN] for g in G}; n = only(L); need(min(map(len, L.values())) > 50, "too few things found")
+    CRYSTAL = ("5fd0127f", "1d932896", "8f539304"); crystals = {g: sum(x[0] in CRYSTAL for x in L[g]) for g in G}
+    L = {g: [x for x in L[g] if x[0] != STONE and x[0] not in CRYSTAL and x[2] not in OWN] for g in G}; n = only(L); need(min(map(len, L.values())) > 50, "too few things found")
     import collections; kinds = {g: collections.Counter("%s %s %d m" % (x[2], x[0], dist(x[1], mid) // 10 * 10) for x in n[g]).most_common(8) for g in G}
-    must(not any(n.values()), "only in one world: %s of %s | %s" % ({g: len(n[g]) for g in G}, {g: len(L[g]) for g in G}, kinds)); return "%d things, all in both" % len(L["host"])
+    must(not any(n.values()), "only in one world: %s of %s | %s" % ({g: len(n[g]) for g in G}, {g: len(L[g]) for g in G}, kinds)); return "%d things, all in both; green crystals, each game's own: %s" % (len(L["host"]), crystals)
 
 import ep, facts2
 def switches(g):
@@ -373,13 +455,40 @@ def markers_both_ways():
 import likes
 def record(g, v): i = M(g).i(v + 0x1074); return next((r for r in likes.table(g) if r["id"] == i), None) if i else None
 def ride_at(g, at, r=3.0): return next((x[0] for x in M(g).things((at[0], at[1], at[2] if len(at) > 2 else 200.4), 30).values() if "DSVehicle" in M(g).cls(x[0]) and (int(x[3], 16) & 6) == 2 and math.dist(x[2][:2], at[:2]) < r), None)
+def porters_boards(g): return [x for x in M(g).things((-420, -970, 204), 400).values() if "Coffin" in M(g).cls(x[0]) and M(g).i(x[0] + 0x498) == 2]
+def same_boards():
+    m, n = M("host"), M("g1"); theirs = {n.i(y[0] + 0x1074): y for y in porters_boards("g1")}; out = []
+    for x in porters_boards("host"):
+        y = theirs.get(m.i(x[0] + 0x1074))
+        if y and math.dist(x[2], y[2]) < .04 and (int(x[3], 16) & 6) == 2 and (int(y[3], 16) & 6) == 2: out.append((x[0], y[0], x[2]))
+    return sorted(out, key=lambda b: math.dist(b[2], pos("host")[:3]))
+def boards_at(g, at, r=3.0): return [x[0] for x in M(g).things((at[0], at[1], at[2]), 30).values() if "Coffin" in M(g).cls(x[0]) and (int(x[3], 16) & 6) == 2 and math.dist(x[2][:2], at[:2]) < r]
+def ride_place(g, v): return f64(g, v + 0xE8, 3)
+def onto(g, v):
+    for dx, dy in ((-2.2, 0), (2.2, 0), (0, 2.2), (0, -2.2)) * 2:
+        x, y, z = ride_place(g, v); put(g, x + dx, y + dy, z + .5, math.atan2(-dy, -dx)); time.sleep(1.5); pad(g, buttons="x", ms=200); time.sleep(3)
+        if inn(g) == v: return True
+        if inn(g): off(g); time.sleep(1)
+    return False
+
 @check("another porter's vehicle that the host has moved has the same like count at the guest, and can be liked there", "RideLikes")
 def his_vehicle_can_be_liked():
-    awake("host"); m, n = M("host"), M("g1"); boards = lambda g: [x for x in M(g).things((-420, -970, 204), 400).values() if "Coffin" in M(g).cls(x[0]) and M(g).i(x[0] + 0x498) == 2]
-    at_g1 = {n.i(y[0] + 0x1074): y[2] for y in boards("g1")}; still_ = [x for x in boards("host") if math.dist(x[2], at_g1.get(m.i(x[0] + 0x1074), (0, 0, 9e9))) < .1]; need(still_, "no board of another porter that nobody has moved yet: this needs fresh games")
-    p = min(still_, key=lambda x: math.dist(x[2], pos("host")[:3]))[2]; put("host", p[0] - 2.4, p[1], p[2] + .8, 0); time.sleep(1.5); need(get_on("host", 3, 5), "the host does not get onto the board from any of four sides"); pad("host", ly=1, rt=1, ms=1200); time.sleep(2.5); need(off("host"), "he does not get off"); time.sleep(3)
-    b = min((x for x in boards("host") if math.dist(x[2], pos("host")[:3]) < 12), key=lambda x: math.dist(x[2], pos("host")[:3]), default=None); need(b, "no board of another porter beside the host")
-    there = lambda: ride_at("g1", b[2]); need(until(lambda: there() and M("g1").i(there() + 0x498) == 4, 10), "the guest has no copy of it"); real = record("host", b[0]); need(real, "the real one has no like record")
+    awake("host"); awake("g1"); still_ = same_boards(); need(still_, "no board of another porter that nobody has moved yet: this needs fresh games")
+    hv, gv, p = still_[0]
+    for dx, dy in ((-2.2, 0), (2.2, 0), (0, 2.2), (0, -2.2)):
+        p = ride_place("host", hv)
+        for g, d in (("host", 1), ("g1", -1)): put(g, p[0] + d * dx, p[1] + d * dy, p[2] + .5, math.atan2(-d * dy, -d * dx))
+        time.sleep(1.5); [pad(g, buttons="x", ms=200, wait=False) for g in G]; time.sleep(3.5)
+        if inn("host") == hv and inn("g1") == gv: break
+        for g in G:
+            if inn(g): need(off(g), g + " does not get off again")
+        time.sleep(4)
+    need(inn("host") == hv and inn("g1") == gv, "the two do not get onto their own one of the same board at once, from any of four sides")
+    pad("host", ly=1, rt=1, ms=1800, wait=False); pad("g1", ly=-1, lt=1, ms=1800); time.sleep(4)
+    must(inn("host") == hv and inn("g1") == gv, "one of them was thrown off his own board while both drive"); need(off("host") and off("g1"), "they do not get off"); time.sleep(3)
+    b = min((x for x in porters_boards("host") if math.dist(x[2], pos("host")[:3]) < 12), key=lambda x: math.dist(x[2], pos("host")[:3]), default=None); need(b and b[0] == hv, "the host does not stand beside the board he drove")
+    need(math.dist(ride_place("g1", gv)[:2], b[2][:2]) > 5, "the two boards did not come apart"); need(M("g1").i(gv + 0x498) == 2, "the guest's own board is not his any more")
+    there = lambda: ride_at("g1", b[2]); need(until(lambda: there() and M("g1").i(there() + 0x498) == 4, 15), "the guest has no copy of it"); real = record("host", b[0]); need(real, "the real one has no like record")
     must(until(lambda: record("g1", there()), 5), "the guest's copy cannot be liked: the game has no like record for it"); mine = record("g1", there())
     must(mine["type"] == real["type"], "another kind of thing for likes: %d, the real one %d" % (mine["type"], real["type"])); shown = lambda g, v: (lambda r: r["total"] + r["given"] + r["c10"])(record(g, v)); must(until(lambda: shown("g1", there()) == shown("host", b[0]), 5), "%d likes at the guest, %d on the real one" % (shown("g1", there()), shown("host", b[0])))
     awake("g1"); got = M("host").i(var("host", "ds2coop::g_ride_likes") + 8); x, y, z = b[2][:3]
@@ -389,6 +498,74 @@ def his_vehicle_can_be_liked():
         if until(lambda: M("host").i(var("host", "ds2coop::g_ride_likes") + 8) > got, 6): break
     n = M("host").i(var("host", "ds2coop::g_ride_likes") + 8) - got; must(n > 0, "he pressed Like at it from four sides and the host's game heard of none"); return "%d likes on it at both, %d given by the guest were heard" % (shown("host", b[0]), n)
 
+@check("a vehicle of another porter that stands in both worlds is there once for both when one of them has driven it away, and the other one's own stands at its old place again when they part", "RideTwin")
+def same_vehicle_is_there_once():
+    for g in G: awake(g)
+    need(len(same_boards()) > 1, "fewer than two boards of other porters that nobody has moved yet: this needs fresh games"); for_log = {g: len(log(g)) for g in G}; moved = []
+    had = {g: {x[0] for x in porters_boards(g)} for g in G}
+    need(all(sum(1 for x in M(g).things((-420, -970, 204), 400).values() if "Coffin" in M(g).cls(x[0])) < 14 for g in G), "a game is full of boards: a second one could not show")
+    try:
+        for who, other in (("host", "g1"), ("g1", "host")):
+            hv, gv, p = next((b for b in same_boards() if b[0] not in [m[0] for m in moved]), (0, 0, None)); need(p, "the second board does not stand on one spot any more"); mine, his_one = (hv, gv) if who == "host" else (gv, hv)
+            need(all(len(boards_at(g, p)) == 1 for g in G), "another board stands right beside it"); put(other, p[0] + 9, p[1] + 9, p[2] + 1); put(who, p[0] - 2.4, p[1], p[2] + .8, 0); time.sleep(3)
+            need(onto(who, mine), "%s does not get onto the board from any of four sides" % who)
+            for i in range(5):
+                if dist(pos(who)[:2] + [0], p[:2] + (0,)) > 10: break
+                pad(who, ms=1500, **(dict(ly=1, rt=1) if i < 3 else dict(ly=-1, lt=1))); time.sleep(.5)
+            need(until(lambda: still(who), 10), "the board does not come to a stand"); need(off(who), "%s does not get off" % who); q = ride_place(who, mine); need(math.dist(q[:2], p[:2]) > 8, "%s did not get it away from its place: %.1f m" % (who, math.dist(q[:2], p[:2])))
+            once = lambda: all(len(boards_at(g, q)) == 1 and not boards_at(g, p) for g in G)
+            until(once, 12); time.sleep(3)
+            must(once(), "%s drove it off. Boards at the new place and at the old one: %s" % (who, {g: (len(boards_at(g, q)), len(boards_at(g, p))) for g in G}))
+            must(boards_at(other, q) == [his_one] and M(other).i(his_one + 0x498) == 2, "what stands there for %s is not his own one" % other)
+            for g in G: lost = had[g] - {x[0] for x in porters_boards(g)}; must(not lost, "%s: %d boards of other porters are gone from his world" % (g, len(lost)))
+            moved.append((hv, gv, p, q))
+        disconnects("g1"); need(until(lambda: phase("g1") in ("title", "gone"), 90, .5), "the guest does not get to the title screen")
+        back_ = until(lambda: since("g1", for_log["g1"], "stands at its own place again"), 10); must(back_, "the guest's own board did not get its place back before his game saved: %s" % [l[-120:] for l in since("g1", for_log["g1"], "stays where it was left")][-3:])
+        must(since("g1", for_log["g1"], "disconnect: SAVED"), "his game did not save on the way out")
+        hv, gv, p, q = moved[1]; must(until(lambda: math.dist(ride_place("host", hv), p) < 1.0, 60, .5), "the guest is gone, and the host's own board is not at its place again: %.1f m off" % math.dist(ride_place("host", hv), p))
+        hv, gv, p, q = moved[0]; must(math.dist(ride_place("host", hv), q) < 1.0, "the board that the host drove himself was moved: %.1f m" % math.dist(ride_place("host", hv), q))
+        lost = had["host"] - {x[0] for x in porters_boards("host")}; must(not lost, "the host: %d boards of other porters are gone from his world" % len(lost))
+        return "each drove one off, it stood once for both; both that only went along are at their own places again"
+    finally:
+        if phase("g1") != "world": back("g1")
+
+STORY_AT, STORM = (1122.9, 1660.8, 126.0), "5183B4E0"
+def scenes_of(g):
+    import sceneruns; m, r = sceneruns.runs(g); out = {}
+    for (at, i), p in r.items():
+        b = m.rd(p, 0x4A0) if at == 0xE0 else None
+        if b and struct.unpack_from("<Q", b, 0x408)[0]: out[i] = (b[0x419], b[0x494], struct.unpack_from("<d", b, 0x20)[0], struct.unpack_from("<d", b, 0x28)[0])
+    return out
+def scenes_unlike(near=450):
+    S = {g: scenes_of(g) for g in G}; at = [pos(g)[:2] for g in G]; out = []
+    for i, a in S["host"].items():
+        b = S["g1"].get(i); name = facts2.guid(i)[:8]
+        if (name == STORM or min(math.hypot(a[2] - p[0], a[3] - p[1]) for p in at) < near) and (not b or a[:2] != b[:2]): out.append((name, a[:2], b and b[:2]))
+    return out
+def settled(g, sec=20):
+    a, t, e = switches(g), time.time(), time.time() + 90
+    while time.time() - t < sec:
+        need(time.time() < e, "%s: his story switches do not come to rest by themselves" % g); time.sleep(1); b = switches(g)
+        if any(v[0] != b.get(i, (0,))[0] for i, v in a.items()): t = time.time()
+        a = b
+    return a
+def travel(at):
+    for g, d in (("host", 0), ("g1", 3)):
+        for _ in range(5):
+            put(g, at[0] + d, at[1], at[2], 0); time.sleep(4)
+            if math.dist(pos(g)[:2], at[:2]) < 15: break
+        need(math.dist(pos(g)[:2], at[:2]) < 15, g + " did not get to the place")
+@check("the sandstorm and the facilities of the host's world are the same for a guest further in the story, his own story stays as it is, and all is his own again when the host is gone", "HostScenes", rig="story")
+def host_scenes_for_both():
+    import core; was = core._broken_now[0]; travel(STORY_AT); broken("HostScenes"); time.sleep(8); own = scenes_of("g1"); mine = settled("g1"); alone = scenes_unlike(); need(any(n == STORM for n, *_ in alone) and len(alone) > 1, "the two worlds do not differ by themselves here: %s" % alone)
+    broken(was); must(until(lambda: not scenes_unlike(), 25, .5), "%d scenes are not as at the host: %s" % (len(scenes_unlike()), scenes_unlike()[:8])); st = next(v for i, v in scenes_of("g1").items() if facts2.guid(i).startswith(STORM)); need(st[0] == 1, "the host has no sandstorm"); must(st[1] == 1, "the sandstorm does not run at the guest")
+    time.sleep(10); now = switches("g1"); moved = [facts2.guid(i)[:8] for i, v in now.items() if v[0] != mine.get(i, (0,))[0]]; must(not moved, "%d of the guest's story switches moved with it: %s" % (len(moved), moved[:8])); must(not scenes_unlike(), "they came apart again: %s" % scenes_unlike()[:8])
+    need(run_step({"kill": "host"}), "the host's game could not be ended")
+    differ = lambda: [facts2.guid(i)[:8] for i, v in scenes_of("g1").items() if v[0] != own[i][0]]
+    try: must(until(lambda: phase("g1") == "world" and not differ(), 25, .5), "the host is gone, and %d scenes are not the guest's own again: %s" % (len(differ()), differ()[:8]))
+    finally: back("host", *(("g1",) if phase("g1") != "world" else ()))
+    return "%d scenes differed by themselves, the same for both with the mod, his own again after" % len(alone)
+
 @check("no feature of the mod broke or switched itself off")
 def no_faults():
     bad = [g + ": " + l[24:170] for g in G for l in log(g) if "FAULT" in l and "| parts" not in l]; must(not bad, "%d lines: %s" % (len(bad), bad[:2])); return "both logs clean"
@@ -397,3 +574,128 @@ def no_faults():
 def frames_over_the_run():
     r = [x for x in W.rows if all(g in x for g in G)]; need(len(r) > 100, "watched too short"); bad = {g: sum(x[g]["game_state"]["frame_max_ms"] > 250 for x in r) for g in G}
     must(max(bad.values()) < len(r) * .01, "stops over a quarter second: %s of %d looks" % (bad, len(r))); return "%d looks, long stops %s" % (len(r), bad)
+
+def unhurt():
+    for g in G:
+        m = M(g); a = m.q(m.base + 0x623E9C8); need(a, "%s: no place for his health" % g)
+        if m.i(a + 0x2264F8) <= 0: ask(g, "write 0x%x %s" % (a + 0x2264F8, struct.pack("<i", 1).hex()))
+def camp(g, off):
+    import mechwake as MW; m = M(g); n = 0
+    for k, v in MW.post_facts(g).items():
+        if k: ask(g, "call 0x14229C080 0x%x 0x%x 0x%x %d 0" % (m.q(m.base + 0x62473C8), m.base + 0x33FC0A8, v[0] + 0x10, off)); n += 1
+    return n
+def machines(metres=250):
+    import enemies_compare as EC; rows = EC.look(STORY_AT, metres, [33, 34, 35, 36, 37]); return rows, [sum(1 for r in rows if r[i] and r[i]["here"] == "there") for i in (0, 1)]
+@check("a camp of Ghost Mechs that only the host's story has: the same soldiers stand in both games, at the same places, and are away in both again", "MechCamps", rig="story")
+def mech_camp_for_both():
+    travel(STORY_AT); unhurt(); rows, n = machines(); need(n == [0, 0], "somebody stands there already: %s" % n); need(camp("host", 0), "no camp near here")
+    try:
+        need(until(lambda: machines()[1][0] >= 10, 20, .5), "the host's camp does not wake up"); must(until(lambda: machines()[1][1] >= machines()[1][0] - 1, 12, .5), "of the host's %d soldiers %d stand at the guest" % tuple(machines()[1]))
+        again, worst, looks, t = {}, {}, 0, time.time()
+        while time.time() - t < 40:
+            unhurt(); rows, n = machines(); looks += 1
+            for a, b, how, bad in rows:
+                k = (a or b)["guid"]; again[k] = again.get(k, 0) + 1 if bad else 0; worst[k] = max(worst.get(k, 0), again[k])
+                must(again[k] < 6, "%s %s differs for 12 s: %s, %s" % ((a or b)["what"], k[:8], bad, [r and (r["state"], r["here"], [round(v) for v in r["at"]]) for r in (a, b)]))
+            time.sleep(2)
+    finally: camp("host", 1)
+    must(until(lambda: machines()[1] == [0, 0], 25, .5), "put away again at the host: there are still %s" % machines()[1]); return "%d soldiers, %d looks, nobody different for longer than %d s" % (n[0], looks, 2 * max(worst.values()))
+
+def shots_heard(a, w, metres, spot, n=3):
+    from earhear import Ear; import numpy as np
+    for _ in range(3):
+        put(w, spot[0] - metres, spot[1], spot[2] + 3); time.sleep(3); awake(w); r = math.dist(pos(a)[:3], pos(w)[:3])
+        if abs(r - metres) < metres * .4 + 4: break
+    else: need(False, "%s does not get to %d m from him: %.0f" % (w, metres, r))
+    def top(do):
+        e = Ear(w).start(); do(); time.sleep(1.2); return float(np.sort(e.stop())[-5])
+    import measure_fade as F
+    q = top(lambda: None); l = []
+    for _ in range(n): l.append(top(lambda: F.fire(a))); time.sleep(.5)
+    return q, sorted(l)[n // 2], r
+def gun_in_hand(g):
+    import measure_fade as F
+    for i in (0, 2, 1, 3, 0, 0):
+        t0 = F_ears(g); a = math.radians(45 * i); F.equip(g, math.sin(a), math.cos(a), 0); time.sleep(1.2); F.fire(g); time.sleep(1)
+        got = any(re.search("_shot|_fire", e["name"]) and "oneshot" not in e["name"] for e in F_EARS[g].since(t0))
+        if got: return True
+    return False
+F_EARS = {}
+def F_ears(g):
+    import measure_fade as F
+    if g not in F_EARS or F_EARS[g].off or not F_EARS[g].is_alive(): F_EARS[g] = F.Ears(g); F_EARS[g].start(); time.sleep(.6)
+    return time.time()
+@check("the other player's gun gets quieter with the distance, and far away it is not heard at all", "ShortLevel", rig="story")
+def his_gun_gets_quieter():
+    spot = (1060, 1661, 128); said = []
+    for a, w in (("host", "g1"), ("g1", "host")):
+        for g in G: pad(g, buttons="b", ms=150)
+        for _ in range(3):
+            put(a, *spot); time.sleep(4); awake(a)
+            if math.dist(pos(a)[:2], spot[:2]) < 9: break
+        try:
+            need(gun_in_hand(a), "%s has no gun that shoots" % a); at = pos(a)[:3]
+            quiet, near, r1 = shots_heard(a, w, 12, at); need(near > quiet + 6, "%s does not hear him shoot at %.0f m: %.0f dB, without him %.0f" % (w, r1, near, quiet))
+            hush, far, r2 = shots_heard(a, w, 50, at); said.append("%s hears %s: %.0f dB at %.0f m, %.0f at %.0f m (without him %.0f)" % (w, a, near, r1, far, r2, hush))
+            must(far < near - 7, "as loud as if he stood here: " + said[-1])
+        finally:
+            if a in F_EARS: F_EARS[a].off = True
+    return "; ".join(said)
+
+@check("in a fight a mech soldier lets a dog or a drone off his back: it is there for both, and gone for both", "Reinforce", rig="story")
+def reinforcements_for_both():
+    travel(STORY_AT); unhurt(); rows, n = machines(); need(n == [0, 0], "somebody stands there already: %s" % n); need(camp("host", 0), "no camp near here")
+    small = lambda: [r for r in machines()[0] if (r[0] or r[1])["k"] in (35, 36)]; seen, alone, t, shot = set(), {}, time.time(), 0
+    try:
+        need(until(lambda: machines()[1][0] >= 10, 20, .5), "the host's camp does not wake up")
+        while time.time() - t < 150 and not (seen and time.time() - first > 30):
+            unhurt()
+            if time.time() - shot > 6: F_ears("host"); import measure_fade as F; F.fire("host"); shot = time.time()
+            for a, b, how, bad in small():
+                k = (a or b)["guid"]; there = [bool(r and r["here"] == "there") for r in (a, b)]
+                if not any(there): continue
+                if not seen: first = time.time()
+                seen.add((a or b)["what"] + " " + k[:8])
+                if all(there): alone.pop(k, None); continue
+                since = alone.setdefault(k, time.time()); must(time.time() - since < 15, "%s %s is there for 15 s in one game only: %s" % ((a or b)["what"], k[:8], there))
+            time.sleep(1)
+        need(seen, "in 150 s nobody let one go")
+    finally:
+        camp("host", 1)
+        if "host" in F_EARS: F_EARS["host"].off = True
+    return "%s: both had them" % ", ".join(sorted(seen))
+
+@check("a mech soldier the host breaks and leaves, while the guest is far away, is broken for the guest too when he comes", rig="story")
+def broken_while_away():
+    a = sys.argv[:]; import mechhit as MH; sys.argv = a
+    travel(STORY_AT); unhurt(); rows, n = machines(); need(n == [0, 0], "somebody stands there already: %s" % n)
+    put("g1", STORY_AT[0] - 420, STORY_AT[1], STORY_AT[2] + 30); time.sleep(3); need(camp("host", 0), "no camp near here")
+    of = lambda g, k: next((r[G.index(g)] for r in machines()[0] if r[G.index(g)] and r[G.index(g)]["guid"] == k), None)
+    try:
+        need(until(lambda: machines()[1][0] >= 10, 20, .5), "the host's camp does not wake up"); unhurt()
+        up = [r[0] for r in machines()[0] if r[0] and r[0]["k"] == 33 and r[0]["here"] == "there" and r[0]["state"] == "up"]; need(up, "nobody is up"); k = up[0]["guid"]
+        MH.MM["host"] = MH.Mem("host"); MH.hit("host", k, MH.info("host", k)[1] * 2.0); need(until(lambda: (of("host", k) or {}).get("state") == "dead", 8, .5), "he does not break: %s" % (of("host", k) or {}).get("state"))
+        time.sleep(4); put("host", STORY_AT[0], STORY_AT[1] - 450, STORY_AT[2] + 40); time.sleep(6); put("g1", STORY_AT[0] - 12, STORY_AT[1] + 6, STORY_AT[2] + 2); awake("g1"); t = time.time(); seen = None
+        while time.time() - t < 40:
+            unhurt(); r = of("g1", k); seen = r and (r["state"], r["here"])
+            if time.time() - t > 25: need(machines()[1][1] >= 8, "no camp at the guest"); must(not r or r["here"] != "there" or r["state"] == "dead", "broken at the host, and at the guest he is %s" % (seen,))
+            time.sleep(1)
+    finally: camp("host", 1)
+    return "%s: at the guest %s" % (k[:8], seen or "gone")
+
+MULES = (-370.0, -590.0, 225.0)
+def mules(metres=120):
+    import enemies_compare as EC; return [r for r in EC.look(MULES, metres, [1]) if r[0] and r[1]]
+@check("a man of a MULE camp whom the host kills stays down for the guest too, and does not get up again")
+def dead_stays_down():
+    import hit as HIT; travel(MULES); unhurt()
+    need(until(lambda: [r for r in mules() if all(r[i]["state"] == "up" and r[i]["here"] == "there" for i in (0, 1))], 30, .5), "nobody of the camp is up in both games")
+    r = next(r for r in mules() if all(r[i]["state"] == "up" and r[i]["here"] == "there" for i in (0, 1))); k = r[0]["guid"]; m = HIT.Mem("host")
+    e = next((e for e in HIT.bodies(m, 1) if m.rd(e + 0x288, 16).hex() == k), 0); need(e, "his body is not found"); was = HIT.bodies; HIT.bodies = lambda M, kind: [e]
+    try: HIT.hit("host", 1, 1e5, sort=3)
+    finally: HIT.bodies = was
+    of = lambda i: next((r[i] for r in mules(200) if r[0]["guid"] == k), None); st = lambda i: (of(i) or {}).get("state", "gone").split(",")[0]
+    need(until(lambda: st(0) == "dead", 10, .3), "the host's hit does not kill him: %s" % st(0)); must(until(lambda: st(1) in ("lies", "dead"), 25, .3), "25 s later he does not lie at the guest: %s" % st(1)); seen = {}; t = time.time()
+    while time.time() - t < 100:
+        unhurt(); s = st(1); seen[s] = seen.get(s, 0) + 1; must(s not in ("up", "stumbles"), "%.0f s after his death he gets up again at the guest" % (time.time() - t)); time.sleep(1)
+    return "%s: 100 s long at the guest %s" % (k[:8], seen)

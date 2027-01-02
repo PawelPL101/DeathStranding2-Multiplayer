@@ -6,7 +6,7 @@ from play import Gone
 from mem import Mem
 import modvar
 G = ("host", "g1")
-BREAKS = ("none SeatGuard SeatOff HisSide Disconnect Clock Twins TwinSound Spot LandInside MenuHold Stays Beside Twice Sum RoomScene GoesHome OwnWay RideTaken TabStands MenuGear HostFacts FactSave Marks RideLikes HostScenes").split()
+BREAKS = ("none SeatGuard SeatOff HisSide Disconnect Clock Twins TwinSound Spot LandInside MenuHold Stays Beside Twice Sum RoomScene GoesHome OwnWay RideTaken TabStands MenuGear HostFacts FactSave Marks RideLikes HostScenes RideTwin RoomHour OwnScenes MechCamps DeadStay BrokenKept Reinforce ShortLevel").split()
 
 class Never(Exception): "what the check needs did not come about: it says nothing about the mod"
 class Red(Exception): "the mod did it wrong"
@@ -79,6 +79,8 @@ def awake(g):
             if dist(a, pos(g)) > .5: return
     raise Never("%s does not wake up or cannot walk: %s" % (g, state(g)["bits"]))
 def fresh():
+    for g in G:
+        if phase(g) == "room": sys.modules["checks"].out_of_room(g); put(g, -450 + 4 * G.index(g), -955, 207)
     if not until(lambda: all(alive(g) and here(g) for g in G), 40): back(*G)
     both_in(); broken("none")
     for g in G:
@@ -108,14 +110,20 @@ def back(*who):
         started(g)
     late = [g for g in G if g not in who]
     def both():
+        for g in G:
+            if phase(g) == "room": sys.modules["checks"].out_of_room(g); put(g, -450 + 4 * G.index(g), -955, 207)
         for g in list(late):
             if phase(g) == "title": late.remove(g); need(run_step({"kill": g}), "the game of %s could not be ended" % g); time.sleep(2); started(g)
         return all(here(g) for g in G)
     need(until(both, 150, .2), "not both in the world 150 s after: %s" % {g: phase(g) for g in G}); return time.time() - t
+def rig_now():
+    runs = sorted(x for x in os.listdir(os.path.join(HERE, "..", "testenv-runs")) if x[:1].isdigit()); return "story" if runs and runs[-1].endswith("-story") else "two"
 def run(names=None, brk=None):
-    res = {}
+    res = {}; rig = rig_now(); other = [c["name"] for c in CHECKS if c["rig"] != rig and (not names or c["name"] in names)]
+    if other: print("not in this run, they need the other saves (%s): %s" % ("two" if rig == "story" else "story", ", ".join(other)), flush=True)
     for c in CHECKS:
         if names and c["name"] not in names: continue
+        if c["rig"] != rig: res[c["name"]] = ("never ran", "needs the other saves: " + c["rig"], 0); continue
         t0 = time.time(); why = ""
         if c["known"]: res[c["name"]] = ("never ran", "KNOWN BROKEN: " + c["known"], 0); print("%-9s %-28s %5.0f s  %s" % ("never ran", c["name"], 0, res[c["name"]][1][:330]), flush=True); continue
         try:

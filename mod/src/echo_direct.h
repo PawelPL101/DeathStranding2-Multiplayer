@@ -335,7 +335,7 @@ inline int StartDirect(const SoundSent& s, BYTE* sound) {
         Identity(joint, seen[0], seen[1], seen[2]);
         t_for_him = true;
         reinterpret_cast<void (*)(BYTE*)>(Rd<void*>(Rd<BYTE*>(inst, 0), 0x90))(inst);
-        FadeHis(inst, true, joint);
+        FadeHis(inst, true, joint, false);
         t_for_him = false;
         ++d.started, d.with_thing += with;
         id = kDirectId + static_cast<int>(to - d.his);

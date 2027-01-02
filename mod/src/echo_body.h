@@ -490,6 +490,7 @@ inline void KeepNumbers(BYTE* sam) {
 #include "people_owner.h"
 #include "echo_puppets.h"
 #include "people_present.h"
+#include "echo_carried.h"
 #include "echo_hurt.h"
 #include "player_name.h"
 #include "world_terminal.h"
@@ -794,7 +795,7 @@ inline void SeatWorld(bool world, BYTE* sam, bool seen) {
     BuildStep(world), WearStep(world), OwnerStep(world), GuardStep(world);
     CargoGateStep(), LedgerStep(world), GroundStep(world, sam), FoundStep(world);
     PeopleStep(world), HarmStep(world);
-    if (host) PuppetsStep(world), BodiesStep(world), PresentStep(world);
+    if (host) PuppetsStep(world), BodiesStep(world), PresentStep(world), CarriedStep(world);
     CrewStep(world);
     if (host) LeadStep(world);
     BtsStep(world), CratersStep(world), CatchersStep(world), TarsStep(world), EwStep(world), CoffinStep(world);
@@ -855,6 +856,7 @@ inline void BodyTick(bool world, BYTE* sam) {
     PuppetsStep(world);
     BodiesStep(world);
     PresentStep(world);
+    CarriedStep(world);
     CrewStep(world);
     LeadStep(world);
     BtsStep(world);

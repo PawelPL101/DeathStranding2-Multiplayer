@@ -170,7 +170,33 @@ inline Listener g_ears;
 void KeepSound(BYTE* wrapper, BYTE* resource, BYTE* owner, int whose, void* loop);
 void KeepVoice(BYTE* resource, bool groan = false);
 void EndSound(void* inst);
-void FadeHis(BYTE* inst, bool lasting, const BYTE* joint = nullptr);
+void FadeHis(BYTE* inst, bool lasting, const BYTE* joint, bool part);
+constexpr uint32_t kLevel = 0x2693CF0;
+struct HowLoud {
+    Detour hook;
+    bool ready = false, on = false;
+    volatile LONG set = 0, hushed = 0, no_room = 0, dead = 0;
+    BYTE* volatile silent[64] = {};
+};
+inline HowLoud g_loudness;
+void PrepareLevel(NearPage& page);
+void OpenLevel();
+void CloseLevel();
+inline bool Hushed(const BYTE* inst) {
+    for (BYTE* volatile& s : g_loudness.silent)
+        if (s == inst) return true;
+    return false;
+}
+inline void Hush(BYTE* inst) {
+    if (Hushed(inst)) return;
+    for (BYTE* volatile& s : g_loudness.silent)
+        if (!InterlockedCompareExchangePointer(reinterpret_cast<void* volatile*>(&s), inst, nullptr)) return void(InterlockedIncrement(&g_loudness.hushed));
+    InterlockedIncrement(&g_loudness.no_room);
+}
+inline void HushNoMore(void* inst) {
+    for (BYTE* volatile& s : g_loudness.silent)
+        if (s == inst) InterlockedCompareExchangePointer(reinterpret_cast<void* volatile*>(&s), nullptr, inst);
+}
 void ForgetHis(void* inst);
 uint8_t SoundLimitHook(BYTE* fresh, BYTE** victim);
 
@@ -458,6 +484,32 @@ inline void LogCrowd() {
 }
 enum TwinFrom : BYTE { kTwinWorld, kTwinSent, kTwinBody, kTwinMine };
 constexpr uint32_t kOfMod = 0x40000000;
+struct ModAsk { const BYTE *player, *sound; LONG64 at; };
+struct ModAskList { SRWLOCK lock = SRWLOCK_INIT; ModAsk row[128] = {}; LONG asked = 0, begun = 0, lost = 0; };
+inline ModAskList g_mod_asks;
+inline void ModAsks(const BYTE* part, const BYTE* sound) {
+    const BYTE* const player = part ? Rd<const BYTE*>(part, 0x40) : nullptr;
+    if (!player || !sound) return;
+    const LONG64 now = Now();
+    AcquireSRWLockExclusive(&g_mod_asks.lock);
+    ModAsk* room = &g_mod_asks.row[0];
+    for (ModAsk& r : g_mod_asks.row)
+        if (r.at < room->at) room = &r;
+    if (room->player && now - room->at < g_echo.freq) ++g_mod_asks.lost;
+    *room = {player, sound, now}, ++g_mod_asks.asked;
+    ReleaseSRWLockExclusive(&g_mod_asks.lock);
+}
+inline bool ModAsked(const BYTE* player, const BYTE* sound) {
+    if (!player || !sound) return false;
+    const LONG64 now = Now();
+    AcquireSRWLockExclusive(&g_mod_asks.lock);
+    ModAsk* one = nullptr;
+    for (ModAsk& r : g_mod_asks.row)
+        if (r.player == player && r.sound == sound && now - r.at < g_echo.freq && (!one || r.at < one->at)) one = &r;
+    if (one) *one = {}, ++g_mod_asks.begun;
+    ReleaseSRWLockExclusive(&g_mod_asks.lock);
+    return one != nullptr;
+}
 inline void MurmurSilent(BYTE* inst);
 inline void MurmurHeard(CrowdOne* who, BYTE* wrapper, BYTE* sound);
 inline bool MurmurMutes(CrowdOne* who);
@@ -471,7 +523,7 @@ inline void NoteTwin(const BYTE* what, const BYTE* owner, int whose, bool contac
     memcpy(t.place, owner + 0xE8, 24);
     AcquireSRWLockExclusive(&g_twins.lock);
     for (const Twin& o : g_twins.last) {
-        if (o.what != what || t.at - o.at > g_echo.freq / 2 || (o.from == t.from && t.from != kTwinSent && !(t.from == kTwinWorld && o.owner == owner && t.at - o.at < g_echo.freq / 8))) continue;
+        if (o.what != what || t.at - o.at > g_echo.freq / 2 || (o.from == t.from && !(t.from == kTwinSent && t.at - o.at < g_echo.freq / 50) && !(t.from == kTwinWorld && o.owner == owner && t.at - o.at < g_echo.freq / 8))) continue;
         const double d = sqrt((o.place[0] - t.place[0]) * (o.place[0] - t.place[0]) + (o.place[1] - t.place[1]) * (o.place[1] - t.place[1]) + (o.place[2] - t.place[2]) * (o.place[2] - t.place[2]));
         if (!(d < 4)) continue;
         char name[56];
@@ -531,7 +583,9 @@ inline bool RideTwinHidden(const BYTE* e);
 inline volatile LONG g_twins_silent = 0;
 inline void LogTwins() {
     static const char* const from[] = {"game", "sent", "his body", "mine"};
-    if (kSeat != 1 || !g_log_now || !g_twins.all) return;
+    if (kSeat != 1 || !g_log_now) return;
+    if (g_mod_asks.asked) g_log_now("sounds the mod asked for: %ld, known again as they began %ld, no room %ld", g_mod_asks.asked, g_mod_asks.begun, g_mod_asks.lost);
+    if (!g_twins.all) return;
     AcquireSRWLockShared(&g_twins.lock);
     static TwinKind kind[96];
     const int n = g_twins.kinds;
@@ -591,7 +645,7 @@ inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
     int whose = -1;
     const bool contact = on && t_his_contact;
     bool mute = false;
-    const bool of_mod = wrapper && Rd<uint32_t>(wrapper, 0x40) & kOfMod;
+    bool of_mod = wrapper && Rd<uint32_t>(wrapper, 0x40) & kOfMod;
     if (of_mod) { const uint32_t flags = Rd<uint32_t>(wrapper, 0x40) & ~kOfMod; memcpy(wrapper + 0x40, &flags, 4); }
 #ifdef DS2COOP_HIDDEN
     if (contact) __try {
@@ -609,6 +663,7 @@ inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
             ride = whose == 2 ? nullptr : RideUnder(owner);
             BYTE* const from = Rd<BYTE*>(wrapper, 8);
             const BYTE* const what = from ? Loaded(Rd<BYTE*>(from, 0x178)) : nullptr;
+            if (!of_mod && ModAsked(rep, what)) of_mod = true;
             if (whose == 2 && CloseToHim() && CueOfHis(what)) mute = true, InterlockedIncrement(&g_cues_left);
             if ((whose >= 0 || of_mod) && Rattles(what, owner)) mute = true, sound = nullptr, InterlockedIncrement(&g_rattles);
             if (whose != 2 && !of_mod && !BrokenOnPurpose(kBreakTwinSound) && RideTwinHidden(owner)) mute = true, sound = nullptr, InterlockedIncrement(&g_twins_silent);
@@ -641,15 +696,15 @@ inline void PlaySoundHook(BYTE* wrapper, BYTE* rep) {
     reinterpret_cast<void (*)(BYTE*, BYTE*)>(g_ears.play.call_original)(wrapper, rep);
     t_his_shot = false, t_for_him = false;
     if (on) __try {
-            if (void* inst = Rd<void*>(wrapper, 8); inst && mute) MurmurSilent(static_cast<BYTE*>(inst));
             if (void* inst = Rd<void*>(wrapper, 8)) Stopped(inst);
+            if (void* inst = Rd<void*>(wrapper, 8); inst && mute) MurmurSilent(static_cast<BYTE*>(inst));
         } __except (ListenFault(GetExceptionInformation(), 2)) {
         }
     if (his) __try {
             if (shot && Rd<BYTE*>(wrapper, 8) && !MarkShot(Rd<BYTE*>(wrapper, 8))) InterlockedIncrement(&g_ears.marks_full);
             if (contact) InterlockedIncrement(&g_ears.contact_sounds);
             t_for_him = true;
-            if (BYTE* inst = Rd<BYTE*>(wrapper, 8)) FadeHis(inst, true, owner && owner == g_body.entity ? wrapper + 0x70 : nullptr);
+            if (BYTE* inst = Rd<BYTE*>(wrapper, 8)) FadeHis(inst, true, owner && owner == g_body.entity ? wrapper + 0x70 : nullptr, true);
             t_for_him = false;
         } __except (ListenFault(GetExceptionInformation(), 3)) {
             t_for_him = false;
@@ -763,14 +818,14 @@ inline bool PrepareEars(NearPage& page) {
            g_ears.talk.Prepare(page, b + kStartTalk, reinterpret_cast<const void*>(&StartTalkHook), 5) &&
            g_ears.stop_a.Prepare(page, b + kStopSoundA, reinterpret_cast<const void*>(&StopSoundHookA), 5) &&
            g_ears.stop_b.Prepare(page, b + kStopSoundB, reinterpret_cast<const void*>(&StopSoundHookB), 6) &&
-           g_ears.stop_c.Prepare(page, b + kStopSoundC, reinterpret_cast<const void*>(&StopSoundHookC), 6) && PrepareDirect(page) && (PreparePace(page), true);
+           g_ears.stop_c.Prepare(page, b + kStopSoundC, reinterpret_cast<const void*>(&StopSoundHookC), 6) && PrepareDirect(page) && (PreparePace(page), PrepareLevel(page), true);
 }
-inline void CloseEars() { ClosePace(), CloseDirect(), g_ears.over.Disable(), g_ears.limit.Disable(), g_ears.stop_c.Disable(), g_ears.stop_b.Disable(), g_ears.stop_a.Disable(), g_ears.talk.Disable(), g_ears.play.Disable(); }
+inline void CloseEars() { CloseLevel(), ClosePace(), CloseDirect(), g_ears.over.Disable(), g_ears.limit.Disable(), g_ears.stop_c.Disable(), g_ears.stop_b.Disable(), g_ears.stop_a.Disable(), g_ears.talk.Disable(), g_ears.play.Disable(); }
 inline bool OpenEars() {
 #ifdef DS2COOP_HIDDEN
     if (kSeat == 1) g_ask.Enable();
 #endif
-    if (g_ears.play.Enable() && g_ears.talk.Enable() && g_ears.stop_a.Enable() && g_ears.stop_b.Enable() && g_ears.stop_c.Enable() && g_ears.limit.Enable() && g_ears.over.Enable() && OpenDirect()) return OpenPace(), true;
+    if (g_ears.play.Enable() && g_ears.talk.Enable() && g_ears.stop_a.Enable() && g_ears.stop_b.Enable() && g_ears.stop_c.Enable() && g_ears.limit.Enable() && g_ears.over.Enable() && OpenDirect()) return OpenPace(), OpenLevel(), true;
     return CloseEars(), false;
 }
 

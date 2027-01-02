@@ -213,6 +213,7 @@ static void SteamGameRehearsal(void (*record)(void*, int), void* with) {
     g_echo.s.bits0 &= ~kLeaveBits;
     memcpy(coordinator + 0x50, &region, 2), coordinator[0xA8] = 1;
     SetGlobal(kAreaCoordinator, coordinator);
+    g_echo.on_title = false, g_echo.world_since = Now() - g_echo.freq * 60;
     PsBegin(2, 2, 90, 130);
     g_ps.bad = {}, g_ps.alive = 0;
     SetApart();

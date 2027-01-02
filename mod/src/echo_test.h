@@ -15,7 +15,7 @@ namespace ds2coop {
 #define DS2COOP_SEAT 1
 #endif
 constexpr int kSeat = DS2COOP_SEAT;
-enum Break : long { kBreakNone, kBreakSeatGuard, kBreakSeatOff, kBreakHisSide, kBreakDisconnect, kBreakClock, kBreakTwins, kBreakTwinSound, kBreakSpot, kBreakLandInside, kBreakMenuHold, kBreakStays, kBreakBeside, kBreakTwice, kBreakSum, kBreakRoomScene, kBreakGoesHome, kBreakOwnWay, kBreakRideTaken, kBreakTabStands, kBreakMenuGear, kBreakHostFacts, kBreakFactSave, kBreakMarks, kBreakRideLikes, kBreakHostScenes };
+enum Break : long { kBreakNone, kBreakSeatGuard, kBreakSeatOff, kBreakHisSide, kBreakDisconnect, kBreakClock, kBreakTwins, kBreakTwinSound, kBreakSpot, kBreakLandInside, kBreakMenuHold, kBreakStays, kBreakBeside, kBreakTwice, kBreakSum, kBreakRoomScene, kBreakGoesHome, kBreakOwnWay, kBreakRideTaken, kBreakTabStands, kBreakMenuGear, kBreakHostFacts, kBreakFactSave, kBreakMarks, kBreakRideLikes, kBreakHostScenes, kBreakRideTwin, kBreakRoomHour, kBreakOwnScenes, kBreakMechCamps, kBreakDeadStay, kBreakBrokenKept, kBreakReinforce, kBreakShortLevel };
 #ifdef DS2COOP_HIDDEN
 inline volatile long g_broken = 0;
 inline bool BrokenOnPurpose(Break what) { return g_broken == what; }
@@ -24,7 +24,7 @@ constexpr bool BrokenOnPurpose(Break) { return false; }
 #endif
 inline bool g_friend_link = false;
 #ifndef DS2COOP_RELEASE
-#define DS2COOP_ECHO_BUILD "echo-test-72"
+#define DS2COOP_ECHO_BUILD "echo-test-73"
 #endif
 constexpr char kEchoBuild[] = DS2COOP_ECHO_BUILD;
 constexpr char kBuiltAt[] = __DATE__ " " __TIME__;
@@ -319,6 +319,8 @@ void LogPuppets();
 void PreparePresent(NearPage& page);
 void OpenPresent();
 void LogPresent();
+void PrepareCarried();
+void LogCarried();
 void PrepareLead(NearPage& page);
 void OpenLead();
 void LogLead();
@@ -817,6 +819,7 @@ inline bool PrepareEcho(BYTE* base, size_t image_size) {
     PrepareMarks(e.page);
     PrepareRideLikes();
     PreparePresent(e.page);
+    PrepareCarried();
     PrepareLead(e.page);
     PrepareBts();
     PrepareCatchers();
@@ -1059,6 +1062,7 @@ inline void EchoLogLoop(LogFn log) {
         LogBodies();
         LogPuppets();
         LogPresent();
+        LogCarried();
         LogLead();
         LogBts();
         LogCraters();

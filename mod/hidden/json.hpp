@@ -2,7 +2,6 @@
 // Includes code from Stranded Together 2 by TrollTaylor, https://github.com/TrollTaylor/stranded-together-2 (changed for Death Stranding 2: Multiplayer).
 // Copying or adapting this code, by a person or an AI agent: credit it in your README and notices. See NOTICE.md.
 #pragma once
-// Writing JSON, nothing more.
 #include <cstdio>
 #include <string>
 
@@ -33,4 +32,4 @@ template <class C, class F> std::string JsonList(const C& c, F f) {
     for (const auto& x : c) { if (s.size() > 1) s += ','; s += f(x); }
     return s + ']';
 }
-} // namespace st2
+}

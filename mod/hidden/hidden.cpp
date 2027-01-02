@@ -6,6 +6,7 @@
 #include <sstream>
 #include <thread>
 
+#include "ear.hpp"
 #include "crash.hpp"
 #include "feature.hpp"
 #include "hidden.h"
@@ -194,6 +195,10 @@ std::string Run(const std::string& line) {
         const std::wstring path = dir + L"\\" + Wide(name) + L".png";
         shot::Take(path);
         return Feature::Ok(Json().Str("path", Utf8(path)).Fields());
+    }
+    if (c == "ear") {
+        const std::wstring dir = g_set.shots.empty() ? Dir() + L"\\shots" : Wide(g_set.shots);
+        return ear::Command(a.size() > 1 ? a[1] : "look", dir + L"\\ear.raw");
     }
     if (c == "start") { g_set.start = "continue"; g_started = false; return Feature::Ok(); }
     if (c == "quit") { platform::Quit(); return Feature::Ok(); }

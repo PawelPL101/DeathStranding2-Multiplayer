@@ -12,4 +12,4 @@ for i,(b,ms) in enumerate((("back",120),("back",900),("start",120),("start",1200
         if ask("host","status")["game_state"]["phase"]=="world" and i==9: break
         pad("host",buttons="b",ms=100); time.sleep(.7)
     o.paste(Image.open(R+"M%d.png"%i).convert("RGB").resize((798,448)),(i%2*800,i//2*450))
-o.save(__import__("os").path.join(__import__("tempfile").gettempdir(), "state.png"))
+o.save("state.png")

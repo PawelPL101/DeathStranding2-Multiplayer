@@ -602,6 +602,77 @@ inline void SkyWeatherStep(Sky& s, void* unused, float seconds) {
 inline void SkyClockHook(BYTE* clock, uint32_t ticks) { SkyClockStep(g_sky, clock, ticks); }
 inline void SkyWeatherHook(void* unused, float seconds) { SkyWeatherStep(g_sky, unused, seconds); }
 
+constexpr uint32_t kSetHourSlot = 0x84D4530, kSetHour = 0x74F220;
+constexpr uint32_t kRestSets[] = {0x2D0F94F, 0x2D0F9A0, 0x2D0F9E0, 0x2183671};
+enum RoomWhat : LONG { kRoomAlone, kRoomHost, kRoomGuest, kRoomGuestNoHour };
+struct RoomHour {
+    Patch8 slot;
+    BYTE* dll = nullptr;
+    void* original = nullptr;
+    bool tried = false, on = false;
+    volatile LONG dead = 0, what = 0, hour = 0;
+    volatile LONG held = 0;
+    LONG told = 0;
+};
+inline RoomHour g_room_hour;
+inline bool RestHeld(Sky& s, RoomHour& r) {
+    const LONG what = r.what, bits = r.hour;
+    if (g_echo.off || s.dead || what == kRoomAlone || BrokenOnPurpose(kBreakRoomHour)) return false;
+    const BYTE* gm = Global(kGameModule);
+    BYTE* clock = gm ? Rd<BYTE*>(gm, 0x58) : nullptr;
+    if (!clock) return false;
+    if (what == kRoomGuest) {
+        SkyAsk ask = {};
+        memcpy(&ask.hour, &bits, 4);
+        const float mine = Rd<float>(clock, 0x20);
+        float ahead = ask.hour - mine;
+        if (ahead > 12.0f) ahead -= 24.0f, ask.day_step = -1;
+        if (ahead <= -12.0f) ahead += 24.0f, ask.day_step = 1;
+        ask.what = 2, ask.apart = ahead * 3600.0f;
+        if (Finite(mine) && mine >= 0.0f && mine < 24.0f) SkySet(s, clock, ask);
+    }
+    InterlockedIncrement(&r.held);
+    return true;
+}
+inline void SetHourHook(float hour, float seconds) {
+    const BYTE* const back = static_cast<const BYTE*>(_ReturnAddress());
+    RoomHour& r = g_room_hour;
+    bool rest = false, held = false;
+    for (uint32_t at : kRestSets) rest |= back == r.dll + at;
+    if (rest) Guarded(&r.dead, "the hour in a room", [&] { held = RestHeld(g_sky, r); });
+    if (!held) reinterpret_cast<void (*)(float, float)>(r.original)(hour, seconds);
+}
+inline void OpenRoomHour(RoomHour& r) {
+    r.tried = true;
+    BYTE* const d = g_figures.dll;
+    BYTE* const game = g_echo.base + kSetHour;
+    bool same = Rd<BYTE*>(d, kSetHourSlot) == game;
+    for (uint32_t at : kRestSets) same = same && d[at - 6] == 0xFF && d[at - 5] == 0x15 && d + at + Rd<int32_t>(d, at - 4) == d + kSetHourSlot;
+    const void* const hook = reinterpret_cast<const void*>(&SetHourHook);
+    r.dll = d, r.original = game;
+    r.on = same && r.slot.Prepare(d + kSetHourSlot, reinterpret_cast<const BYTE*>(&r.original), reinterpret_cast<const BYTE*>(&hook)) && r.slot.Enable();
+    Event("room hour: %s", r.on ? "on" : "OFF, DIFFERENT CODE: each one's rest moves his own clock");
+}
+inline void RoomHourStep(const Sky& s, const SkyIn& in) {
+    RoomHour& r = g_room_hour;
+    if (!r.tried && g_figures.ready) Guarded(&r.dead, "the hour in a room", [&] { OpenRoomHour(r); });
+    bool open = in.two && in.open;
+    if (!in.guest)
+        for (int i = 2; i <= ds2more::kSeats; ++i) open |= ds2more::g_table.seat[i].state.open != 0;
+    LONG what = !open ? kRoomAlone : in.guest ? kRoomGuestNoHour : kRoomHost;
+    const SkyNow& now = s.his.now;
+    const double ago = static_cast<double>(in.qpc - now.at) / static_cast<double>(g_echo.freq);
+    if (what == kRoomGuestNoHour && now.used && ago <= 15.0 && !SkyOwnTime(in.mine & 0xFFFF) && !SkyOwnTime(now.area)) {
+        float hour = static_cast<float>(fmod(static_cast<double>(now.hour) + (now.runs && ago > 0.0 ? static_cast<double>(now.speed) * ago / 3600.0 : 0.0), 24.0));
+        if (!(hour >= 0.0f && hour < 24.0f)) hour = 0.0f;
+        LONG bits;
+        memcpy(&bits, &hour, 4);
+        InterlockedExchange(&r.hour, bits), what = kRoomGuest;
+    }
+    InterlockedExchange(&r.what, what);
+    if (r.told != r.held) r.told = r.held, Event("room hour: a rest did not move the clock (%ld so far), %s", r.told, what == kRoomHost ? "this PC is the host" : what == kRoomGuest ? "it has the host's hour" : "no hour of the host's to take");
+}
+
 inline SkyIn SkyInNow(bool world) {
     SkyIn in = {};
     PairGlue& g = g_pair;
@@ -620,7 +691,10 @@ inline void SkyStep(bool world) {
 #ifdef DS2COOP_HIDDEN
     if (g_sky.on && BrokenOnPurpose(kBreakClock) == g_clock_menus.written) BrokenOnPurpose(kBreakClock) ? g_clock_menus.Disable() : static_cast<void>(g_clock_menus.Enable());
 #endif
-    if (g_sky.on) SkyStep(g_sky, SkyInNow(world && g_echo.sam_model));
+    if (!g_sky.on) return;
+    const SkyIn in = SkyInNow(world && g_echo.sam_model);
+    SkyStep(g_sky, in);
+    if (kSeat == 1) RoomHourStep(g_sky, in);
 }
 
 inline void SkyClockText(char* out, size_t room, int day, float hour) {
@@ -758,6 +832,7 @@ inline void OpenSky() {
     s.weather.Disable(), s.clock.Disable(), s.on = false, s.no_room = true;
 }
 inline void CloseSky() {
+    g_room_hour.slot.Disable();
     g_clock_menus.Disable();
     if (g_sky.on) g_sky.weather.Disable(), g_sky.clock.Disable();
 }

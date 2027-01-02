@@ -99,7 +99,7 @@ static void StandingRehearsal(BYTE* img) {
 
     fresh();
     for (int i = 0; i < 40; ++i) add(host.w, 3, 1, 1000 + (39 - i) * 100);
-    add(host.w, 4, 2, 1505), add(host.w, 4, 2, 1000 + 1150), add(host.w, 4, 2, 9000), add(host.w, 2, 2, 1015), BdAdd(host.w, 3, 0, 500, 1025);
+    add(host.w, 4, 2, 1505), add(host.w, 4, 2, 1000 + 1150), add(host.w, 4, 2, 9000), add(host.w, 0xE, 2, 1015), BdAdd(host.w, 3, 0, 500, 1025);
     BYTE* const away = add(host.w, 3, 1, 1033);
     away[0x32] = 100;
     run(40);

@@ -216,7 +216,7 @@ static void SaveGateRehearsal(BYTE* img) {
     static LanPick lan_was;
     pair_was = g_pair, builds_was = g_builds, lan_was = g_lan;
     const bool seats_on = g_seats.on, rides_kept = g_rides.saved.written;
-    static BYTE sg_truck[0x20];
+    static BYTE sg_truck[0x500];
     const auto ride_state = g_his_rides.stand[0].state;
     BYTE* const entity_was = g_body.entity;
     const bool body_leaving = g_body.leaving, two_was = g_two_pcs, title_was = g_echo.on_title, on_was = g_guard.on, owners_was = g_owners.on;
@@ -373,7 +373,7 @@ static void SaveGateRehearsal(BYTE* img) {
         {"Disconnect", [] { g_leave.phase = LeavePhase::Clear; }}, {"the guest arrives", [] { g_lift.phase = LiftPhase::Travels; }}, {"the guest is asked", [] { g_lift.phase = LiftPhase::Asked; }}, {"his rope", [] { g_rope.phase = 1; }},
         {"his rope, after it", [] { g_rope.again = 1; }}, {"not looked", [] { g_gate.looked = 0; }}, {"my cargo on his shelf", [] { g_gate.shelf = 1; }}, {"on his building", [] { g_gate.stands = true; }},
         {"cargo of his is here, and nothing keeps it out", [] { g_cargo_gate.count = 1, g_cargo_gate.on = false; }}, {"he has cargo of mine, and the same", [] { g_cargo_gate.parks = 1, g_cargo_gate.on = false; }}, {"cargo of his was in the last one", [] { g_gate.again = Now() + g_echo.freq; }},
-        {"my Sam in his truck", [] { g_seats.on = true, g_seats.truck = sg_truck; }}, {"his vehicle stands here and nothing keeps it out", [] { g_his_rides.stand[0].state = static_cast<decltype(g_his_rides.stand[0].state)>(1), g_rides.saved.written = false; }}};
+        {"my Sam in his truck", [] { g_seats.on = true, g_seats.truck = sg_truck, g_seats.truck_weak.target = sg_truck + 0x20; }}, {"his vehicle stands here and nothing keeps it out", [] { g_his_rides.stand[0].state = static_cast<decltype(g_his_rides.stand[0].state)>(1), g_rides.saved.written = false; }}};
     const bool gate_was = g_cargo_gate.on;
     const auto whole = [&] { g_cargo_gate.count = 0, g_cargo_gate.parks = 0, g_cargo_gate.on = gate_was, g_gate.again = 0, g_echo.off = 0, g_guard.on = g_materials.on = g_owners.on = true, g_guard.dead = g_materials.dead = 0, g_owners.dead = g_owners.hook_dead = 0; };
     closed = 0;

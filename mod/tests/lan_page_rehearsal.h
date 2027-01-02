@@ -127,8 +127,20 @@ static void PageRehearsal(BYTE* img) {
     PgPress("Anna");
     const bool other = both(&anna);
     Check(leaves && full_gone && other && g_pair.wire.pair.his_port == ap && g_lan.pick.port == ap, "lan page: another game chosen: the old line ends and the new one opens; a game two are playing is not in the list");
+    LineStep(false, nullptr, true);
+    const bool kept_there = g_pair.open && g_pair.wire.pair.role == PairRole::Join && g_pair.wire.pair.his_port == ap && g_lan.picked;
     g_lan.played = true, LineStep(false, nullptr, true);
-    Check(g_pair.open && g_pair.wire.pair.role == PairRole::Join && g_pair.wire.pair.his_port == ap && g_lan.picked, "lan page: after a world the chosen game stays chosen");
+    const bool left_it = !g_pair.open && g_lan.wants == PairRole::Alone && !g_lan.picked && g_lan.nobody;
+    PrRun({&anna}, 1000, [&] { return PrState(&anna) == LineState::Closed; });
+    const bool she_knows = PrState(&anna) == LineState::Closed && anna.line->end == LineEnd::Left;
+    AcquireSRWLockExclusive(&anna.wire.lock);
+    FreshLine(anna.line), PairMeets(&anna.wire), OpenLine(anna.line, {g_echo.size, kModBuild, 0x9104}, anna.mine, anna.his, ToMicro(Now()), &PairOut, &anna.wire);
+    ReleaseSRWLockExclusive(&anna.wire.lock);
+    PgOpen({ap}), look([&] { return PgPlace("Anna") >= 0; });
+    PgPress("Anna");
+    const bool once_more = both(&anna) && g_pair.wire.pair.his_port == ap && g_lan.picked && !g_lan.nobody;
+    if (!kept_there || !left_it || !she_knows || !once_more) printf("      (%d %d %d %d: open %d role %d port %d of %d, picked %d, wants %d, line %d %d)\n", kept_there, left_it, she_knows, once_more, g_pair.open, static_cast<int>(g_pair.wire.pair.role), g_pair.wire.pair.his_port, ap, g_lan.picked, static_cast<int>(g_lan.wants), static_cast<int>(PrState(&anna)), g_net.play ? static_cast<int>(g_net.play->state) : -1);
+    Check(kept_there && left_it && she_knows && once_more, "lan page: the chosen game stays chosen on the title screen; after a world nothing does, and the same game can be joined again");
     PgOpen({}), PgStep(), PgPress("Disconnect"), LanPageStep(), LineStep(false, nullptr, true), PgTitleTick();
     Check(!g_pair.open && g_lan.wants == PairRole::Alone && !g_lan.picked && !strcmp(MnSays(g_mp.text), "Multiplayer"), "lan page: Disconnect takes the choice back and the line closes");
 

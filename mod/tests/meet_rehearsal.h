@@ -64,8 +64,8 @@ static void MeetRehearsal(BYTE* img) {
     new_host(), walk(20, 1.5);
     const bool behind = away() > 1.4 && away() < 12.1 && mine.at[0] < at[0] && mine.region == 200 && fabs(mine.at[2] - 30) < 0.01;
     new_host(), walk(5, 0);
-    const bool still = mine.state == 2 && away() < 0.1;
-    Check(behind && still, "meet: the host's PC tells a place on his own trail, a few metres from him; when he has not moved, his own");
+    const bool still = mine.state == 2 && fabs(away() - kSpotApart) < 0.01 && fabs(mine.at[0] - at[0]) < 0.01 && mine.at[1] < at[1];
+    Check(behind && still, "meet: the host's PC tells a place on his own trail, a few metres from him; when he has not moved, one close behind him");
     bool never = true;
     int held = 0;
     for (int reason = 1; reason < 44; ++reason) {
@@ -86,8 +86,8 @@ static void MeetRehearsal(BYTE* img) {
     bool other = lasts([] { g_ship_one.mine[0].state = 2, g_ship_one.mine[0].aboard = 1; }, [] { g_ship_one.mine[0] = {}; });
     for (int bit : {0, 2, 3, 5, 6, 13, 16, 24, 57}) other = other && lasts([&] { Put(g_lf_gs, 0x160, 1ull << bit); }, [] { Put(g_lf_gs, 0x160, 0); });
     Check(other, "meet: none aboard the DHV Magellan, in a menu, his map, the Private Room, a scene or a fight");
-    new_host(), walk(12, 1.7), g_lf_why = 1ull << 3, walk(10, 25);
-    Check(mine.state != 2, "meet: he has driven more than a hundred metres from his last good place: he tells none");
+    new_host(), walk(12, 1.7), g_lf_why = 1ull << 3, walk(13, 25);
+    Check(mine.state != 2, "meet: he has driven more than 280 metres (kSpotNear) from his last good place: he tells none");
     g_lf_why = 0, walk(5, 1.7);
     Check(mine.state == 2 && away() < 13, "meet: he stands on the ground again: a new one, seconds later");
     new_host(), walk(12, 1.7), stands(at[0] + 40, at[1], at[2] + 30), walk(0.5, 0), stands(at[0] + 40, at[1], at[2]), walk(0.5, 0);
@@ -175,7 +175,7 @@ static void MeetRehearsal(BYTE* img) {
     Check(once_more && second && nearer && !LfAsked() && g_lift.phase == LiftPhase::Done, "meet: the host was 700 m farther when he came out: one more try, beside him; and never a third");
     far_world(200), news(1000, 200), LfRun(4, in), moves(), arrives(2900), news(2960, 100), in.spot = nullptr, LfRun(10, in);
     Check(!LfAsked() && g_lift.phase == LiftPhase::Done, "meet: he came out in the wrong place, and the host has come to him: no second travel");
-    far_world(200), news(1000, 200), in.spot = nullptr, LfRun(12, in);
+    far_world(200), news(1000, 200), in.spot = nullptr, LfRun(4, in);
     const bool waits = !LfAsked() && g_lift.phase == LiftPhase::Waits && !strncmp(g_lift.why, "the host stands nowhere", 23);
     news(1000, 200), LfRun(4, in);
     Check(waits && LfTook(305) && LfSaid("beside him"), "meet: the host drives, flies or swims: the guest waits, and comes when there is a place");
@@ -186,7 +186,7 @@ static void MeetRehearsal(BYTE* img) {
     news(1000, 200), arrives(3463), LfRun(4, in);
     const bool then = LfTook(305);
     g_lf_co[0x50] = 100, moves();
-    Check(facility && its_own && then && beside_him(1000), "meet: after a quarter of a minute without a place: the facility, and beside him as soon as there is one");
+    Check(facility && its_own && then && beside_him(1000), "meet: after five seconds without a place: the facility, and beside him as soon as there is one");
     far_world(200), news(3300, 200), LfRun(4, in), moves();
     const bool lift = LfTook(305) && !LfSaid("beside him") && g_mt_put[0] == 3463;
     far_world(200), news(1000, 200), LfRun(4, in);
@@ -202,14 +202,16 @@ static void MeetRehearsal(BYTE* img) {
             PutD(g_echo.ring[0].transform, 0, 1000), PutD(g_echo.ring[0].transform, 8, 200), PutD(g_echo.ring[0].transform, 16, 30), LiftStep(true);
         }
     };
-    news(1000, 200), g_spots.his[0] = place, g_spots.his[0].region = 200, outer(4);
+    news(1000, 200), g_spots.his[0] = place, g_spots.his[0].region = 200, outer(2);
     const bool region_differs = !LfAsked();
-    g_spots.his[0] = place, g_spots.his[0].at[0] = 1500, outer(4);
+    g_spots.his[0] = place, g_spots.his[0].at[0] = 1500, outer(1);
     const bool too_far = !LfAsked();
-    g_spots.his[0] = place, g_spots.his[0].state = 1, outer(4);
+    g_spots.his[0] = place, g_spots.his[0].state = 1, outer(1);
     const bool not_ready = !LfAsked();
-    g_spots.his[0] = place, outer(4), moves();
-    Check(region_differs && too_far && not_ready && beside_him(1000), "meet: as the mod runs it: only a place that is told, in the host's region and near him");
+    g_spots.his[0] = place, outer(1);
+    const bool at_once = LfAsked() == 1;
+    moves();
+    Check(at_once && region_differs && too_far && not_ready && beside_him(1000), "meet: as the mod runs it: only a place that is told, in the host's region and near him");
     Check(!g_lf_wrong && !g_lift_dead && !g_spots.dead && !g_mt_odd, "meet: the game's functions got what they expect, and nothing of it broke");
 
     g_spots = BesidePlaces{}, g_lift = Lift{}, g_ship_one.mine[0] = ship_was;

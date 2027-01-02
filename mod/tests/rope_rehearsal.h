@@ -11,7 +11,8 @@ struct RpWorld {
         BYTE node[kRpNodes * kRopeNode];
         float each[kRpNodes];
         float answer[kRpNodes][4];
-        int late, steps, one_hand;
+        int late, steps, one_hand, throws;
+        float thrown[6];
         bool skipped_a_step;
     } a[3];
 };
@@ -68,6 +69,17 @@ static void RpStep(RpWorld::Anchor& a) {
     if ((p[0x710] & 0x48) != 0x48 || Rd<BYTE*>(a.b, 0x430) != a.thing + 0x20) return;
     if (!a.b[0x8A1] && !(p[0x710] & 1)) return;
     ++a.steps;
+    if (p[0x708] && !(p[0x710] & 4)) {
+        memcpy(a.thrown, p + 0xE0, 20), a.thrown[5] = p[0x711] & 1 ? Rd<float>(p, 0x70C) : 0, ++a.throws;
+        p[0x711] &= ~1, Put4(p, 0x70C, 0), p[0x708] = 0, a.card[0x455E] = 0, a.late = 0;
+        for (int i = 1; i < kRpNodes; ++i) {
+            float* const at = RpAt(a.node, i);
+            at[0] = Rd<float>(p, 0x5F0) + a.thrown[0] * 0.5f * static_cast<float>(i), at[1] = Rd<float>(p, 0x5F4) + a.thrown[1] * 0.5f * static_cast<float>(i), at[2] = Rd<float>(p, 0x5F8) - 1;
+        }
+        reinterpret_cast<void (*)(BYTE*, int)>(g_img + kRopeClean)(s, 0);
+        a.b[0x8A1] = 0;
+        return;
+    }
     if (Rd<uint32_t>(p, 0x1A4) & 4) {
         if (a.card[0x455E])
             for (int i = 1; i < Rd<int>(p, 0x198); ++i) memcpy(RpAt(a.node, i), a.answer[i], 16);
@@ -226,6 +238,8 @@ static void RopeRehearsal(BYTE* img) {
         if (on >= 0) guest.a[on].part[0x710] &= ~1, Put(guest.a[on].part, 0x80, 0);
         on = -1, state = 1, run(7);
     };
+    const auto goes = [&] { shown = false, run(12), drop(), shown = true, run(12); };
+    const auto lies = [&] { run(static_cast<int>(kRopeFlies * 60) + 2); };
     const auto through = [&](const RpWorld::Anchor& a) {
         const double(*const h)[3] = past[(at - kLag + 64) % 64];
         const int na = Rd<int>(a.part, 0x604), nb = Rd<int>(a.part, 0x608), low = na > nb ? na : nb;
@@ -291,19 +305,35 @@ static void RopeRehearsal(BYTE* img) {
     }
     drop(), run(12);
     Check(!g_rope.taken_by_him, "rope: he is off it: my Sam may take it again");
-    Check(RpSame(a, before.a[0]) && !a.b[0x8A1] && g_rope.phase == 0, "rope: he lets go: byte by byte what it was before, and it sleeps");
+    const float way_x = static_cast<float>(hand[0][0] - 100), way_y = static_cast<float>(hand[0][1] - 50), way_long = sqrtf(way_x * way_x + way_y * way_y);
+    const bool thrown = g_rope.phase == 3 && g_rope.throws == 1 && a.throws == 1 && fabsf(a.thrown[0] - way_x / way_long) < 0.01f && fabsf(a.thrown[1] - way_y / way_long) < 0.01f && !a.thrown[2] && fabsf(a.thrown[4] - way_long) < 0.05f && a.thrown[5] == 1;
+    if (!thrown) printf("      (phase %d, throws %d %d, %.3f %.3f %.3f %.3f %.3f %.3f for %.3f %.3f %.3f)\n", g_rope.phase, g_rope.throws, a.throws, a.thrown[0], a.thrown[1], a.thrown[2], a.thrown[3], a.thrown[4], a.thrown[5], way_x / way_long, way_y / way_long, way_long);
+    Check(thrown, "rope: he lets go: it is thrown away from the anchor, the way he hung, once, by the game's own throw");
+    static BYTE landed[sizeof(a.node)];
+    memcpy(landed, a.node, sizeof(landed));
+    lies();
+    const int asleep_at = a.steps;
+    run(30);
+    Check(g_rope.phase == 0 && !a.b[0x8A1] && a.steps == asleep_at && !(Rd<uint32_t>(a.part, 0x1B8) & 0x202) && !Rd<void*>(a.part, 0x80) && !(a.part[0x710] & 1) && !memcmp(landed, a.node, sizeof(landed)), "rope: five seconds later nobody holds it, it lies where it has landed, and it sleeps");
     grab(0), run(20);
     const bool twice = through(a);
     drop(), run(12);
-    Check(twice && RpSame(a, before.a[0]), "rope: the same rope a second time");
+    const bool thrown_too = g_rope.phase == 3 && a.throws == 2;
+    lies(), run(12);
+    Check(twice && thrown_too && g_rope.phase == 0 && !a.b[0x8A1], "rope: the same rope a second time");
+    fresh(), memcpy(static_cast<void*>(&before), &host, sizeof(host));
+    grab(0), run(20);
+    const bool held_it = through(a);
+    goes();
+    Check(held_it && !a.throws && RpSame(a, before.a[0]) && !a.b[0x8A1] && g_rope.phase == 0, "rope: he is gone without letting go: byte by byte what it was before, and it sleeps");
     for (RpWorld* w : {&host, &before}) Put4(w->a[0].part, 0x1A4, 0x24);
     bool never_back = true;
-    for (int i = 0; i < 4; ++i) grab(0), run(20 + i), drop(), run(12), a.b[0x8A1] = 1, run(6), never_back = never_back && RpSame(a, before.a[0]);
-    Check(never_back, "rope: an answer of the graphics card that comes after he let go does not bring his shape back");
+    for (int i = 0; i < 4; ++i) grab(0), run(20 + i), goes(), a.b[0x8A1] = 1, run(6), never_back = never_back && RpSame(a, before.a[0]);
+    Check(never_back, "rope: an answer of the graphics card that comes after he is gone does not bring his shape back");
 
     woken = true, grab(0), run(20);
     const bool awake = through(a) && g_rope.phase == 2 && Rd<int>(a.part, 0x580) == 2;
-    woken = false, drop(), run(12);
+    woken = false, goes();
     Check(awake, "rope: also when the game wakes the rope in every step he holds it with both hands");
     {
         BYTE keep_remove[14];
@@ -326,24 +356,27 @@ static void RopeRehearsal(BYTE* img) {
         grab(2), run(20);
         const int he = to_go(2);
         drop(), run(12);
+        const int flies = to_go(2);
+        lies();
         host.a[2].part[0x710] |= 1;
         const int me = to_go(2);
         host.a[2].part[0x710] &= ~1;
         const int nobody = to_go(2);
         g_rope.on = on_was;
         PutBack(img + kBuildRemove, keep_remove, 14);
-        Check(!he && !me && nobody == 1, "rope: an anchor somebody hangs on is not taken away under him, neither under the other player nor under me; afterwards it goes");
+        Check(!he && !flies && !me && nobody == 1, "rope: an anchor somebody hangs on is not taken away under him, neither under the other player nor under me; afterwards it goes");
     }
 
+    fresh(), memcpy(static_cast<void*>(&before), &host, sizeof(host));
     grab(1), run(20);
     const bool mine = through(host.a[1]) && g_rope.his[0].whose == 2 && g_rope.number == 11500;
-    drop(), run(12), grab(2), run(20);
+    goes(), grab(2), run(20);
     const bool his = through(host.a[2]) && g_rope.his[0].whose == 1 && g_rope.number == 12050 && !g_rope.by_place;
-    drop(), run(12);
+    goes();
     Check(mine && his && RpSame(host.a[1], before.a[1]) && RpSame(host.a[2], before.a[2]), "rope: the anchor is found by its number: the game's own, one I built, one he built");
     mapped = false, grab(2), run(20);
     const bool by_place = through(host.a[2]) && g_rope.by_place == 1;
-    drop(), run(12);
+    goes();
     PutD(host.a[2].b, 0x130, 303), grab(2), run(60);
     const bool nowhere = !g_rope.phase && g_rope.no_anchor == 1;
     drop(), run(12), PutD(host.a[2].b, 0x130, 300);
@@ -396,7 +429,7 @@ static void RopeRehearsal(BYTE* img) {
     const bool shape = !memcmp(host.a[0].b + kRopeShape, before.a[0].b + kRopeShape, kRopeShapeBytes) && !memcmp(host.a[0].node, before.a[0].node, sizeof(before.a[0].node)) && !g_rope.phase;
     run(20), Put(host.a[0].b, 0x430, U(host.a[0].thing + 0x20)), memcpy(host.a[0].part, before.a[0].part, sizeof(before.a[0].part)), run(60);
     const bool taken_again = through(host.a[0]);
-    drop(), run(12);
+    goes();
     Check(shape && taken_again && RpSame(host.a[0], before.a[0]), "rope: its anchor is unloaded under him: the kept shape is the old one; it comes back, and he hangs on it again");
     grab(0), run(20), host.all[0] = nullptr, memcpy(static_cast<void*>(&before.a[0]), &host.a[0], sizeof(before.a[0]));
     const int gone = g_rope.gone;

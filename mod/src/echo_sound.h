@@ -67,6 +67,8 @@ struct HisLoop {
     float fixed;
     bool guitar;
     LONG64 born;
+    bool part;
+    volatile float now;
     bool timed;
     float speed, wrote;
     float at[3];
@@ -337,11 +339,12 @@ inline bool IsGuitar(const BYTE* sound) {
     const char* const name = sound ? Rd<const char*>(sound, 0xB0) : nullptr;
     return name && !strncmp(name, "sd_sfx_wpn_p_gtr", 16);
 }
-inline void FadeHis(BYTE* inst, bool lasting, const BYTE* joint) {
+inline void FadeHis(BYTE* inst, bool lasting, const BYTE* joint, bool part) {
     BYTE* handle = Rd<BYTE*>(inst, 0x178);
     const BYTE* const its = Loaded(handle);
     float far_full = 0.25f;
-    const float own = Rd<float>(inst, 0x124), reach = Reach(its), far_reach = ReachAt(its, &far_full);
+    float own = Rd<float>(inst, 0x124);
+    const float reach = Reach(its), far_reach = ReachAt(its, &far_full);
     if (!IsHis(inst) || !Finite(own) || own < 0 || own > 4) {
         if (t_for_him) InterlockedIncrement(&g_voices.odd);
         return;
@@ -350,13 +353,15 @@ inline void FadeHis(BYTE* inst, bool lasting, const BYTE* joint) {
     const float fixed = joint && me ? SoundAway(me, joint) : -1;
     if (fixed >= 0) InterlockedIncrement(&g_voices.own_faded);
     const float heard = fixed >= 0 ? Loudness(fixed, far_reach, far_full) : Loudness(g_voices.away, reach);
+    part = part && g_loudness.on && !BrokenOnPurpose(kBreakShortLevel);
+    if (part) own = 1;
     const float now = g_voices.dead ? 0 : own * heard;
     memcpy(inst + 0x124, &now, 4);
     InterlockedIncrement(&g_voices.faded);
     if (!lasting) return;
     for (HisLoop& l : g_voices.his) {
         if (InterlockedCompareExchangePointer(reinterpret_cast<void* volatile*>(&l.inst), reinterpret_cast<void*>(1), nullptr)) continue;
-        l.handle = handle, l.own = own, l.reach = reach, l.far_reach = far_reach, l.far_full = far_full, l.fixed = fixed, l.timed = its && its[0x77], l.speed = l.wrote = 0, l.born = Clock(), l.guitar = IsGuitar(its);
+        l.handle = handle, l.own = own, l.reach = reach, l.far_reach = far_reach, l.far_full = far_full, l.fixed = fixed, l.part = part, l.now = now, l.timed = its && its[0x77], l.speed = l.wrote = 0, l.born = Clock(), l.guitar = IsGuitar(its);
         if (fixed >= 0) memcpy(l.at, joint + 16 + 48, 12);
         if (l.timed) PaceHis(inst, &l.speed, &l.wrote);
         MemoryBarrier();
@@ -381,10 +386,11 @@ inline void HushHis() {
     const float nothing = 0;
     for (HisLoop& l : g_voices.his) {
         BYTE* inst = l.inst;
-        if (inst > reinterpret_cast<BYTE*>(1) && Rd<BYTE*>(inst, 0x178) == l.handle && IsHis(inst)) memcpy(inst + 0x124, &nothing, 4);
+        if (inst > reinterpret_cast<BYTE*>(1) && Rd<BYTE*>(inst, 0x178) == l.handle && IsHis(inst)) l.now = nothing, memcpy(inst + 0x124, &nothing, 4);
     }
 }
 inline void ForgetHis(void* inst) {
+    HushNoMore(inst);
     EndShot(inst);
     for (HisLoop& l : g_voices.his)
         if (l.guitar && l.inst == inst && InterlockedIncrement(&g_voices.guitar_told) <= 60) {
@@ -402,6 +408,32 @@ inline void MoveHis(const BYTE* inst, const float* seen) {
         l.fixed = seen[0] * seen[0] + seen[1] * seen[1] + seen[2] * seen[2] > kOwnPlace * kOwnPlace ? 0.0f : -1.0f;
     }
 }
+inline void LevelHook(BYTE* inst, float step) {
+    if (inst && !g_loudness.dead && !BrokenOnPurpose(kBreakShortLevel)) __try {
+            const float none = 0;
+            if (Hushed(inst)) memcpy(inst + 0x124, &none, 4);
+            else if (Rd<uint16_t>(inst, 0x60) & 1 && Rd<float>(inst, 0x124) > 0)
+                for (HisLoop& l : g_voices.his) {
+                    if (l.inst != inst) continue;
+                    if (!l.part) break;
+                    const float now = l.now;
+                    memcpy(inst + 0x124, &now, 4), InterlockedIncrement(&g_loudness.set);
+                    break;
+                }
+        } __except (FeatureFault(GetExceptionInformation(), &g_loudness.dead, "how loud his sounds are")) {
+        }
+    reinterpret_cast<void (*)(BYTE*, float)>(g_loudness.hook.call_original)(inst, step);
+}
+constexpr BYTE kLevelBytes[] = {0x48, 0x8B, 0xC4, 0x55, 0x53, 0x56, 0x57, 0x48, 0x8D, 0x68, 0xA1, 0x48, 0x81, 0xEC, 0xE8, 0x00};
+constexpr BYTE kLevelUsed[] = {0xC5, 0xF2, 0x59, 0x83, 0x24, 0x01, 0x00, 0x00}, kLevelPart[] = {0xC5, 0xFA, 0x11, 0x85, 0x24, 0x01, 0x00, 0x00};
+inline void PrepareLevel(NearPage& page) {
+    g_loudness.ready = SameBytes(kLevel, kLevelBytes, 16) && SameBytes(0x2693F1D, kLevelUsed, 8) && SameBytes(0x26940F7, kLevelUsed, 8) && SameBytes(0x1EF473, kLevelPart, 8) &&
+                    g_loudness.hook.Prepare(page, g_echo.base + kLevel, reinterpret_cast<const void*>(&LevelHook), 7);
+}
+inline void OpenLevel() { g_loudness.on = g_loudness.ready && g_loudness.hook.Enable(); }
+inline void CloseLevel() {
+    if (g_loudness.on) g_loudness.hook.Disable(), g_loudness.on = false;
+}
 inline void FadeLoops() {
     for (HisLoop& l : g_voices.his) {
         BYTE* inst = l.inst;
@@ -412,7 +444,8 @@ inline void FadeLoops() {
         }
         const BYTE* const me = static_cast<const BYTE*>(g_echo.sam_entity);
         const float now = l.own * (l.fixed >= 0 ? Loudness(me ? PlaceAway(me, l.at) : l.fixed, l.far_reach, l.far_full) : Loudness(g_voices.away, l.reach));
-        memcpy(inst + 0x124, &now, 4);
+        l.now = now;
+        if (!l.part) memcpy(inst + 0x124, &now, 4);
         if (l.timed) PaceHis(inst, &l.speed, &l.wrote);
     }
 }
@@ -577,6 +610,7 @@ inline void PlaySounds(BYTE* sam) {
             if (own >= 0) ++v.own_place;
             if (own >= kHearing) ++v.far_heard;
             if (!v.told) Event("sounds: playing his first one");
+            ModAsks(comp, sound);
             reinterpret_cast<void (*)(BYTE*, BYTE*, uint32_t, const BYTE*, const BYTE*)>(g_echo.base + kPlayOnce)(comp, sound, HisFlags(s.who), s.joint, s.shape);
             if (!v.told) v.told = true, Event("sounds: played");
             ++(s.voice ? v.grunts : v.played);
@@ -611,7 +645,7 @@ inline void PlaySounds(BYTE* sam) {
             if (n.id < 0) {
                 n.played = true;
             } else {
-                if (n.id < kDirectId) Call<void>(kStartLoop, comp, n.id);
+                if (n.id < kDirectId) ModAsks(comp, sound), Call<void>(kStartLoop, comp, n.id);
                 ++v.running, ++v.loops;
                 if (own >= 0) ++v.own_place;
                 if (own >= kHearing) ++v.far_heard;
@@ -637,6 +671,7 @@ template <class F> inline void LogSounds(F log) {
         "from his contacts %ld (0: the game makes a contact's sound later and not through a sound part, so nothing of the mod turns it down) | "
         "sounds of things I threw that were not sent: %ld too far from me, %ld with an enemy's name while the thing had no number",
         v.own_place, v.far_heard, v.own_faded, v.held, g_ears.marks_full, g_ears.contact_sounds, v.thing_far, v.thing_unnumbered);
+    log("how loud his sounds are%s%s: set where the game works it out %ld times | kept silent %ld (no room %ld)", g_loudness.on ? "" : " (OFF: the game's code differs)", g_loudness.dead ? " (OFF AFTER A FAULT)" : "", g_loudness.set, g_loudness.hushed, g_loudness.no_room);
     log("his sounds in slow motion: speeds changed %ld, steps of sounds with a clock of their own at his pace %ld%s", g_pace.set, g_pace.graphs,
         g_pace.dead ? " (OFF AFTER A FAULT)" : g_pace.on ? "" : " (clocks OFF, DIFFERENT CODE)");
     LogDirect(log);

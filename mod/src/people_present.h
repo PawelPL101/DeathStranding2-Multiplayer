@@ -4,6 +4,7 @@ namespace ds2coop {
 
 constexpr uint32_t kPersonOff = 0x1AF4700, kPersonSwitch = 0x1BCD510, kRouteOpen = 0x1BB0900, kTypeRoute = 0x4473A80;
 constexpr int kRoutes = 32;
+constexpr uint32_t kMechOff = 0x1BCD590;
 
 struct Present {
     volatile LONG64 on_there[kPeople] = {}, off_there[kPeople] = {};
@@ -13,12 +14,21 @@ struct Present {
     LONG64 looked = 0;
     int told_on = 0, told_off = 0, same = 0, only_there = 0, only_here = 0;
     int routes_open = 0, routes_shut = 0, sent_out = 0;
-    Detour hook, route_hook;
+    Detour hook, route_hook, mech_hook;
+    bool mechs = false;
 };
 inline Present g_present;
 
 inline bool PersonOffHere(const BYTE* low) {
     const auto asks = reinterpret_cast<bool (*)(const BYTE*)>(g_present.hook.call_original);
+    return asks ? asks(low) : false;
+}
+inline bool IsCampMech(const BYTE* low) {
+    const SneakKind* const k = SneakOf(low);
+    return k && k->stands;
+}
+inline bool MechOffHere(const BYTE* low) {
+    const auto asks = reinterpret_cast<bool (*)(const BYTE*)>(g_present.mech_hook.call_original);
     return asks ? asks(low) : false;
 }
 inline bool RouteOpenHere(const BYTE* route) {
@@ -41,7 +51,7 @@ inline const BYTE* RouteOf(const BYTE* low) {
 }
 inline uint32_t PresentMarks(const BYTE* low) {
     if (!g_present.on || g_present.dead) return 0;
-    if (!IsBandit(low)) return kMarkThere;
+    if (!IsBandit(low)) return g_present.mechs && IsCampMech(low) && MechOffHere(low) ? kMarkLeftOut : kMarkThere;
     if (IsWarrior(low)) return low[0x68] & 4 ? kMarkLeftOut : kMarkThere;
     if (!IsPorter(low)) return PersonOffHere(low) ? kMarkLeftOut : kMarkThere;
     const BYTE* const route = RouteOf(low);
@@ -71,6 +81,21 @@ inline bool PersonOffHook(const BYTE* low) {
         const int there = body && AsksOnlyTheStory(low) ? PresentThere(g_present, Rd<uint64_t>(body, 0x320)) : 0;
         if (there) off = there < 0;
         InterlockedIncrement(&g_present.asked);
+        if (off != here) InterlockedIncrement(off ? &g_present.turned_off : &g_present.turned_on);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        InterlockedExchange(&g_present.dead, 1), InterlockedExchange(&g_present.running, 0);
+        return here;
+    }
+    return off;
+}
+inline bool MechOffHook(const BYTE* low) {
+    const bool here = MechOffHere(low);
+    if (!g_present.running || BrokenOnPurpose(kBreakMechCamps)) return here;
+    bool off = here;
+    __try {
+        const BYTE* const body = Rd<const BYTE*>(low, 0x48);
+        const int there = body && IsCampMech(low) && StandsOf(low) != 3 ? PresentThere(g_present, Rd<uint64_t>(body, 0x320)) : 0;
+        if (there) off = there < 0;
         if (off != here) InterlockedIncrement(off ? &g_present.turned_off : &g_present.turned_on);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         InterlockedExchange(&g_present.dead, 1), InterlockedExchange(&g_present.running, 0);
@@ -125,7 +150,7 @@ inline void ReadPresent(Present& p, const Puppets& u, const People& people) {
     p.told_on = p.told_off = p.same = p.only_there = p.only_here = 0;
     for (int i = 0; i < kPeople; ++i) {
         const Person& who = people.mine[i];
-        const int there = who.state == 2 && who.kind >> 8 && who.kind >> 8 < kSneakType ? PuppetThere(u, people, i) : -1;
+        const int there = who.state == 2 && who.kind >> 8 && who.kind >> 8 <= kSneakType ? PuppetThere(u, people, i) : -1;
         const uint32_t his = there >= 0 ? u.his[there].marks & (kMarkLeftOut | kMarkThere) : 0, mine = u.mine[i].id == who.id ? u.mine[i].marks & (kMarkLeftOut | kMarkThere) : 0;
         const bool porter = who.kind >> 8 == kPorterType + 1;
         InterlockedExchange64(&p.on_there[i], his == kMarkThere && !porter ? static_cast<LONG64>(who.id) : 0);
@@ -182,16 +207,21 @@ inline void PreparePresent(NearPage& page) {
     for (const auto& k : known) same = same && !memcmp(g_echo.base + k.at, k.bytes, k.n);
     same = same && Rd<const BYTE*>(g_echo.base, kBanditLowVtable + 0x260) == g_echo.base + kPersonSwitch && Rd<const BYTE*>(g_echo.base, kBanditLowVtable + 0x268) == g_echo.base + kPersonOff;
     p.on = same && p.hook.Prepare(page, g_echo.base + kPersonOff, reinterpret_cast<const void*>(&PersonOffHook), 6) && p.route_hook.Prepare(page, g_echo.base + kRouteOpen, reinterpret_cast<const void*>(&RouteOpenHook), 5);
+    static constexpr BYTE mech[16] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x81, 0x88, 0x00, 0x00, 0x00, 0x48, 0x8B, 0xD9}, asked[6] = {0xFF, 0x90, 0x60, 0x02, 0x00, 0x00};
+    p.mechs = p.on && !memcmp(g_echo.base + kMechOff, mech, sizeof(mech)) && !memcmp(g_echo.base + 0x1BCC68D, asked, sizeof(asked));
+    for (const SneakKind& k : kSneakKinds) p.mechs = p.mechs && (!k.stands || Rd<const BYTE*>(g_echo.base, k.vtable + 0x268) == g_echo.base + kMechOff);
+    p.mechs = p.mechs && p.mech_hook.Prepare(page, g_echo.base + kMechOff, reinterpret_cast<const void*>(&MechOffHook), 6);
 }
-inline void ClosePresent() { g_present.hook.Disable(), g_present.route_hook.Disable(), ForgetPresent(g_present), g_present.on = false; }
+inline void ClosePresent() { g_present.hook.Disable(), g_present.route_hook.Disable(), g_present.mech_hook.Disable(), ForgetPresent(g_present), g_present.on = false; }
 inline void OpenPresent() {
     if (g_present.on && !(g_want_apart && g_present.hook.Enable() && g_present.route_hook.Enable())) ClosePresent();
+    if (g_present.on && g_present.mechs && !g_present.mech_hook.Enable()) g_present.mechs = false;
 }
 inline void LogPresent() {
     const Present& p = g_present;
     if (!g_log_now || !(g_two_pcs || p.dead)) return;
-    g_log_now("people the story puts there%s%s%s: the host has %d and leaves out %d | my story says the same for %d, would leave out %d of his, would add %d | put there for him %ld times, left out for him %ld times, of %ld asked",
-              p.on ? "" : " (OFF: the game's code differs)", p.dead ? " (OFF AFTER A FAULT)" : "", p.running ? "" : " (my own story counts)", p.told_on, p.told_off, p.same, p.only_there, p.only_here, p.turned_on, p.turned_off, p.asked);
+    g_log_now("people the story puts there%s%s%s%s: the host has %d and leaves out %d | my story says the same for %d, would leave out %d of his, would add %d | put there for him %ld times, left out for him %ld times, of %ld asked",
+              p.on ? "" : " (OFF: the game's code differs)", p.dead ? " (OFF AFTER A FAULT)" : "", p.running ? "" : " (my own story counts)", p.mechs ? "" : " (NOT THE MECHS: the game's code differs)", p.told_on, p.told_off, p.same, p.only_there, p.only_here, p.turned_on, p.turned_off, p.asked);
     g_log_now("porters: the host's routes open %d, shut %d | opened for him %ld times, shut for him %ld times | brought out because the other PC has them out %d", p.routes_open, p.routes_shut, p.opened, p.shut, p.sent_out);
 }
 

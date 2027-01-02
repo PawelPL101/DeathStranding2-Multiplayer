@@ -1,5 +1,4 @@
 #!/bin/bash
-# the host goes into the world, the joiner stays at the title: for the menus
 cd "$(dirname "$0")/.."
 if tasklist | grep -qi "ds2.exe"; then echo "a game runs already"; exit 1; fi
 (./build/st2-testenv.exe run title > build/title.txt 2>&1 &)

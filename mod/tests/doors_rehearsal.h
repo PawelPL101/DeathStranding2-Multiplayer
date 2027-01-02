@@ -24,6 +24,9 @@ static void DoorsRehearsal(BYTE* img) {
     const size_t used = page.used;
     Check(all.on && !all.no_room && held[0].written && held[1].written && held[2].written, "doors: the game's code is as it was read");
     all.hides.Disable(), all.moves.Disable(), all.meets.Disable();
+    const BYTE place_own[16] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48};
+    BYTE place_now[16];
+    memcpy(place_now, img + kPlaceEntity, 16), PutBack(img + kPlaceEntity, place_own, 16);
     bool off = true;
     for (const uint32_t at : {kStationHides, 0x1E8AA64u, 0x1E8AA77u, 0x1E8A561u, 0x1E8A90Bu, 0x1E8A917u, 0x1E8B2B8u, kPlateUpdate, 0xBF2DA2u, 0xBF2DB0u, kPlaceEntity, kQueryMeets, 0x2440955u, kEntityBody, kBodyLayerSet, kBodyBox, kPlayerTo}) {
         const BYTE was = img[at], other = static_cast<BYTE>(was ^ 1);
@@ -32,7 +35,7 @@ static void DoorsRehearsal(BYTE* img) {
     Check(off, "doors: one byte that differs, and only this part stays off");
     page.used = NearPage::kSize - 8, PrepareDoors(page);
     Check(!all.on && all.no_room && page.used == NearPage::kSize - 8, "doors: no room for it, and it stays off");
-    page.used = used;
+    page.used = used, PutBack(img + kPlaceEntity, place_now, 16);
 
     const LONG64 f = g_echo.freq, tick = f / 60;
     static Doors host, guest;
@@ -176,12 +179,15 @@ static void DoorsRehearsal(BYTE* img) {
     const double from[3] = {0, 0, -1};
     float go[4] = {9, 0, 0, 0}, wants[4] = {1, 2, 3, 4}, front[4] = {0, 1, 0, 0}, top[4] = {0, 0, 1, 0}, got[4];
     BYTE walker[0x50] = {};
-    Put(walker, 0x48, U(g_echo.sam_entity));
+    static BYTE my_own[0x400];
+    void* const sam_was = g_echo.sam_entity;
+    g_echo.sam_entity = my_own, Put(walker, 0x48, U(my_own));
     const bool other_one = !ShaftStep(body, 0.016f, {from, go, wants, front, top}, got) && go[0] == 9;
     const bool mine = g_echo.sam_entity && ShaftStep(walker, 0.016f, {from, go, wants, front, top}, got) == false && go[0] == 9;
     go[0] = 5;
     const bool stops = ShaftStep(walker, 0.016f, {from, go, wants, front, top}, got) && fabsf(go[0] - 3.6f) < 1e-5f && got[0] < wants[0];
     const bool fault = !ShaftStep(reinterpret_cast<const BYTE*>(0x10), 0.016f, {from, go, wants, front, top}, got) && all.dead;
+    g_echo.sam_entity = sam_was;
     Check(other_one && mine && stops && fault, "shaft: only my own Sam is stopped, and a fault switches this part off while the game walks on");
     all = {}, all.hides = held[0], all.moves = held[1], all.meets = held[2], all.on = all.hides.Enable() && all.moves.Enable() && all.meets.Enable();
 }

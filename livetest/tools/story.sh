@@ -1,5 +1,4 @@
 #!/bin/bash
-# story.sh NAME [GUESTNAME] : host with .scratch-keep/story-saves/NAME.dat, guest with the usual save (or GUESTNAME); both hidden, waits until both are in
 cd "$(dirname "$0")/.."; S=../.scratch-keep/story-saves
 [ -f "$S/$1.dat" ] || { echo "no save $1"; exit 1; }
 ./build/st2-testenv.exe stop > /dev/null 2>&1; for i in $(seq 1 20); do tasklist | grep -qi "ds2.exe" || break; sleep 1; done

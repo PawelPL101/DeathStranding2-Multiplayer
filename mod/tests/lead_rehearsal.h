@@ -182,8 +182,10 @@ static void LeadRehearsal(BYTE* img) {
     int through = 0;
     const auto bad = [&](auto change) { LeadPose y = good; change(y), through += GoodLeadPose(y); };
     bad([](LeadPose& y) { y.at[1] = 200000000; }), bad([](LeadPose& y) { y.name = 0; }), bad([](LeadPose& y) { y.what = 80 << 8 | 7; }), bad([](LeadPose& y) { y.what = 0; }), bad([](LeadPose& y) { y.what = 5000 << 8; }), bad([](LeadPose& y) { y.time = 0; });
-    bad([](LeadPose& y) { y.what |= 0x20; });
-    Check(finite && GoodLeadPose(good) && !through, "led: whatever words come, they are a turn and a place that a body can have; and what makes no sense is refused");
+    bad([](LeadPose& y) { y.what |= 0x80; });
+    LeadPose known_bits = good;
+    known_bits.what |= kPoseRides | kPoseFalls | kPoseBound;
+    Check(finite && GoodLeadPose(good) && GoodLeadPose(known_bits) && !through, "led: whatever words come, they are a turn and a place that a body can have; and what makes no sense is refused");
 
     PreparePeople(), PreparePuppets();
     NearPage page;
@@ -292,7 +294,7 @@ static void LeadRehearsal(BYTE* img) {
         for (LdAir& a : g_ld_air[side])
             if (!a.bytes) return a.bytes = n, memcpy(a.data, p, static_cast<size_t>(n)), void(a.due = now + f * (30 + LdAny() % 30) / 1000);
     };
-    struct Seen { int looks, led, off; double place, angle, jump, late; } seen = {};
+    struct Seen { int looks, led, off, near_by, far_off; double place, angle, jump, late; } seen = {};
     double before[kLdMost][2] = {}, when_before[kLdMost] = {};
     const auto look = [&] {
         for (int i = 0; i < guest.count; ++i) {
@@ -323,7 +325,9 @@ static void LeadRehearsal(BYTE* img) {
                 }
             }
             const double place = best - turn * 0.01;
-            seen.place = place > seen.place ? place : seen.place, seen.angle = turn > seen.angle ? turn : seen.angle, seen.late += late, seen.off += turn > 2.5;
+            seen.place = place > seen.place ? place : seen.place, seen.angle = turn > seen.angle ? turn : seen.angle, seen.late += late;
+            const bool near_by = hypot(Rd<double>(host.body[there], 0xE8) - guest_x, Rd<double>(host.body[there], 0xF0) - 50) < 69;
+            seen.near_by += near_by, (near_by ? seen.off : seen.far_off) += turn > 2.5;
             if (before[i][0]) {
                 const double hop = sqrt((x - before[i][0]) * (x - before[i][0]) + (y - before[i][1]) * (y - before[i][1]));
                 seen.jump = hop > seen.jump ? hop : seen.jump;
@@ -385,10 +389,10 @@ static void LeadRehearsal(BYTE* img) {
     run(20);
     int all = 0;
     for (int i = 0; i < 12; ++i) all += led(g[i]);
-    printf("      led: %d of 12 | place %.3f m, joints %.2f degrees at most (more than 2.5 in %.2f%%), biggest step %.3f m, shown %.0f ms late | told apart %.2f m, at most %.2f | news %.0f ms, need %.0f ms\n", all, seen.place, seen.angle, 100.0 * seen.off / (seen.led + 1), seen.jump, seen.late * 1000 / (seen.led + 1),
+    printf("      led: %d of 12 | place %.3f m, joints %.2f degrees at most (more than 2.5 in %.2f%%), biggest step %.3f m, shown %.0f ms late, %d looks nearer than 70 m | told apart %.2f m, at most %.2f | news %.0f ms, need %.0f ms\n", all, seen.place, seen.angle, 100.0 * seen.off / (seen.near_by + 1), seen.jump, seen.late * 1000 / (seen.led + 1), seen.near_by,
            gl.apart.Mean(), gl.apart.most, gl.wait.Mean() * 1000, gl.led[0].need * 1000);
     Check(sound && gl.now == 12 && all == 12 && begun == 12 && gl.taken == 12, "led: all twelve near the other player are led, begun once and never let go, over a line that loses one packet in fifty");
-    Check(seen.led > 12000 && seen.place < 0.05 && seen.off * 20 < seen.led && seen.angle < 15, "led: each of them stands where the host's one stood a moment ago, to 5 cm, and in his pose, to 2.5 degrees in 19 of 20 looks");
+    Check(seen.led > 12000 && seen.near_by > 12000 && seen.place < 0.05 && seen.off * 20 < seen.near_by && seen.angle < 15, "led: each of them stands where the host's one stood a moment ago, to 5 cm, and in his pose, to 2.5 degrees in 19 of 20 looks nearer than 70 m");
     Check(seen.jump < 0.12 && seen.late < 0.5 * seen.led, "led: he walks smoothly between two messages, also after a lost packet (1.6 m in a second are 2.7 cm in a step), less than half a second late");
     Check(shots() == shots5 && acted() == acted5 && !gl.fought && gl.writes > 12000, "led: here his head makes no plan and does nothing, his feet take no step, and nothing in the game moves him against it");
     float own[12];
@@ -404,7 +408,11 @@ static void LeadRehearsal(BYTE* img) {
     if (!waits) printf("      led: waits %d, far %d, led %d\n", gl.no[static_cast<int>(LeadNo::Waits)], gl.no[static_cast<int>(LeadNo::Far)], gl.now);
     printf("      led: jumped %d seen %d, apart %.2f\n", gl.jumped, gl.jumped_seen, far_apart(h[1], g[1]));
     Check(waits && led(g[1]) && gl.jumped_seen >= 1 && far_apart(h[1], g[1]) < 1.5, "led: who would have to jump before my eyes waits three seconds to be out of sight, then jumps once");
-    Check(!led(g[0]) && gl.no[static_cast<int>(LeadNo::Far)] == 1 && guest.plans[g[0]] > 200, "led: more than 100 m from me he lives his own life");
+    Check(led(g[0]), "led: 120 m from me he is led too (until build 63 that ended at 100 m)");
+    camp(1), guest_x = 1005;
+    PutD(host.body[h[0]], 0xE8, 1283), memcpy(host.mover[h[0]] + 0xC38, host.body[h[0]] + 0xE8, 0x40), PutD(guest.body[g[0]], 0xE8, 1283), memcpy(guest.mover[g[0]] + 0xC38, guest.body[g[0]] + 0xE8, 0x40);
+    run(5);
+    Check(!led(g[0]) && gl.no[static_cast<int>(LeadNo::Far)] == 1 && guest.plans[g[0]] > 200, "led: more than 265 m from me he lives his own life");
 
     camp(8), run(4);
     const int before_end[2] = {guest.teleports[g[0]], guest.teleports[g[1]]}, held_shots = shots();
@@ -422,7 +430,7 @@ static void LeadRehearsal(BYTE* img) {
     printf("      led: after a pause: %d led, place %.3f, step %.3f, late %.0f ms\n", gl.now, seen.place, seen.jump, seen.late * 1000 / (seen.led + 1));
     Check(gl.now == 8 && seen.place < 0.05 && seen.jump < 0.12, "led: when the host's game goes on, after standing still for seconds, they are led again, as smoothly as before");
     lost_in = 4, camp(12), run(5), seen = {}, run(20);
-    printf("      led: one packet in four lost: %d led, begun %d, place %.3f, joints %.1f (%.1f%%), step %.3f, late %.0f ms, need %.0f ms\n", gl.now, gl.taken, seen.place, seen.angle, 100.0 * seen.off / (seen.led + 1), seen.jump, seen.late * 1000 / (seen.led + 1), gl.led[0].need * 1000);
+    printf("      led: one packet in four lost: %d led, begun %d, place %.3f, joints %.1f (%.1f%%), step %.3f, late %.0f ms, need %.0f ms\n", gl.now, gl.taken, seen.place, seen.angle, 100.0 * seen.off / (seen.near_by + 1), seen.jump, seen.late * 1000 / (seen.led + 1), gl.led[0].need * 1000);
     Check(gl.now >= 10 && gl.taken < 40 && seen.led > 9000 && seen.place < 3 && seen.jump < 0.3, "led: over a line that loses one packet in four they are led all the same, only later");
     lost_in = 50;
 
@@ -454,7 +462,7 @@ static void LeadRehearsal(BYTE* img) {
     const auto freed = [&](LeadNo w) { return gl.freed[static_cast<int>(w)]; };
     int not_led = 0;
     for (int i = 0; i < 7; ++i) not_led += !led(g[i]);
-    Check(not_led == 7 && gl.now == 5 && freed(LeadNo::Held) == 1 && freed(LeadNo::Scene) == 1 && freed(LeadNo::Riding) == 1 && freed(LeadNo::Aside) == 1 && freed(LeadNo::HisRides) == 1 && freed(LeadNo::Joints) == 1,
+    Check(not_led == 7 && gl.now == 5 && freed(LeadNo::MineDown) == 1 && !freed(LeadNo::Held) && freed(LeadNo::Scene) == 1 && freed(LeadNo::Riding) == 1 && freed(LeadNo::Aside) == 1 && freed(LeadNo::HisRides) == 1 && freed(LeadNo::Joints) == 1,
           "led: who is held, in a scene, riding on either PC, put aside, gone or of another build is let go, alone");
     Check(guest.teleports[g[0]] == teleports[0] && guest.teleports[g[1]] == teleports[1] && guest.teleports[g[2]] == teleports[2] && guest.teleports[g[6]] == teleports[6] + 1,
           "led: and whom my Sam or a scene has hold of is not torn out of it by being set down");
@@ -505,7 +513,9 @@ static void LeadRehearsal(BYTE* img) {
           "led: who falls there is seen lying here at once, falls here by the game's own hit within two seconds, and is led on while he falls");
     const auto carry = [&](double x) { PutD(host.body[h[1]], 0xE8, x), memcpy(host.mover[h[1]] + 0xC38, host.body[h[1]] + 0xE8, 0x40); };
     run(4);
-    Check(!led(g[1]) && freed(LeadNo::MineDown) == 1 && far_apart(h[1], g[1]) < 0.3, "led: four seconds later he lies there by himself, where he lies on the other PC");
+    const bool led_on = led(g[1]);
+    run(4);
+    Check(led_on && !led(g[1]) && freed(LeadNo::MineDown) == 1 && far_apart(h[1], g[1]) < 0.3, "led: eight seconds after he fell, and not before, he lies there by himself, where he lies on the other PC");
     host.down_pose[h[1]] = guest.down_pose[g[1]] = true, carry(1100), run(6);
     printf("      led: carried away: laid down %d, apart %.2f\n", gl.fallen_placed, far_apart(h[1], g[1]));
     Check(gl.fallen_placed == 1 && far_apart(h[1], g[1]) < 0.3, "led: who lies on both PCs and was carried away there is laid down there here too, once he lies still");
@@ -596,21 +606,26 @@ static void LeadRehearsal(BYTE* img) {
         g_pair.wire.pair.role = PairRole::Host, none_of_it += LeadInNow(true).follows && LeadInNow(true).tells, set();
         Check(tidy && on.world && on.follows && on.tells && on.theirs && none_of_it == 5, "led: after a fault all are set down by the game's own function; nothing is led while Disconnect saves, in a scene, without a line, or by a guest who is elsewhere");
         gl.dead = 0;
-        static char text[8][1400];
+        static char text[16][1400];
         static int lines;
         lines = 0;
         const auto kept_log = g_log_now;
         g_log_now = [](const char* format, ...) {
             va_list v;
-            va_start(v, format), _vsnprintf_s(text[lines++ % 8], _TRUNCATE, format, v), va_end(v);
+            va_start(v, format), _vsnprintf_s(text[lines++ % 16], _TRUNCATE, format, v), va_end(v);
         };
         gl.apart = {}, gl.most = 12, gl.apart.Add(0.5), gl.fought = 123456789, gl.writes = 1234567890, gl.brain_out = gl.mover_out = gl.shown = 12345678901;
         LogLead(), g_pair.wire.pair.role = PairRole::Host, LogLead(), set();
         size_t longest = 0;
-        for (int i = 0; i < 7; ++i) longest = strlen(text[i]) > longest ? strlen(text[i]) : longest;
-        for (int i = 0; i < 7; ++i) printf("      led: log: %s\n", text[i]);
+        int of_led = 0;
+        const char* last = "";
+        for (int i = 0; i < lines && i < 16; ++i) {
+            longest = strlen(text[i]) > longest ? strlen(text[i]) : longest;
+            if (!strncmp(text[i], "people led", 10)) ++of_led, last = text[i];
+            printf("      led: log: %s\n", text[i]);
+        }
         g_log_now = kept_log;
-        Check(lines == 7 && longest < 1000 && strstr(text[0], "0.50 m on average") && strstr(text[0], "123456789 of 1234567890") && strstr(text[6], "by this PC"), "led: the log says how many, how far apart and how often the game fought, in lines that fit");
+        Check(lines <= 16 && of_led == 7 && longest < 1000 && strstr(text[0], "0.50 m on average") && strstr(text[0], "123456789 of 1234567890") && strstr(last, "by this PC"), "led: the log says how many, how far apart and how often the game fought, in lines that fit");
         world = open = leads = calm = true, camp(4), run(4);
         const int led_before = gl.now;
         g_two_pcs = false, LeadStep(true), set();

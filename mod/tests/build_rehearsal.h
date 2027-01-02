@@ -157,7 +157,7 @@ static void BuildRehearsal(BYTE* img) {
     const float aslant[9] = {0.6f, 0.8f, 0, -0.8f, 0.6f, 0, 0, 0, 1};
     const int kinds[] = {3, 4, 6, 7, 0xA, 0xB, 0xC, 0xF, 0x10};
     for (int i = 0; i < 9; ++i) BdAdd(host, kinds[i], 1, BdNumber(host), 1000 + i * 10, aslant);
-    BdAdd(host, 3, 0, 500, 5000), BdAdd(host, 3, 2, BdNumber(host), 5010), BdAdd(host, 2, 1, BdNumber(host), 5020);
+    BdAdd(host, 3, 0, 500, 5000), BdAdd(host, 3, 2, BdNumber(host), 5010), BdAdd(host, 0xE, 1, BdNumber(host), 5020);
     BdAdd(guest, 3, 1, BdNumber(guest), 7000);
     run(240);
     bool same = theirs(guest) == 9;
@@ -205,7 +205,7 @@ static void BuildRehearsal(BYTE* img) {
     const auto bad = [&](int at, const void* v, size_t n) { Build x = b; memcpy(x.record + at, v, n), through += GoodBuild(x); };
     const double nan_d = NAN, far_d = 2e5;
     const float nan_f = NAN, two = 2;
-    const BYTE kind = 2, high = 40, owner = 2, level = 200;
+    const BYTE kind = 0xE, high = 40, owner = 2, level = 200;
     const uint32_t small_number = 5;
     const uint16_t area = 5;
     bad(0, &kind, 1), bad(0, &high, 1), bad(1, &level, 1), bad(2, &owner, 1), bad(6, &area, 2), bad(0xC, &small_number, 4), bad(0x10, &nan_d, 8), bad(0x20, &far_d, 8), bad(0x28, &two, 4), bad(0x44, &nan_f, 4), bad(0x68, &nan_f, 4);

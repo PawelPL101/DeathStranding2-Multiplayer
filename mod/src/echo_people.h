@@ -159,7 +159,8 @@ inline void NameOfPerson(const BYTE* low, const BYTE* body, uint32_t* name, Id* 
     *name = Rd<uint32_t>(low, 0x5C), *spot = SpotId(Rd<const BYTE*>(low, 0x60));
     if (!None(*spot)) return;
     uint64_t called[2];
-    memcpy(called, body + 0x288, 16);
+    const uint64_t sort = Rd<uint64_t>(body, 0x320) >> 56;
+    memcpy(called, body + (sort == 35 || sort == 36 ? 0x10 : 0x288), 16);
     if (!ds2more::CalledName(body, Rd<uint64_t>(body, 0x320), called) && !(called[0] | called[1])) return;
     memcpy(spot, called, 16);
     const uint64_t mixed = (called[0] ^ called[1]) * 0x9E3779B97F4A7C15ull;

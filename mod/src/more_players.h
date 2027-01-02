@@ -147,6 +147,17 @@ struct Table {
     void (*log)(const char*, ...) = nullptr;
 };
 inline Table g_table;
+struct RideHome {
+    void* v = nullptr;
+    void* weak[3] = {};
+    BYTE place[0x40] = {};
+    float life[3] = {};
+    unsigned area = 0, seats = 0;
+    LONG64 gone = 0, asked = 0, tried = 0;
+};
+inline RideHome g_ride_home[32];
+inline volatile LONG g_ride_homes_dead = 0;
+inline int g_homes_back = 0, g_homes_left = 0, g_homes_full = 0;
 
 inline bool SameOrder(const Order& a, const Order& b) {
     return a.part == b.part && a.calls == b.calls && a.partner == b.partner && a.local == b.local && a.port == b.port && a.his_port == b.his_port && a.home_only == b.home_only && a.player == b.player && a.steam == b.steam;

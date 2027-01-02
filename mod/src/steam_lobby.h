@@ -882,7 +882,7 @@ inline bool AgainOnline(const char* password) {
     strcpy_s(pick.password, password);
     return g_lan.online = true, g_lan.wants = PairRole::Join, true;
 }
-inline void LeavesChoice() { InviteOver(g_steam_lobby), g_steam_lobby.pick = {}; }
+inline void LeavesChoice() { g_steam_lobby.pick = {}; }
 inline void LeaveOnline() {
     if (g_lan.online) g_lan.wants = PairRole::Alone;
 }

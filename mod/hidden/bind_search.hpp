@@ -2,8 +2,6 @@
 // Includes code from Stranded Together 2 by TrollTaylor, https://github.com/TrollTaylor/stranded-together-2 (changed for Death Stranding 2: Multiplayer).
 // Copying or adapting this code, by a person or an AI agent: credit it in your README and notices. See NOTICE.md.
 #pragma once
-// Finds signatures ("48 8B ?? ?? 05") in a piece of code, all of them in one pass on the calling thread. This runs while Windows still sets the process
-// up (DllMain): a second thread would not start before that is done, and waiting for one would stop the game for ever.
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -27,8 +25,6 @@ struct Sig {
         return true;
     }
 };
-// A line of bindings.gen.inc. next: the signature is of an instruction that names the thing, with 4 bytes at disp, counted from next.
-// align: the game rounds what it names down to this, for the thing lies somewhere in a larger buffer.
 struct Known { const char* name = nullptr; std::uint32_t rva = 0; const char* sig = ""; std::uint32_t disp = 0, next = 0, align = 0; };
 inline const std::uint8_t* Target(const Known& k, const std::uint8_t* at) {
     if (k.next) {
@@ -40,11 +36,10 @@ inline const std::uint8_t* Target(const Known& k, const std::uint8_t* at) {
 }
 struct Wanted {
     Sig sig;
-    const std::uint8_t* at = nullptr;      // the first place
-    unsigned hits = 0;                     // 2: more than one
+    const std::uint8_t* at = nullptr;
+    unsigned hits = 0;
 };
 
-// Each signature is looked for by four of its bytes that stand together, the four that are rarest in the code.
 inline void SearchAll(std::vector<Wanted>& wanted, const std::uint8_t* text, std::size_t size) {
     const auto key = [](const std::uint8_t* p) { std::uint32_t v; std::memcpy(&v, p, 4); return v * 2654435761u >> 16; };
     struct Entry { Wanted* w; std::size_t off; };
@@ -61,7 +56,7 @@ inline void SearchAll(std::vector<Wanted>& wanted, const std::uint8_t* text, std
             if (best == n || common[key(&w.sig.bytes[i])] < common[key(&w.sig.bytes[best])]) best = i;
         }
         if (best < n) { const auto k = key(&w.sig.bytes[best]); table[k].push_back({&w, best}); any[k] = 1; }
-        else for (std::size_t i = 0; n && i + n <= size && w.hits < 2; ++i) hit(w, text + i);      // no four together: the slow way
+        else for (std::size_t i = 0; n && i + n <= size && w.hits < 2; ++i) hit(w, text + i);
     }
     for (std::size_t i = 0; i + 4 <= size; ++i) {
         const auto k = key(text + i);
@@ -70,4 +65,4 @@ inline void SearchAll(std::vector<Wanted>& wanted, const std::uint8_t* text, std
     }
 }
 
-} // namespace st2::bind
+}

@@ -20,7 +20,7 @@
 </div>
 
 > [!NOTE]
-> **This is unfinished work towards build 73.** Build 72 was played over the internet on 31 December and had a lot of bugs. Many of them are changed here, but this state has not been played by two people yet, and the full test run has not been done. Play with a copy of your saves.
+> **This is build 73, before two people have played it.** Build 72 was played over the internet on 31 December and had a lot of bugs. Most of them are fixed here and were tried in two hidden games on one PC, but not in a real session yet. Play with a copy of your saves.
 
 A free, fan-made co-op mod for the PC version of **Death Stranding 2: On the Beach**. One player hosts, up to three join from the game's own menu, and everybody walks, drives, builds, fights and delivers in the same world.
 
@@ -36,7 +36,7 @@ A free, fan-made co-op mod for the PC version of **Death Stranding 2: On the Bea
 | **Cargo** | See, take, carry and throw what others have put down, with the owner's name on it. Also the cargo of somebody's order: carry it for them, they hand it in. Post boxes, MULE post boxes and facility shelves are shared, one player at a time |
 | **Vehicles** | Trucks, bikes, floating carriers, the Coffin Board, and a passenger seat in every truck |
 | **Buildings** | Printing, upgrades, roads, monorails, safe houses, bridges, ropes, ladders, likes and Porter Grade |
-| **World** | The same time, weather, river floods, gate quakes and their warnings. Sandstorms: see [known bugs](#known-bugs) |
+| **World** | The same time, weather, sandstorms, river floods, gate quakes and their warnings |
 | **DHV Magellan** | Travel together when all say yes. Nobody boards or leaves early |
 | **Saving** | The game saves by itself, as it always does. The others' things never get into your save |
 | **Comfort** | Keyboard and controller, photo mode, a warning when a connection is unstable |
@@ -68,27 +68,32 @@ To remove it, open `uninstall.exe` and press **REMOVE**. The game is then as it 
 
 **Still open**
 
-- Getting off as a passenger while the driver is parked did not work in a real session. We could not make it happen again yet
-- When both worlds have the same online vehicle and one player drives it away, both see two of them
-- The windows of private rooms can show another time of day than the other player has
-- Some enemies, Ghost Mechs among them, can be asleep or stand elsewhere in the other game, and some BTs can be in one game only
-- Some sounds of the other player (shots, Ordradek) are heard as your own, or twice
+- Getting off as a passenger while the driver is parked did not work in a real session. It works every time in our tests, so we don't know yet if it is fixed
+- Enemies who were knocked out or killed before a player joined can be on their feet in that player's game
+- BTs depend on the rain in each game, so now and then one is there for one player only
 - Cargo on monorails is not the same for both
-- Some things of the host's story orders are not there for the guest
+- Resting in a private room passes no time while you play together
+- A dog or a drone that a Deng lets go can be there for one player only
+- Players 3 and 4 don't get the host's sandstorms, facilities and story things yet
 
-**Changed here, and not tested enough**
+**Fixed in this build, and seen working in two hidden games on one PC**
 
-- Sandstorms and the look of facilities follow the host (`mod/src/host_scenes.h`). It compiles and has never run in the game
-- Disconnect in the pause menu, the stutter in story scenes, and the moments after a scene
-- Likes on other porters' vehicles were only tested with Coffin Boards
-- 3 and 4 players with any of the changes since build 72
-
-**Changed here, and seen working in two hidden games on one PC**
-
+- Shots and gear sounds of the other player get quieter with the distance. They were as loud as your own, however far away they were
+- The same online vehicle is there once, also after one player has driven it away
+- The guest's private room stayed black while the host was in none
+- The windows of private rooms show the same time of day for both
+- Ghost Mech camps, sandstorms and facilities follow the host's story, also for a guest who is further in the story
+- Dogs and drones that a Ghost Mech lets go are there for both
+- Likes on other porters' vehicles
+- Things of the host's story orders are there for the guest, and don't get into the guest's save
 - The camera stays still behind the pause menu, and the time goes on the same for both in the menu and on the map
 - No double truck, the passenger stays seated when the driver gets off, and the driver's seat stays still
 - Markers and routes show up for the other player, on the map and in the world
 - Joining again after a crash or a disconnect
+
+**Fixed in this build, and not tried in the game**
+
+- A Steam invite that was accepted in the middle of a multiplayer game was lost
 
 If you find another one, tell us on [Discord](https://discord.gg/Yw6zgAzrBh) and send the log that `get-log.exe` puts on your Desktop.
 

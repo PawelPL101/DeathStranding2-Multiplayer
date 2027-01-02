@@ -2,8 +2,8 @@
 
 struct VhGame;
 struct VhCar {
-    alignas(16) BYTE b[0x1180], more[0x60], cargo[0x200];
-    WeakPtr* weak;
+    alignas(16) BYTE b[0x1180], more[0x60], cargo[0x200], body[0x500];
+    WeakPtr* weak[8];
     VhGame* in;
     float paint[5];
     int painted, wrecked;
@@ -38,10 +38,16 @@ static void VhCargoArea(BYTE*, int) {}
 static float VhWeight(BYTE*) { return 0; }
 static bool VhNear(BYTE*, float) { return false; }
 static void VhWeak(WeakPtr* w, BYTE* target) {
+    if (w == &g_lead_ride.weak) return void(w->target = target);
     if (w->target)
-        if (VhCar* c = VhOf(w->target - 0x20); c && c->weak == w) c->weak = nullptr;
+        if (VhCar* c = VhOf(w->target - 0x20))
+            for (WeakPtr*& o : c->weak)
+                if (o == w) o = nullptr;
     w->target = target;
-    if (target) VhOf(target - 0x20)->weak = w;
+    if (!target) return;
+    for (WeakPtr*& o : VhOf(target - 0x20)->weak)
+        if (!o) return void(o = w);
+    printf("      (the test's world has no room for one more weak pointer)\n"), ++g_vh->wrong_order;
 }
 static void VhPlace(BYTE* v, double x, double y, double z, float turn = 0) {
     const float rows[9] = {cosf(turn), sinf(turn), 0, -sinf(turn), cosf(turn), 0, 0, 0, 1};
@@ -61,6 +67,7 @@ static VhCar* VhNew(VhGame& g, int type, int kind, int area) {
     PutAt(v, 0x170, -half[0]), PutAt(v, 0x174, -half[1]), PutAt(v, 0x180, half[0]), PutAt(v, 0x184, half[1]);
     InitializeCriticalSection(reinterpret_cast<CRITICAL_SECTION*>(v + 0x2A8));
     Put(v, 0x5F8, U(c->more)), Put(c->more, 0x50, U(c->cargo)), c->cargo[0xBC] = 1;
+    Put(v, 0x340, U(c->body)), Put(v, 0x348, U(c->body)), Put(c->body, 0x58, U(c->body));
     return c;
 }
 static BYTE* VhMake(BYTE* m, const BYTE* order, uint64_t* name, BYTE* record) {
@@ -80,6 +87,11 @@ static void VhMoves(BYTE* v, const BYTE* to, int flags, uint16_t area) {
     memcpy(v + 0xE8, to, 0x3C), memcpy(v + 0x800, to, 0x3C), ++g_vh->carried, g_vh->wrong_order += flags != 0;
     if (area != 0xFFFF) PutAt<uint16_t>(v, 0x510, area);
 }
+static void VhBody(BYTE* body, const BYTE* to, const float*, const float*) {
+    for (VhGame& g : g_vh_world)
+        for (VhCar& c : g.car)
+            if (c.used && c.body == body) memcpy(c.b + 0xE8, to, 0x3C);
+}
 static void VhShow(BYTE* v, uint8_t on) { VhOf(v)->seen = on != 0; }
 static void VhRemove(BYTE* em, BYTE* v, uint32_t a, uint32_t b) {
     VhCar* const c = VhOf(v);
@@ -87,8 +99,19 @@ static void VhRemove(BYTE* em, BYTE* v, uint32_t a, uint32_t b) {
     ++c->in->taken, c->in->taken_twice += c->going != 0, c->in->taken_with_rider += Rd<uint64_t>(v, 0x4B0) != ~0ull, c->in->wrong_order += em != c->in->em || a || b;
     c->going = 1;
 }
+static RideLead g_vh_lead[2];
+static void VhLeadGoes(RideLead& l) { l.v = nullptr, l.want = nullptr, l.weak.target = nullptr, l.number = 0, l.cover = l.piece = -1, l.shown = l.hidden = l.mine = l.wheel_open = false, l.then = l.put = l.given = 0, l.puts = l.began = 0; }
+static void VhSwapLead(int i) {
+    static BYTE other[sizeof(RideLead)];
+    const bool on = g_lead_ride.on;
+    memcpy(other, static_cast<const void*>(&g_lead_ride), sizeof(other)), memcpy(static_cast<void*>(&g_lead_ride), &g_vh_lead[i], sizeof(other)), memcpy(static_cast<void*>(&g_vh_lead[i]), other, sizeof(other));
+    g_lead_ride.on = on;
+}
 static void VhGone(VhCar& c) {
-    if (c.weak) c.weak->target = nullptr;
+    for (WeakPtr* w : c.weak)
+        if (w && w->target == c.b + 0x20) w->target = nullptr;
+    for (RideLead* l : {&g_lead_ride, &g_vh_lead[0], &g_vh_lead[1]})
+        if (l->weak.target == c.b + 0x20) l->weak.target = nullptr;
     memset(static_cast<void*>(&c), 0, sizeof(c));
 }
 static void VhStep(VhGame& g) {
@@ -117,6 +140,8 @@ static void VhStep(VhGame& g) {
         }
         if (v[0xF38] & 8) memset(c.paint, 0, sizeof(c.paint)), memset(v + 0xF14, 0, 24), v[0xF38] &= 0xF3;
         if (v[0xF38] & 2) v[0xF38] = static_cast<BYTE>((v[0xF38] & ~2) | 4), ++c.wrecked;
+        LeadOrder o;
+        if (RideLeadOn() && RideAwake(v) && LeadWants(g_lead_ride, v, &o)) memcpy(v + 0xE8, o.to, 0x3C);
         if (++c.age >= 3) {
             Put(g.m + 0x30 + static_cast<size_t>(n) * 0x110, 0xA0, U(v)), ++n;
             if (!sleeps) {
@@ -141,13 +166,13 @@ static const VhCar* VhHis(const VhGame& g) {
     return nullptr;
 }
 
-constexpr uint32_t kVhStands[] = {kRideMove, kRideMake, 0xA4100, 0x1199D20, 0x11996A0, 0x1F6B4C0, kSetWeak, kShowEntity, kRemoveEntity};
+constexpr uint32_t kVhStands[] = {kRideMove, kRideMake, 0xA4100, 0x1199D20, 0x11996A0, 0x1F6B4C0, kSetWeak, kShowEntity, kRemoveEntity, kBodyPlace};
 static BYTE g_vh_kept[ARRAYSIZE(kVhStands)][14];
 static void *g_vh_kept_global[3];
 static void VhIn(BYTE* img) {
     for (size_t i = 0; i < ARRAYSIZE(kVhStands); ++i) memcpy(g_vh_kept[i], img + kVhStands[i], 14);
     const void* const fn[] = {reinterpret_cast<const void*>(&VhMoves), reinterpret_cast<const void*>(&VhMake), reinterpret_cast<const void*>(&VhText), reinterpret_cast<const void*>(&VhCargoArea), reinterpret_cast<const void*>(&VhWeight),
-                              reinterpret_cast<const void*>(&VhNear), reinterpret_cast<const void*>(&VhWeak), reinterpret_cast<const void*>(&VhShow), reinterpret_cast<const void*>(&VhRemove)};
+                              reinterpret_cast<const void*>(&VhNear), reinterpret_cast<const void*>(&VhWeak), reinterpret_cast<const void*>(&VhShow), reinterpret_cast<const void*>(&VhRemove), reinterpret_cast<const void*>(&VhBody)};
     for (size_t i = 0; i < ARRAYSIZE(kVhStands); ++i) StandIn(kVhStands[i], fn[i]);
     g_vh_kept_global[0] = Global(kRideManager), g_vh_kept_global[1] = Global(kRideSettings), g_vh_kept_global[2] = Global(kEntityManager);
     for (auto& f : g_vh_vtable) f = reinterpret_cast<void*>(&VhNo);
@@ -184,6 +209,7 @@ struct VhPair {
     double sam[2][3];
     int late;
     int past[2][64], steps;
+    int led[2];
     int none[2], both[2], alone[2];
     void (*wire)(VhPair&, int);
     void (*more)(VhPair&, int, const RidesIn&);
@@ -206,11 +232,18 @@ static bool VhWire(VhPair& p) {
     }
     return wired;
 }
+static void VhLeads(VhPair& p, int i, const RidesIn& in) {
+    static BYTE his[sizeof(RidesHis)], mine[sizeof(RidesMine)];
+    memcpy(his, static_cast<const void*>(&g_his_rides), sizeof(his)), memcpy(mine, static_cast<const void*>(&g_my_rides), sizeof(mine));
+    memcpy(static_cast<void*>(&g_his_rides), &p.his[i], sizeof(his)), memcpy(static_cast<void*>(&g_my_rides), &p.mine[i], sizeof(mine));
+    RideLeadStep(in);
+    memcpy(static_cast<void*>(&g_his_rides), his, sizeof(his)), memcpy(static_cast<void*>(&g_my_rides), mine, sizeof(mine));
+}
 static void VhRun(VhPair& p, int steps) {
     while (steps--) {
         p.now += g_echo.freq / 60, ++p.steps;
         for (int i = 0; i < 2; ++i) {
-            VhUse(g_vh_world[i]);
+            VhUse(g_vh_world[i]), VhSwapLead(i);
             const int comes = p.steps > p.late ? p.past[1 - i][(p.steps - p.late) % 64] : -1;
             if (comes >= 0) p.shown[i] = comes;
             else if (p.shown[i] >= 0 && !RidesHold(p.his[i], p.shown[i], p.now)) p.shown[i] = -1;
@@ -225,13 +258,15 @@ static void VhRun(VhPair& p, int steps) {
             in.mine = &p.mine[i], in.lends = p.open && !p.leaves[i];
             RidesTell(p.mine[i], in);
             if (g_rides.dead) RidesAllOut(p.his[i]);
-            else RidesPlay(p.his[i], in), RidesLend(p.mine[i], p.his[i], in);
+            else RidesPlay(p.his[i], in), RidesLend(p.mine[i], p.his[i], in), VhLeads(p, i, in);
             if (p.more) p.more(p, i, in);
             p.past[i][(p.steps + 1) % 64] = p.rides[i] ? p.piece[i] : -1;
             VhStep(g_vh_world[i]);
             const VhCar* const c = VhHis(g_vh_world[i]);
-            const bool real = c && c->seen, copy = p.shown[i] >= 0;
-            p.none[i] += !real && !copy, p.both[i] += real && copy;
+            const bool covered = p.shown[i] >= 0 && RideCovered(p.shown[i]);
+            const bool real = c && c->seen, copy = p.shown[i] >= 0 && !covered;
+            p.none[i] += !real && !copy, p.both[i] += real && copy, p.led[i] += covered;
+            VhSwapLead(i);
         }
         for (int i = 0; i < 2 && p.open; ++i) {
             SendTables(&p.out[i], &p.way[i]);
@@ -249,6 +284,7 @@ static bool VhStart(VhPair& p) {
     const auto more = p.more;
     memset(static_cast<void*>(&p), 0, sizeof(p));
     for (VhGame& g : g_vh_world) VhFresh(g);
+    for (RideLead& l : g_vh_lead) memcpy(static_cast<void*>(&l), &g_lead_ride, sizeof(l)), VhLeadGoes(l);
     p.now = 1000 * g_echo.freq, p.open = p.sound = p.plays[0] = p.plays[1] = true, p.area[0] = p.area[1] = 100, p.late = 8;
     for (int i = 0; i < 2; ++i) p.shown[i] = -1, p.piece[i] = 7, p.sam[i][0] = 5000, p.sam[i][1] = 5000 + i * 50;
     for (auto& row : p.past)
@@ -330,7 +366,12 @@ static void RidesRehearsal(BYTE* img) {
 
     VhPlace(t, 1010, 2000, 30), VhRun(p, 120);
     const VhCar* c2 = VhHis(g_vh_world[1]);
-    Check(c2 && VhKind(g_vh_world[1], 4) == 1 && Rd<double>(c2->b, 0xE8) == 1010 && g_vh_world[1].made == 2, "vehicles: his was carried ten metres off: it stands there here too, once");
+    const bool same_one = c2 == c && g_vh_world[1].made == 1;
+    g_lead_ride.on = false, VhPlace(t, 1020, 2000, 30), VhRun(p, 120);
+    const VhCar* const c3 = VhHis(g_vh_world[1]);
+    const bool anew = c3 && VhKind(g_vh_world[1], 4) == 1 && Rd<double>(c3->b, 0xE8) == 1020 && g_vh_world[1].made == 2;
+    g_lead_ride.on = true, VhPlace(t, 1010, 2000, 30), VhRun(p, 120), c2 = VhHis(g_vh_world[1]);
+    Check(c2 && VhKind(g_vh_world[1], 4) == 1 && Rd<double>(c2->b, 0xE8) == 1010 && same_one && anew && g_vh_world[1].made == 2, "vehicles: his was carried ten metres off: it stands there here too, once");
     SetBits(t, 0x4E8, 0x20), VhRun(p, 60);
     const bool garage = !VhKind(g_vh_world[1], 4);
     SetBits(t, 0x4E8, 0, 0x20), VhRun(p, 90);

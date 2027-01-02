@@ -175,7 +175,7 @@ static void ShipOneRehearsal() {
     Check(wired && sound && none && all && changed && b.his[0].state == 0, "one ship: list 22 brings every number of it over a line that loses one packet in four, each change too, and is empty again when nothing is known");
     const auto with = [&](auto change) { ShipOne o = one; change(o); return GoodShipOne(o); };
     Check(with([](ShipOne&) {}) && !with([](ShipOne& o) { memset(o.point, 0, 16); }) && !with([](ShipOne& o) { o.moving = 2; }) && !with([](ShipOne& o) { o.down = 6; }) && !with([](ShipOne& o) { o.aboard = 8; }) &&
-              !with([](ShipOne& o) { o.says = 4; }) && !with([](ShipOne& o) { memset(o.to, 0, 16); }) && !with([](ShipOne& o) { o.answer = 0; }) && with([](ShipOne& o) { o.ask = 0, memset(o.to, 0, 16), o.says = 0, o.answer = 0; }),
+              with([](ShipOne& o) { o.says = 4; }) && !with([](ShipOne& o) { o.says = 5; }) && !with([](ShipOne& o) { memset(o.to, 0, 16); }) && !with([](ShipOne& o) { o.answer = 0; }) && with([](ShipOne& o) { o.ask = 0, memset(o.to, 0, 16), o.says = 0, o.answer = 0; }),
           "one ship: what makes no sense is refused, each number by itself");
     a.mine[0] = one, a.mine[0].down = 77, run(240);
     Check(b.his[0].state != 2 && b.refused > 0, "one ship: nonsense from the line is not taken, and counted");

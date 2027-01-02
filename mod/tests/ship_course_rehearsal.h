@@ -666,7 +666,7 @@ static void ShipCourseRehearsal(BYTE* img) {
     bool good = !GoodShipOne(odd);
     odd.point[0] = 1, good = good && GoodShipOne(odd);
     odd.ask = 1, good = good && !GoodShipOne(odd), odd.to[3] = 1, good = good && GoodShipOne(odd), odd.says = 1, good = good && !GoodShipOne(odd), odd.answer = 1, good = good && GoodShipOne(odd);
-    odd.says = 4, good = good && !GoodShipOne(odd), odd.says = 0, odd.down = 6, good = good && !GoodShipOne(odd), odd.down = 0, odd.moving = 2, good = good && !GoodShipOne(odd), odd.moving = 0, odd.aboard = 8;
+    odd.says = 4, good = good && GoodShipOne(odd), odd.says = 5, good = good && !GoodShipOne(odd), odd.says = 0, odd.down = 6, good = good && !GoodShipOne(odd), odd.down = 0, odd.moving = 2, good = good && !GoodShipOne(odd), odd.moving = 0, odd.aboard = 8;
     Check(good && !GoodShipOne(odd), "course: a course to nowhere, or an answer to nothing, is refused");
 
     fresh(), pc[1].calm = true, asks(0, 1), run(60);

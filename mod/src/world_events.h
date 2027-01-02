@@ -494,7 +494,7 @@ inline void DrawbridgeStep(Happens& s, const HappenIn& in) {
     if (!his) {
         if (!d.applied) return;
         if (!d.gone) d.gone = in.now;
-        if (in.now - d.gone > 3 * g_echo.freq && !ds2more::g_story_visits) DrawbridgeBack("he plays alone again"), d.gone = 0;
+        if (in.now - d.gone > 3 * g_echo.freq && !ds2more::g_story_visits) DrawbridgeBack("the other player is gone"), d.gone = 0;
         return;
     }
     d.gone = 0;

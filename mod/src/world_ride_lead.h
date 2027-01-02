@@ -377,9 +377,9 @@ inline void RideLeadStep(const RidesIn& in) {
         if (copy < 0) continue;
         const RideStand& s = g_his_rides.stand[i];
         if (a.of >> ds2more::kRideOwner) v = static_cast<BYTE*>(ds2more::NamedRide(a.of));
-        else if (a.of) {
+        else if (RideIsMine(g_his_rides, i)) {
             for (const RideMine& m : g_my_rides.ride)
-                if (m.row.number == a.of && m.lent && RideAlive(m.v, m.weak)) v = m.v, mine = true;
+                if (RideIsThis(g_his_rides, i, m) && m.lent && RideAlive(m.v, m.weak)) v = m.v, mine = true;
         } else if (s.state == kRideStands && s.number == a.number && RideAlive(s.v, s.weak)) v = s.v;
         if (v && (v == in.my_ride || (SomebodyRides(v) && !RidesAlong(v)))) v = nullptr;
         if (v) r = &a;

@@ -7,7 +7,7 @@ def face(g, x, y, z):
 def buttons(g):
     s = play._ptr(g, play._ptr(g, 0x14A1DED00) + 0x18); b = bytes.fromhex(ask(g, "read %d %d" % (s + 0x28, 0xB8 * 5))["hex"])
     return [hex(struct.unpack_from("i", b, i * 0xB8 + 4)[0]) for i in range(5) if b[i * 0xB8 + 0x8C]]
-def sheet(names, out=__import__("os").path.join(__import__("tempfile").gettempdir(), "zoom.png"), w=800):
+def sheet(names, out="zoom.png", w=800):
     time.sleep(1.2); r = max(glob.glob("../testenv-runs/*two"), key=os.path.getmtime) + "/shots/"; h = w * 9 // 16
     o = Image.new("RGB", (w * 2, h * len(names)))
     for i, n in enumerate(names):

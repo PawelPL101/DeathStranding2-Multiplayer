@@ -9,4 +9,4 @@ for i,b in enumerate(B):
     if b!="-": pad(GA[0],buttons=b,ms=120)
     time.sleep(T); ask(GA[0],"shot C%d"%i); time.sleep(.7); s=ask(GA[0],"status")["game_state"]; print(i,b,s["phase"],s["area"],s["pos"],flush=True)
     im=Image.open(R+"C%d.png"%i).convert("RGB"); o.paste(im.resize((398,224) if n>1 else (798,449)),(i%4*400,i//4*227))
-o.save(__import__("os").path.join(__import__("tempfile").gettempdir(), "state.png"))
+o.save("state.png")

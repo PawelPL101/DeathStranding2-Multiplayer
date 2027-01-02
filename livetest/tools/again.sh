@@ -1,5 +1,4 @@
 #!/bin/bash
-# stop, build our part, start again
 cd "$(dirname "$0")/../../mod"
 ../livetest/build/st2-testenv.exe stop >/dev/null 2>&1 || (cd ../livetest && ./build/st2-testenv.exe stop >/dev/null 2>&1)
 powershell.exe -NoProfile -Command "& '.\\hidden\\build.bat'" > ../.scratch-keep/hidden-build.txt 2>&1

@@ -213,14 +213,18 @@ static void LeaveRehearsal(BYTE* img) {
     g_his_rides.stand[0].state = kNoRide, g_rides.saved.written = ride_hook;
     Check(ride_first && ride_then && ride_kept_out && ride_no_save, "disconnect: his vehicles go before the save is asked for, and where one could get into it nothing is saved");
     const bool seat_on = g_seats.on;
-    static BYTE seat_truck[0x20];
-    LsFresh(), LsOpens(), LsPress(), g_seats.on = true, g_seats.truck = seat_truck, step(6);
+    static BYTE seat_truck[0x500];
+    const WeakPtr seat_weak = g_seats.truck_weak;
+    LsFresh(), LsOpens(), LsPress(), g_seats.on = true, g_seats.truck = seat_truck, g_seats.truck_weak.target = seat_truck + 0x20, step(6);
     const bool out_first = !g_ls_queued && !SaveWaits() && g_leave.phase == LeavePhase::Clear;
     g_seats.truck = nullptr, step(2);
     const bool out_then = g_ls_queued == 1;
     LsFresh(), LsOpens(), LsPress(), g_seats.truck = seat_truck, step(2), LsSeconds(kClearLimit + 1), step(2);
     const bool out_no_save = !g_ls_queued && !g_ls_yes && g_ls_no == 1;
-    g_seats.on = seat_on, g_seats.truck = nullptr;
+    LsFresh(), LsOpens(), LsPress(), g_seats.truck = seat_truck, g_seats.truck_weak.target = nullptr, step(4);
+    const bool truck_gone = g_ls_queued == 1;
+    Check(truck_gone, "disconnect: a truck that is gone from under him holds nothing up");
+    g_seats.on = seat_on, g_seats.truck = nullptr, g_seats.truck_weak = seat_weak;
     Check(out_first && out_then && out_no_save, "disconnect: my Sam gets out of his truck before the save is asked for, and nothing is saved while he sits in it");
 
     LsFresh(), Put(g_ls_gs, 0x160, 0x40000004ull | 1ull << 57 | 1ull << 58 | 1ull << 60 | 8), LsOpens(), LsPress(), step(2);
